@@ -1,5 +1,6 @@
 {
   "hours": 5,
-  "treasurers": ["haedirasso@gmail.com"],
-  "note": "Change any value and push to (re)start the temporary test server. These emails are owners (all powers) once they sign up and verify."
+  "owner_email": "haedirasso@gmail.com",
+  "setup_hash": "4278614c18972c6d5df152a15ee05437bd71a050cf48aff832e33ad882dc4b1d",
+  "note": "Change any value and push to (re)start the temporary test server. The owner activates the dashboard once with the setup code (only its SHA-256 is stored here)."
 }

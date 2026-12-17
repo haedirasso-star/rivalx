@@ -43,6 +43,8 @@ if (-not (Test-Path .env)) {
     "RIVALX_OWNERS=",
     "RIVALX_DISTRIBUTORS=",
     "RIVALX_CONTENT=",
+    "RIVALX_SETUP_HASH=",
+    "RIVALX_OWNER_EMAIL=",
     "RIVALX_DEV=1",
     "TURNSTILE_SECRET=",
     "RESEND_API_KEY=",

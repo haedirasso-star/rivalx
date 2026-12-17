@@ -51,14 +51,19 @@ function rpcAdminMe(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   var userId = rxRequireUser(ctx);
   var roles = rxRolesOf(ctx, nk, userId);
   var acc = nk.accountGetId(userId);
-  return JSON.stringify({ userId: userId, username: acc.user.username, email: acc.email, roles: roles, coins: rxBalance(nk, userId) });
+  var customId = String(acc.customId || '');
+  var staff = customId.indexOf('staff:') === 0 ? stRead(nk, customId.slice(6)) : null;
+  return JSON.stringify({
+    userId: userId, username: acc.user.username, email: staff ? staff.value.email : acc.email, name: staff ? staff.value.name || '' : '',
+    staff: !!staff, roles: roles, coins: rxBalance(nk, userId),
+  });
 }
 
 function rpcAdminOverview(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   adStaff(ctx, nk);
   var bank = bankStatus(nk);
   var users = nk.sqlQuery(
-    "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE create_time > now() - interval '1 day') AS today, COUNT(*) FILTER (WHERE disable_time > '1970-01-02') AS banned FROM users WHERE id <> $1",
+    "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE create_time > now() - interval '1 day') AS today, COUNT(*) FILTER (WHERE disable_time > '1970-01-02') AS banned FROM users WHERE id <> $1 AND (custom_id IS NULL OR custom_id NOT LIKE 'staff:%')",
     [RX.SYSTEM_USER]
   )[0];
   var counts: { [k: string]: number } = { open: 0, live: 0, disputed: 0, resolved: 0, cancelled: 0, void: 0 };
@@ -125,7 +130,7 @@ function rpcAdminUserSearch(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   var like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%'; // match _ and % literally
   var rows = nk.sqlQuery(
     "SELECT id, username, email, COALESCE((wallet::jsonb->>'" + RX.CURRENCY + "')::bigint,0) AS coins, disable_time > '1970-01-02' AS banned, create_time " +
-      'FROM users WHERE id <> $1 AND ($2 = \'\' OR username ILIKE $3 OR email ILIKE $3 OR id::text = $2) ORDER BY create_time DESC LIMIT 30',
+      'FROM users WHERE id <> $1 AND (custom_id IS NULL OR custom_id NOT LIKE \'staff:%\') AND ($2 = \'\' OR username ILIKE $3 OR email ILIKE $3 OR id::text = $2) ORDER BY create_time DESC LIMIT 30',
     [RX.SYSTEM_USER, q, like]
   );
   var out: any[] = [];

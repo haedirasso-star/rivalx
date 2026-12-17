@@ -7,7 +7,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
   initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);
   initializer.registerBeforeAuthenticateDevice(axBlockOtherAuth);
-  initializer.registerBeforeAuthenticateCustom(axBlockOtherAuth);
+  initializer.registerBeforeAuthenticateCustom(stBeforeCustom); // dashboard staff only
   initializer.registerRpc('account_status', rpcAccountStatus);
   initializer.registerRpc('email_resend', rpcEmailResend);
   initializer.registerRpc('email_verify', rpcEmailVerify);
@@ -42,8 +42,10 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('admin_user_ban', rpcAdminUserBan);
   initializer.registerRpc('admin_challenges', rpcAdminChallenges);
   initializer.registerRpc('admin_matches', rpcAdminMatches);
-  initializer.registerRpc('roles_get', rpcRolesGet);
-  initializer.registerRpc('roles_set', rpcRolesSet);
+  initializer.registerRpc('staff_list', rpcStaffList);
+  initializer.registerRpc('staff_save', rpcStaffSave);
+  initializer.registerRpc('staff_invite', rpcStaffInvite);
+  initializer.registerRpc('staff_disable', rpcStaffDisable);
   initializer.registerRpc('gift_send', rpcGiftSend);
   initializer.registerRpc('content_get', rpcContentGet);
   initializer.registerRpc('content_set', rpcContentSet);

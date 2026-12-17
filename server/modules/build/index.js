@@ -134,6 +134,10 @@ function rxRoleLists(ctx, nk) {
     return out;
 }
 function rxRolesOf(ctx, nk, userId) {
+    // Dashboard staff accounts carry their own roles; players get none from the dashboard.
+    var staffRoles = stRolesOfUser(nk, userId);
+    if (staffRoles !== null)
+        return staffRoles;
     var lists = rxRoleLists(ctx, nk);
     var email = null;
     var mine = [];
@@ -1802,12 +1806,17 @@ function rpcAdminMe(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
     var roles = rxRolesOf(ctx, nk, userId);
     var acc = nk.accountGetId(userId);
-    return JSON.stringify({ userId: userId, username: acc.user.username, email: acc.email, roles: roles, coins: rxBalance(nk, userId) });
+    var customId = String(acc.customId || '');
+    var staff = customId.indexOf('staff:') === 0 ? stRead(nk, customId.slice(6)) : null;
+    return JSON.stringify({
+        userId: userId, username: acc.user.username, email: staff ? staff.value.email : acc.email, name: staff ? staff.value.name || '' : '',
+        staff: !!staff, roles: roles, coins: rxBalance(nk, userId),
+    });
 }
 function rpcAdminOverview(ctx, logger, nk, payload) {
     adStaff(ctx, nk);
     var bank = bankStatus(nk);
-    var users = nk.sqlQuery("SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE create_time > now() - interval '1 day') AS today, COUNT(*) FILTER (WHERE disable_time > '1970-01-02') AS banned FROM users WHERE id <> $1", [RX.SYSTEM_USER])[0];
+    var users = nk.sqlQuery("SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE create_time > now() - interval '1 day') AS today, COUNT(*) FILTER (WHERE disable_time > '1970-01-02') AS banned FROM users WHERE id <> $1 AND (custom_id IS NULL OR custom_id NOT LIKE 'staff:%')", [RX.SYSTEM_USER])[0];
     var counts = { open: 0, live: 0, disputed: 0, resolved: 0, cancelled: 0, void: 0 };
     var held = 0;
     var cursor = undefined;
@@ -1876,7 +1885,7 @@ function rpcAdminUserSearch(ctx, logger, nk, payload) {
     var q = String(req.query || '').replace(/^\s+|\s+$/g, '');
     var like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%'; // match _ and % literally
     var rows = nk.sqlQuery("SELECT id, username, email, COALESCE((wallet::jsonb->>'" + RX.CURRENCY + "')::bigint,0) AS coins, disable_time > '1970-01-02' AS banned, create_time " +
-        'FROM users WHERE id <> $1 AND ($2 = \'\' OR username ILIKE $3 OR email ILIKE $3 OR id::text = $2) ORDER BY create_time DESC LIMIT 30', [RX.SYSTEM_USER, q, like]);
+        'FROM users WHERE id <> $1 AND (custom_id IS NULL OR custom_id NOT LIKE \'staff:%\') AND ($2 = \'\' OR username ILIKE $3 OR email ILIKE $3 OR id::text = $2) ORDER BY create_time DESC LIMIT 30', [RX.SYSTEM_USER, q, like]);
     var out = [];
     var showEmail = rxIndexOf(me.roles, 'distributor') === -1 || me.roles.length > 1;
     for (var i = 0; i < rows.length; i++) {
@@ -2194,6 +2203,268 @@ function rpcContentSet(ctx, logger, nk, payload) {
     adAudit(nk, ctx, 'content', { note: 'content updated (' + content.games.length + ' games)' });
     return JSON.stringify({ version: acks[0].version });
 }
+// RivalX staff accounts: the people who run the platform from the dashboard.
+// They are separate from player accounts: they sign in only through the dashboard
+// (custom id "staff:<email>"), cannot play, and never appear among players.
+//
+// The first owner is activated once with a setup code whose SHA-256 is in the server
+// setting RIVALX_SETUP_HASH (optionally only for RIVALX_OWNER_EMAIL). After an owner
+// exists, setup is closed for good. The owner adds staff from the dashboard; each new
+// person gets a one-time invite code and chooses their own password.
+var ST_COLLECTION = 'staff';
+var ST_INVITE_MS = 7 * 24 * 3600 * 1000;
+var ST_MAX_FAILS = 5;
+var ST_LOCK_MS = 15 * 60 * 1000;
+function stEmail(raw) {
+    var e = String(raw || '').replace(/\s/g, '').toLowerCase();
+    if (!axEmailOk(e))
+        throw rxError(ERR.INVALID, 'bad email');
+    return e;
+}
+function stRead(nk, email) {
+    var objs = nk.storageRead([{ collection: ST_COLLECTION, key: email, userId: RX.SYSTEM_USER }]);
+    return objs.length ? { value: objs[0].value, version: objs[0].version } : null;
+}
+function stWrite(nk, email, value, version) {
+    nk.storageWrite([{ collection: ST_COLLECTION, key: email, userId: RX.SYSTEM_USER, value: value, version: version, permissionRead: 0, permissionWrite: 0 }]);
+}
+function stAll(nk) {
+    var out = [];
+    var cursor = undefined;
+    do {
+        var page = nk.storageList(RX.SYSTEM_USER, ST_COLLECTION, 100, cursor);
+        var objs = page.objects || [];
+        for (var i = 0; i < objs.length; i++)
+            out.push(objs[i].value);
+        cursor = page.cursor || undefined;
+    } while (cursor);
+    return out;
+}
+function stOwnerExists(nk) {
+    var all = stAll(nk);
+    for (var i = 0; i < all.length; i++)
+        if (!all[i].disabled && all[i].hash && rxIndexOf(all[i].roles || [], 'owner') !== -1)
+            return true;
+    return false;
+}
+function stCleanRoles(roles) {
+    var out = [];
+    var list = roles || [];
+    for (var i = 0; i < list.length; i++)
+        if (rxIndexOf(ROLE_NAMES, list[i]) !== -1 && rxIndexOf(out, list[i]) === -1)
+            out.push(list[i]);
+    return out;
+}
+function stCode(nk) {
+    var a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    var s = '';
+    for (var i = 0; i < 8; i++)
+        s += a.charAt(rxRandomInt(nk, 0, a.length - 1));
+    return s.slice(0, 4) + '-' + s.slice(4);
+}
+function stCodeHash(nk, email, code) {
+    return nk.sha256Hash(email + ':' + String(code || '').replace(/[\s-]/g, '').toUpperCase());
+}
+function stUsername(nk, email) {
+    var local = email.split('@')[0].replace(/[^a-z0-9_]/g, '').slice(0, 10) || 'team';
+    return 'staff_' + local + '_' + nk.uuidv4().slice(0, 4);
+}
+function stFail(nk, email, rec) {
+    if (!rec)
+        return;
+    var v = rec.value;
+    v.fails = (v.fails || 0) + 1;
+    if (v.fails >= ST_MAX_FAILS) {
+        v.lockUntil = Date.now() + ST_LOCK_MS;
+        v.fails = 0;
+    }
+    try {
+        stWrite(nk, email, v, rec.version);
+    }
+    catch (e) { }
+}
+// Dashboard sign-in. Replaces the "custom" authentication players are not allowed to use.
+function stBeforeCustom(ctx, logger, nk, data) {
+    var acc = data.account || {};
+    var id = String(acc.id || '');
+    if (id.indexOf('staff:') !== 0)
+        throw rxError(ERR.PERMISSION, 'sign in with email');
+    var email = stEmail(id.slice(6));
+    var vars = acc.vars || {};
+    var password = String(vars['password'] || '');
+    var code = String(vars['code'] || '').replace(/\s/g, '');
+    acc.vars = {}; // secrets never go into the session token
+    acc.id = 'staff:' + email;
+    var rec = stRead(nk, email);
+    if (rec && rec.value.lockUntil && rec.value.lockUntil > Date.now())
+        throw rxError(ERR.PERMISSION, 'too many attempts, try again in 15 minutes');
+    var now = Date.now();
+    if (code) {
+        if (!axStrongPassword(password))
+            throw rxError(ERR.INVALID, 'weak_password');
+        var setupHash = String((ctx.env && ctx.env['RIVALX_SETUP_HASH']) || '').toLowerCase();
+        var ownerEmail = String((ctx.env && ctx.env['RIVALX_OWNER_EMAIL']) || '').replace(/\s/g, '').toLowerCase();
+        if (rec && !rec.value.disabled && rec.value.inviteHash && rec.value.inviteExp > now && stCodeHash(nk, email, code) === rec.value.inviteHash) {
+            // invited staff member (or a password reset by the owner) sets their password
+            rec.value.hash = nk.bcryptHash(password);
+            rec.value.inviteHash = '';
+            rec.value.inviteExp = 0;
+            rec.value.fails = 0;
+            if (!rec.value.username)
+                rec.value.username = stUsername(nk, email);
+            stWrite(nk, email, rec.value, rec.version);
+        }
+        else if (setupHash && nk.sha256Hash(code) === setupHash && (!ownerEmail || ownerEmail === email) && !stOwnerExists(nk)) {
+            // first owner, once
+            var v = rec ? rec.value : {};
+            v.email = email;
+            v.name = v.name || 'Owner';
+            v.roles = ['owner'];
+            v.hash = nk.bcryptHash(password);
+            v.disabled = false;
+            v.inviteHash = '';
+            v.username = v.username || stUsername(nk, email);
+            v.createdAt = v.createdAt || now;
+            v.by = 'setup';
+            stWrite(nk, email, v, rec ? rec.version : '*');
+            logger.info('RivalX: first owner activated for %s', email);
+        }
+        else {
+            stFail(nk, email, rec);
+            throw rxError(ERR.PERMISSION, 'wrong code');
+        }
+        rec = stRead(nk, email);
+    }
+    else if (!rec || rec.value.disabled || !rec.value.hash || !nk.bcryptCompare(rec.value.hash, password)) {
+        stFail(nk, email, rec);
+        throw rxError(ERR.PERMISSION, 'wrong email or password');
+    }
+    else if (rec.value.fails) {
+        rec.value.fails = 0;
+        try {
+            stWrite(nk, email, rec.value, rec.version);
+        }
+        catch (e) { }
+    }
+    data.create = true;
+    data.username = rec.value.username;
+    return data;
+}
+// Roles of a staff account (by its Nakama user), or null if the user is not staff.
+function stRolesOfUser(nk, userId) {
+    var customId = '';
+    try {
+        customId = String(nk.accountGetId(userId).customId || '');
+    }
+    catch (e) {
+        return null;
+    }
+    if (customId.indexOf('staff:') !== 0)
+        return null;
+    var rec = stRead(nk, customId.slice(6));
+    if (!rec || rec.value.disabled || !rec.value.hash)
+        return [];
+    return stCleanRoles(rec.value.roles);
+}
+function stIsStaff(nk, userId) {
+    return stRolesOfUser(nk, userId) !== null;
+}
+function stView(v, ids, nk) {
+    var userId = ids[v.email] || '';
+    return {
+        email: v.email,
+        name: v.name || '',
+        roles: stCleanRoles(v.roles),
+        disabled: !!v.disabled,
+        active: !!v.hash,
+        invitePending: !!v.inviteHash && v.inviteExp > Date.now(),
+        userId: userId,
+        username: v.username || '',
+        coins: userId ? rxBalance(nk, userId) : 0,
+        createdAt: v.createdAt || 0,
+    };
+}
+function stUserIds(nk) {
+    var rows = nk.sqlQuery("SELECT id, custom_id FROM users WHERE custom_id LIKE 'staff:%'", []);
+    var out = {};
+    for (var i = 0; i < rows.length; i++)
+        out[String(rows[i].custom_id).slice(6)] = String(rows[i].id);
+    return out;
+}
+function stNewInvite(nk, email, v) {
+    var code = stCode(nk);
+    v.inviteHash = stCodeHash(nk, email, code);
+    v.inviteExp = Date.now() + ST_INVITE_MS;
+    return code;
+}
+function rpcStaffList(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'owner');
+    var ids = stUserIds(nk);
+    var all = stAll(nk);
+    var out = [];
+    for (var i = 0; i < all.length; i++)
+        out.push(stView(all[i], ids, nk));
+    return JSON.stringify({ staff: out, roles: ROLE_NAMES });
+}
+// Add a person or change their name/roles. A new person gets a one-time invite code.
+function rpcStaffSave(ctx, logger, nk, payload) {
+    var me = rxRequireRole(ctx, nk, 'owner');
+    var req = rxParse(payload);
+    var email = stEmail(req.email);
+    var roles = stCleanRoles(req.roles);
+    if (!roles.length)
+        throw rxError(ERR.INVALID, 'choose at least one role');
+    var rec = stRead(nk, email);
+    var v = rec ? rec.value : { email: email, createdAt: Date.now(), by: ctx.username || me, hash: '', disabled: false };
+    // never leave the platform without an owner
+    if (rec && rxIndexOf(v.roles || [], 'owner') !== -1 && rxIndexOf(roles, 'owner') === -1 && stOwnerCount(nk) <= 1)
+        throw rxError(ERR.FAILED_PRECONDITION, 'the last owner cannot be removed');
+    v.name = String(req.name || v.name || '').slice(0, 40);
+    v.roles = roles;
+    var code = '';
+    if (!rec)
+        code = stNewInvite(nk, email, v);
+    stWrite(nk, email, v, rec ? rec.version : '*');
+    adAudit(nk, ctx, 'staff', { note: (rec ? 'changed ' : 'added ') + email + ' (' + roles.join(', ') + ')' });
+    return JSON.stringify({ email: email, inviteCode: code });
+}
+function stOwnerCount(nk) {
+    var n = 0;
+    var all = stAll(nk);
+    for (var i = 0; i < all.length; i++)
+        if (!all[i].disabled && rxIndexOf(all[i].roles || [], 'owner') !== -1)
+            n++;
+    return n;
+}
+// New one-time code: used for a lost password. The old password stops working at once.
+function rpcStaffInvite(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'owner');
+    var email = stEmail(rxParse(payload).email);
+    var rec = stRead(nk, email);
+    if (!rec)
+        throw rxError(ERR.NOT_FOUND, 'no staff member with that email');
+    rec.value.hash = '';
+    rec.value.lockUntil = 0;
+    var code = stNewInvite(nk, email, rec.value);
+    stWrite(nk, email, rec.value, rec.version);
+    adAudit(nk, ctx, 'staff', { note: 'new sign-in code for ' + email });
+    return JSON.stringify({ email: email, inviteCode: code });
+}
+function rpcStaffDisable(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'owner');
+    var req = rxParse(payload);
+    var email = stEmail(req.email);
+    var rec = stRead(nk, email);
+    if (!rec)
+        throw rxError(ERR.NOT_FOUND, 'no staff member with that email');
+    var off = req.disabled !== false;
+    if (off && rxIndexOf(rec.value.roles || [], 'owner') !== -1 && stOwnerCount(nk) <= 1)
+        throw rxError(ERR.FAILED_PRECONDITION, 'the last owner cannot be removed');
+    rec.value.disabled = off;
+    stWrite(nk, email, rec.value, rec.version);
+    adAudit(nk, ctx, 'staff', { note: (off ? 'disabled ' : 'enabled ') + email });
+    return JSON.stringify({ email: email, disabled: off });
+}
 // Entry point. Nakama calls InitModule once when the server starts.
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
@@ -2201,7 +2472,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
     initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);
     initializer.registerBeforeAuthenticateDevice(axBlockOtherAuth);
-    initializer.registerBeforeAuthenticateCustom(axBlockOtherAuth);
+    initializer.registerBeforeAuthenticateCustom(stBeforeCustom); // dashboard staff only
     initializer.registerRpc('account_status', rpcAccountStatus);
     initializer.registerRpc('email_resend', rpcEmailResend);
     initializer.registerRpc('email_verify', rpcEmailVerify);
@@ -2232,8 +2503,10 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_user_ban', rpcAdminUserBan);
     initializer.registerRpc('admin_challenges', rpcAdminChallenges);
     initializer.registerRpc('admin_matches', rpcAdminMatches);
-    initializer.registerRpc('roles_get', rpcRolesGet);
-    initializer.registerRpc('roles_set', rpcRolesSet);
+    initializer.registerRpc('staff_list', rpcStaffList);
+    initializer.registerRpc('staff_save', rpcStaffSave);
+    initializer.registerRpc('staff_invite', rpcStaffInvite);
+    initializer.registerRpc('staff_disable', rpcStaffDisable);
     initializer.registerRpc('gift_send', rpcGiftSend);
     initializer.registerRpc('content_get', rpcContentGet);
     initializer.registerRpc('content_set', rpcContentSet);

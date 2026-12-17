@@ -39,6 +39,10 @@ services:
         value: ""
       - key: RIVALX_CONTENT
         value: ""
+      - key: RIVALX_SETUP_HASH
+        sync: false
+      - key: RIVALX_OWNER_EMAIL
+        sync: false
       - key: TURNSTILE_SECRET
         sync: false
       - key: RESEND_API_KEY

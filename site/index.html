@@ -116,21 +116,19 @@
   <div class="card">
     <div class="brand" style="justify-content:center"><b>RIVAL<span>X</span></b></div>
     <p class="muted" style="text-align:center;margin-top:-8px">لوحة التحكم — للإدارة فقط</p>
-    <div class="row" style="margin-bottom:14px;gap:6px">
-      <button class="btn sec" id="tIn" style="flex:1">دخول</button><button class="btn ghost" id="tUp" style="flex:1">إنشاء حساب</button></div>
-    <div class="field hide" id="fUser"><label>اسم المستخدم</label><input id="lUser" class="ltr" autocomplete="username"></div>
-    <div class="field"><label id="lEmailLbl">البريد الإلكتروني أو اسم المستخدم</label><input id="lEmail" class="ltr" autocomplete="email"></div>
-    <div class="field"><label>كلمة المرور</label><input id="lPass" type="password" class="ltr" autocomplete="current-password"></div>
+    <div class="field"><label>البريد الإلكتروني</label><input id="lEmail" class="ltr" type="email" autocomplete="username"></div>
+    <div class="field hide" id="fCode"><label>رمز الإعداد أو الدعوة</label><input id="lCode" class="ltr" autocomplete="one-time-code" placeholder="XXXX-XXXX"></div>
+    <div class="field"><label id="lPassLbl">كلمة المرور</label><input id="lPass" type="password" class="ltr" autocomplete="current-password"></div>
     <div class="field hide" id="fPass2"><label>تأكيد كلمة المرور</label><input id="lPass2" type="password" class="ltr" autocomplete="new-password">
       <span class="muted" style="font-size:12px">8 أحرف على الأقل، فيها حرف كبير وصغير ورقم ورمز.</span></div>
-    <div class="field hide" id="fCode"><label>رمز التأكيد المرسل إلى بريدك</label><input id="lCode" class="ltr" inputmode="numeric"></div>
     <details style="margin-bottom:12px"><summary class="muted" style="cursor:pointer;font-size:13px">إعدادات الخادم</summary>
       <div class="field" style="margin-top:10px"><label>عنوان الخادم</label><input id="lServer" class="ltr" placeholder="https://..."></div>
       <div class="field"><label>مفتاح الخادم</label><input id="lKey" class="ltr"></div></details>
     <button class="btn" id="lBtn" style="width:100%">دخول</button>
+    <button class="btn ghost" id="lFirst" style="width:100%;margin-top:10px">أول دخول؟ لديّ رمز إعداد أو دعوة</button>
     <button class="btn sec" id="lDemo" style="width:100%;margin-top:10px">جرّب اللوحة ببيانات تجريبية</button>
     <a href="intro/index.html" class="btn ghost" style="display:block;text-align:center;margin-top:10px;text-decoration:none">شاهد مقدمة التطبيق ▶</a>
-    <p class="muted" style="font-size:12px;margin-bottom:0">الدخول بنفس حساب التطبيق. تظهر لك الأقسام المسموحة لدورك فقط، والخادم يتحقق من كل عملية.</p>
+    <p class="muted" style="font-size:12px;margin-bottom:0">حسابات الإدارة منفصلة عن حسابات اللاعبين. لا يمكن إنشاء حساب من هنا: المالك يضيف فريقه، وكل شخص يدخل أول مرة برمز لمرة واحدة.</p>
   </div>
 </section>
 
@@ -216,73 +214,51 @@ function translate(m) {
   return m;
 }
 
-// ───────────────────────── login / sign-up ─────────────────────────
-let mode = 'in', pending = null;
-function setMode(m) {
-  mode = m;
-  $('#tIn').className = 'btn ' + (m === 'in' ? 'sec' : 'ghost'); $('#tUp').className = 'btn ' + (m === 'up' ? 'sec' : 'ghost');
-  $('#fUser').classList.toggle('hide', m !== 'up'); $('#fPass2').classList.toggle('hide', m !== 'up');
-  $('#lEmailLbl').textContent = m === 'up' ? 'البريد الإلكتروني' : 'البريد الإلكتروني أو اسم المستخدم';
-  $('#lBtn').textContent = m === 'up' ? 'إنشاء الحساب' : 'دخول';
+// ───────────────────────── staff sign-in ─────────────────────────
+let first = false;
+function setFirst(on) {
+  first = on;
+  $('#fCode').classList.toggle('hide', !on); $('#fPass2').classList.toggle('hide', !on);
+  $('#lPassLbl').textContent = on ? 'كلمة مرور جديدة' : 'كلمة المرور';
+  $('#lBtn').textContent = on ? 'تفعيل الحساب والدخول' : 'دخول';
+  $('#lFirst').textContent = on ? 'لديّ كلمة مرور، رجوع للدخول' : 'أول دخول؟ لديّ رمز إعداد أو دعوة';
 }
 const strong = (p) => p.length >= 8 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p) && /[^A-Za-z0-9]/.test(p);
-async function auth(server, key, body, create, username) {
-  const q = new URLSearchParams({ create: String(create) }); if (username) q.set('username', username);
-  const r = await fetch(`${server}/v2/account/authenticate/email?${q}`, {
-    method: 'POST', headers: { Authorization: 'Basic ' + btoa(key + ':'), 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
-  const data = await r.json().catch(() => ({}));
-  if (r.status !== 200) throw new Error(translateAuth(data.message || 'تعذّر الدخول'));
-  return data.token;
-}
-function translateAuth(m) {
+function authError(m) {
   if (m.includes('weak_password')) return 'كلمة المرور ضعيفة: 8 أحرف على الأقل مع حرف كبير وصغير ورقم ورمز';
-  if (m.includes('email_taken')) return 'هذا البريد مسجل مسبقاً، استخدم "دخول"';
-  if (m.includes('bad_username')) return 'اسم المستخدم: 3 إلى 20 حرفاً إنجليزياً أو أرقاماً أو _';
-  if (m.includes('captcha')) return 'التحقق من أنك لست روبوتاً غير مفعّل لهذه الصفحة بعد؛ أنشئ الحساب من التطبيق ثم ادخل هنا';
+  if (m.includes('wrong code')) return 'الرمز غير صحيح أو انتهت صلاحيته';
+  if (m.includes('wrong email or password')) return 'البريد أو كلمة المرور غير صحيحة';
+  if (m.includes('too many attempts')) return 'محاولات خاطئة كثيرة. انتظر 15 دقيقة';
+  if (m.includes('bad email')) return 'اكتب بريداً صحيحاً';
   return translate(m);
 }
-async function signup() {
-  const server = $('#lServer').value.trim().replace(/\/+$/, ''), key = $('#lKey').value.trim();
-  if (pending) { // verify the code
-    const r = await fetch(`${server}/v2/rpc/email_verify?unwrap`, { method: 'POST', headers: { Authorization: 'Bearer ' + pending, 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('#lCode').value.trim() }) });
-    const d = await r.json().catch(() => ({}));
-    if (r.status !== 200) throw new Error(d.message && d.message.includes('expired') ? 'انتهت صلاحية الرمز' : 'الرمز غير صحيح');
-    Object.assign(S, { server, key, token: pending }); pending = null;
-    store.set('rx.server', server); store.set('rx.key', key); store.set('rx.token', S.token, true);
-    return boot();
-  }
-  const pass = $('#lPass').value;
-  if (!strong(pass)) throw new Error('كلمة المرور ضعيفة: 8 أحرف على الأقل مع حرف كبير وصغير ورقم ورمز');
-  if (pass !== $('#lPass2').value) throw new Error('كلمتا المرور غير متطابقتين');
-  const token = await auth(server, key, { email: $('#lEmail').value.trim(), password: pass, vars: { captcha: 'dev' } }, true, $('#lUser').value.trim());
-  pending = token;
-  const r = await fetch(`${server}/v2/rpc/email_resend?unwrap`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: '{}' });
-  const d = await r.json().catch(() => ({}));
-  $('#fCode').classList.remove('hide'); $('#lBtn').textContent = 'تأكيد البريد';
-  if (d.devCode) { $('#lCode').value = d.devCode; toast('خادم تجريبي: الرمز ظاهر هنا بدل إرساله بالبريد'); } else toast('أرسلنا رمزاً إلى بريدك');
-}
-
 async function login() {
-  if (mode === 'up') {
-    $('#lBtn').disabled = true;
-    try { await signup(); } catch (e) { toast(e.message === 'Failed to fetch' ? 'تعذّر الوصول إلى الخادم' : e.message, true); }
-    $('#lBtn').disabled = false; return;
+  const server = $('#lServer').value.trim().replace(/\/+$/, ''), key = $('#lKey').value.trim();
+  const email = $('#lEmail').value.trim().toLowerCase(), pass = $('#lPass').value;
+  if (!server) return toast('عنوان الخادم غير مضبوط (إعدادات الخادم)', true);
+  if (!email || !pass) return;
+  const vars = { password: pass };
+  if (first) {
+    if (!strong(pass)) return toast('كلمة المرور ضعيفة: 8 أحرف على الأقل مع حرف كبير وصغير ورقم ورمز', true);
+    if (pass !== $('#lPass2').value) return toast('كلمتا المرور غير متطابقتين', true);
+    vars.code = $('#lCode').value.trim();
+    if (!vars.code) return toast('اكتب الرمز', true);
   }
-  const server = $('#lServer').value.trim().replace(/\/+$/, '');
-  const key = $('#lKey').value.trim();
-  const email = $('#lEmail').value.trim();
-  const pass = $('#lPass').value;
-  if (!server || !email || !pass) return;
   $('#lBtn').disabled = true;
   try {
-    const token = await auth(server, key, { email, password: pass }, false);
-    Object.assign(S, { server, key, token });
-    store.set('rx.server', server); store.set('rx.key', key); store.set('rx.token', token, true);
+    const r = await fetch(`${server}/v2/account/authenticate/custom?create=true`, {
+      method: 'POST', headers: { Authorization: 'Basic ' + btoa(key + ':'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'staff:' + email, vars }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.status !== 200) throw new Error(authError(data.message || 'تعذّر الدخول'));
+    Object.assign(S, { server, key, token: data.token });
+    store.set('rx.server', server); store.set('rx.key', key); store.set('rx.token', data.token, true);
+    $('#lPass').value = ''; $('#lPass2').value = ''; $('#lCode').value = ''; setFirst(false);
     await boot();
   } catch (e) {
     const mixed = location.protocol === 'https:' && server.startsWith('http:');
-    toast(mixed ? 'هذه الصفحة آمنة (https)، لذلك يجب أن يبدأ عنوان الخادم بـ https://' : e.message === 'Failed to fetch' ? 'تعذّر الوصول إلى الخادم' : e.message, true);
+    toast(mixed ? 'يجب أن يبدأ عنوان الخادم بـ https://' : e.message === 'Failed to fetch' ? 'تعذّر الوصول إلى الخادم' : e.message, true);
   } finally { $('#lBtn').disabled = false; }
 }
 
@@ -300,17 +276,17 @@ const VIEWS = [
   { id: 'bank', label: 'البنك والعملة', icon: '◈', show: () => true },
   { id: 'gift', label: 'إرسال هدية', icon: '✦', show: () => has('distributor') },
   { id: 'content', label: 'المحتوى والصور', icon: '▦', show: () => has('content') },
-  { id: 'roles', label: 'الأدوار والصلاحيات', icon: '⚿', show: () => has('owner') },
+  { id: 'team', label: 'فريق الإدارة', icon: '⚿', show: () => has('owner') },
   { id: 'audit', label: 'سجل العمليات', icon: '☰', show: () => has('treasurer') },
 ];
 const ROLE_AR = { owner: 'المالك', treasurer: 'الخزينة', referee: 'حكم', distributor: 'موزع هدايا', content: 'محرر محتوى' };
 
 async function boot() {
-  S.me = await call('admin_me');
+  S.me = await call('admin_me'); $('#toast').style.display = 'none';
   if (!S.me.roles.length) { toast('هذا الحساب ليس له دور في الإدارة', true); logout(); return; }
   try { const c = await call('content_get'); S.content = c.content; S.contentVersion = c.version; S.cur = c.content.currency?.code || 'UT'; } catch (_) {}
   $('#loginView').classList.add('hide'); $('#appView').classList.remove('hide');
-  $('#whoName').textContent = S.me.username;
+  $('#whoName').textContent = S.me.email || S.me.username;
   $('#whoRoles').textContent = S.me.roles.map((r) => ROLE_AR[r] || r).join(' · ') + (S.demo ? ' · عرض تجريبي' : '');
   $('#nav').innerHTML = VIEWS.filter((v) => v.show()).map((v) => `<button data-v="${v.id}"><span>${v.icon}</span>${v.label}</button>`).join('');
   $('#nav').onclick = (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
@@ -653,25 +629,66 @@ RENDER.content = async () => {
 };
 
 // Roles
-RENDER.roles = async () => {
-  const r = await call('roles_get');
-  const DESC = {
-    owner: 'كل الصلاحيات: سكّ العملة، الأدوار، المحتوى، الخزينة، التحكيم',
-    treasurer: 'إرسال هدايا وجوائز وتصحيحات من الاحتياطي، والبحث عن المستخدمين',
-    referee: 'حسم النزاعات، حظر اللاعبين، رؤية التحديات والمباريات',
-    distributor: 'المشاهير والبثوث: إرسال هدايا من رصيدهم الخاص فقط',
-    content: 'تعديل الألعاب والصور والبانرات واسم العملة',
+const ROLE_DESC = {
+  owner: 'كل الصلاحيات: العملة، الفريق، المحتوى، الخزينة، التحكيم',
+  treasurer: 'هدايا وجوائز وتصحيحات من الاحتياطي، وسجل العمليات',
+  referee: 'حسم النزاعات، حظر اللاعبين، متابعة التحديات',
+  distributor: 'مشاهير وبثوث: يرسلون هدايا من رصيدهم فقط',
+  content: 'الألعاب والصور والبانرات واسم العملة',
+};
+function codeDialog(email, code) {
+  openDrawer(`<div class="row" style="justify-content:space-between"><h1>رمز الدخول الأول</h1><button class="btn ghost" onclick="closeDrawer()">تم</button></div>
+    <p class="sub">أرسله إلى <b class="ltr">${esc(email)}</b>. يعمل مرة واحدة خلال 7 أيام: يفتح اللوحة ويضغط "أول دخول؟" ويكتب بريده والرمز ويختار كلمة مروره بنفسه.</p>
+    <div class="card" style="text-align:center"><div class="mono ltr" style="font-size:40px;letter-spacing:.12em">${esc(code)}</div>
+    <button class="btn sec" id="cpy" style="margin-top:12px">نسخ الرمز</button></div>
+    <p class="muted" style="font-size:13px">لن يظهر هذا الرمز مرة أخرى. إذا ضاع، أنشئ رمزاً جديداً من صفحة الفريق.</p>`);
+  $('#cpy').onclick = () => navigator.clipboard.writeText(code).then(() => toast('نُسخ'), () => toast('انسخه يدوياً', true));
+}
+RENDER.team = async () => {
+  const r = await call('staff_list');
+  const chips = (sel, id) => r.roles.map((x) => `<label class="chip ${sel.includes(x) ? 'on' : ''}" style="font-family:var(--sans)"><input type="checkbox" data-role="${id}" value="${x}" ${sel.includes(x) ? 'checked' : ''} style="display:none">${ROLE_AR[x]}</label>`).join('');
+  $('#main').innerHTML = `<h1>فريق الإدارة</h1><p class="sub">حسابات الإدارة منفصلة عن اللاعبين. أضف شخصاً ببريده ودوره، وأعطه رمز الدخول الأول؛ هو يختار كلمة مروره.</p>
+    <div class="card" style="margin-bottom:16px"><h2 style="margin-top:0">إضافة شخص</h2>
+      <div class="grid g2"><div class="field"><label>البريد الإلكتروني</label><input id="nEmail" class="ltr" type="email"></div>
+      <div class="field"><label>الاسم</label><input id="nName"></div></div>
+      <div class="field"><label>الصلاحيات</label><div class="chips">${chips([], 'new')}</div></div>
+      <div class="muted" style="font-size:12px;margin-bottom:10px">${r.roles.map((x) => `<b>${ROLE_AR[x]}:</b> ${ROLE_DESC[x]}`).join(' · ')}</div>
+      <button class="btn" id="nAdd">إضافة وإنشاء رمز</button></div>
+    ${r.staff.map((m, i) => `<div class="card" style="margin-bottom:10px;${m.disabled ? 'opacity:.55' : ''}">
+      <div class="row" style="justify-content:space-between"><div><b>${esc(m.name || '—')}</b> <span class="ltr muted">${esc(m.email)}</span></div>
+        <div>${m.disabled ? '<span class="badge bad">موقوف</span>' : m.active ? '<span class="badge ok">نشط</span>' : '<span class="badge gold">بانتظار أول دخول</span>'}</div></div>
+      <div class="chips" style="margin-top:10px">${chips(m.roles, i)}</div>
+      ${m.roles.includes('distributor') ? `<div class="muted" style="margin-top:8px">رصيده: ${coin(m.coins)}</div>` : ''}
+      <div class="row" style="margin-top:10px">
+        <button class="btn sec" data-save="${i}">حفظ الصلاحيات</button>
+        <button class="btn ghost" data-code="${i}">رمز دخول جديد</button>
+        ${m.roles.includes('distributor') && m.userId && has('treasurer') ? `<button class="btn ghost" data-fund="${i}">تعبئة رصيد</button>` : ''}
+        <button class="btn ghost" data-off="${i}">${m.disabled ? 'إعادة التفعيل' : 'إيقاف'}</button></div></div>`).join('')}`;
+  $('#main').querySelectorAll('label.chip').forEach((l) => (l.onclick = (e) => { e.preventDefault(); const c = l.querySelector('input'); c.checked = !c.checked; l.classList.toggle('on', c.checked); }));
+  const picked = (id) => [...$('#main').querySelectorAll(`input[data-role="${id}"]:checked`)].map((c) => c.value);
+  $('#nAdd').onclick = async () => {
+    try { const x = await call('staff_save', { email: $('#nEmail').value.trim(), name: $('#nName').value.trim(), roles: picked('new') }); await RENDER.team(); codeDialog(x.email, x.inviteCode); }
+    catch (e) { toast(e.message, true); }
   };
-  $('#main').innerHTML = `<h1>الأدوار والصلاحيات</h1><p class="sub">ضع بريد الحساب (بعد أن يؤكده صاحبه) أو معرّفه، كل واحد في سطر.</p>
-    ${r.roles.map((role) => `<div class="card" style="margin-bottom:12px">
-      <div class="row" style="justify-content:space-between"><b style="font-size:16px">${ROLE_AR[role]}</b><span class="muted" style="font-size:13px">${DESC[role]}</span></div>
-      ${(r.fromServerSettings[role] || []).length ? `<p class="muted" style="font-size:12px">من إعدادات الخادم (ثابتة): <span class="ltr">${(r.fromServerSettings[role]).map(esc).join(', ')}</span></p>` : ''}
-      <textarea data-role="${role}" class="ltr" style="width:100%;margin-top:8px">${(r.stored[role] || []).map(esc).join('\n')}</textarea>
-      <button class="btn sec" data-save="${role}" style="margin-top:8px">حفظ ${ROLE_AR[role]}</button></div>`).join('')}`;
   $('#main').querySelectorAll('[data-save]').forEach((b) => (b.onclick = async () => {
-    const role = b.dataset.save;
-    const entries = $(`textarea[data-role="${role}"]`).value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
-    try { await call('roles_set', { role, entries }); toast('حُفظت الأدوار'); } catch (e) { toast(e.message, true); }
+    const m = r.staff[b.dataset.save];
+    try { await call('staff_save', { email: m.email, name: m.name, roles: picked(b.dataset.save) }); toast('حُفظت الصلاحيات'); RENDER.team(); } catch (e) { toast(e.message, true); }
+  }));
+  $('#main').querySelectorAll('[data-code]').forEach((b) => (b.onclick = async () => {
+    const m = r.staff[b.dataset.code];
+    if (!(await ask(`رمز جديد لـ ${m.email}؟ كلمة مروره الحالية ستتوقف فوراً.`))) return;
+    try { const x = await call('staff_invite', { email: m.email }); await RENDER.team(); codeDialog(x.email, x.inviteCode); } catch (e) { toast(e.message, true); }
+  }));
+  $('#main').querySelectorAll('[data-off]').forEach((b) => (b.onclick = async () => {
+    const m = r.staff[b.dataset.off];
+    if (!m.disabled && !(await ask(`إيقاف ${m.email}؟ يخرج من اللوحة فوراً.`))) return;
+    try { await call('staff_disable', { email: m.email, disabled: !m.disabled }); RENDER.team(); } catch (e) { toast(e.message, true); }
+  }));
+  $('#main').querySelectorAll('[data-fund]').forEach((b) => (b.onclick = async () => {
+    const m = r.staff[b.dataset.fund];
+    const v = await ask(`كم ${S.cur} ترسل من الاحتياطي إلى ${m.name || m.email} ليوزعها على اللاعبين؟`, true);
+    const amount = Number(v); if (!v) return; if (!Number.isInteger(amount) || amount <= 0) return toast('اكتب مبلغاً صحيحاً', true);
+    try { await call('treasury_grant', { userId: m.userId, amount, kind: 'gift', note: 'رصيد توزيع للبث المباشر', requestId: reqId('fund') }); toast('تمت التعبئة'); RENDER.team(); } catch (e) { toast(e.message, true); }
   }));
 };
 
@@ -691,12 +708,12 @@ RENDER.audit = async () => {
 
 // ───────────────────────── start ─────────────────────────
 $('#lServer').value = S.server; $('#lKey').value = S.key;
-$('#tIn').onclick = () => setMode('in'); $('#tUp').onclick = () => setMode('up');
+$('#lFirst').onclick = () => setFirst(!first);
 fetch('config.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((c) => {
   if (c && c.server) { $('#lServer').value = c.server; if (c.key) $('#lKey').value = c.key; }
 }).catch(() => {});
 $('#lBtn').onclick = login;
-$('#lDemo').onclick = () => { S.demo = true; boot(); }; $('#lPass').onkeydown = (e) => e.key === 'Enter' && login();
+$('#lDemo').onclick = () => { S.demo = true; boot(); }; $('#lPass').onkeydown = $('#lPass2').onkeydown = (e) => e.key === 'Enter' && login();
 $('#logout').onclick = logout; $('#logout2').onclick = logout;
 window.addEventListener('hashchange', () => S.me && go(location.hash.slice(1)));
 if (S.token) boot().catch(() => logout()); else logout();
@@ -709,7 +726,7 @@ const DEMO = (() => {
   const names = ['zaid_iq', 'sara.k', 'omar77', 'ali_pubg', 'noor_cs', 'hasan8ball', 'mustafa51', 'reem_gamer', 'yousif_x', 'tiba.p'];
   const users = names.map((u, i) => ({ userId: uid(i + 1), username: u, email: u.replace('.', '') + '@mail.com', coins: [1250, 480, 3200, 90, 760, 1500, 220, 40, 980, 610][i],
     banned: i === 7, createdAt: new Date(now - (i + 1) * 30 * H).toISOString(), emailVerified: i !== 9, phone: i % 3 ? '' : '+9647700000' + i, trust: [100, 92, 85, 70, 100, 88, 64, 30, 95, 100][i] }));
-  const me = { userId: uid(999), username: 'rivalx_owner', roles: ['owner'], coins: 5000 };
+  const me = { userId: uid(999), username: 'rivalx_owner', email: 'haedirasso@gmail.com', staff: true, roles: ['owner'], coins: 5000 };
   const content = {"currency":{"code":"UT","name_ar":"يو تي","name_en":"UT"},"feePercent":10,"banners":[{"image":"content/games/pubgm/background.jpg","title_ar":"تحدَّ أي لاعب في العالم","title_en":"Challenge anyone, anywhere","link":"game:pubgm"},{"image":"content/games/pool8/background.jpg","title_ar":"بليارد 8: الضربة الأخيرة لك","title_en":"8 Ball: take the last shot","link":"game:pool8"}],"games":[{"id":"pubgm","name_ar":"ببجي موبايل","name_en":"PUBG Mobile","type":"challenge","enabled":true,"icon":"content/games/pubgm/icon.png","poster":"content/games/pubgm/poster.jpg","banner":"content/games/pubgm/background.jpg","modes":[{"id":"tdm_1v1","name_ar":"مستودع 1 ضد 1","name_en":"TDM 1v1","players":2},{"id":"tdm_2v2","name_ar":"فريق 2 ضد 2","name_en":"TDM 2v2","players":4},{"id":"tdm_4v4","name_ar":"فريق 4 ضد 4","name_en":"TDM 4v4","players":8}],"stakes":[50,100,250,500,1000],"description_ar":"واجه لاعباً حقيقياً في ببجي موبايل على مبلغ تحدده أنت. المباراة تُلعب داخل ببجي، و RivalX تحجز المبلغ وتحكم بالنتيجة.","description_en":"Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.","العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.","Play Team Deathmatch with the player count you chose.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]},{"id":"cs2","name_ar":"كاونتر سترايك 2","name_en":"Counter-Strike 2","type":"challenge","enabled":true,"icon":"content/games/cs2/icon.png","poster":"content/games/cs2/poster.jpg","banner":"content/games/cs2/background.jpg","modes":[{"id":"duel_1v1","name_ar":"مواجهة 1 ضد 1","name_en":"Duel 1v1","players":2},{"id":"wingman_2v2","name_ar":"وينغمان 2 ضد 2","name_en":"Wingman 2v2","players":4},{"id":"comp_5v5","name_ar":"تنافسي 5 ضد 5","name_en":"Competitive 5v5","players":10}],"stakes":[50,100,250,500,1000],"description_ar":"تحدَّ لاعباً أو فريقاً في كاونتر سترايك 2 على الكمبيوتر. الأفضل يأخذ الجائزة.","description_en":"Challenge a player or a team in Counter-Strike 2 on PC. The better side takes the prize.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.","اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.","Agree on the map and number of rounds in the chat before you start.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]},{"id":"pool8","name_ar":"بليارد 8","name_en":"8 Ball Pool","type":"challenge","enabled":true,"icon":"content/games/pool8/icon.png","poster":"content/games/pool8/poster.jpg","banner":"content/games/pool8/background.jpg","modes":[{"id":"match_1v1","name_ar":"مباراة واحدة 1 ضد 1","name_en":"Single frame 1v1","players":2},{"id":"best_of_3","name_ar":"أفضل من 3","name_en":"Best of 3","players":2}],"stakes":[50,100,250,500,1000],"description_ar":"مباراة بليارد 8 كرات ضد خصم حقيقي. دقة الضربة هي كل شيء.","description_en":"An 8 Ball Pool match against a real opponent. Every shot counts.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أضف خصمك صديقاً في اللعبة بالـ ID الظاهر في التحدي، ثم ادعه إلى مباراة \"العب مع صديق\".","في وضع \"أفضل من 3\" من يفوز بمباراتين أولاً هو الفائز.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Add your opponent in the game with the ID shown in the challenge, then invite them to a \"Play with friends\" match.","In Best of 3, the first to win two frames wins.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]},{"id":"cards51","name_ar":"ورق 51","name_en":"Cards 51","type":"challenge","enabled":true,"icon":"content/games/cards51/icon.png","poster":"content/games/cards51/poster.jpg","banner":"content/games/cards51/background.jpg","modes":[{"id":"duo_1v1","name_ar":"1 ضد 1","name_en":"1v1","players":2},{"id":"team_2v2","name_ar":"فريق 2 ضد 2","name_en":"Team 2v2","players":4}],"stakes":[50,100,250,500,1000],"description_ar":"لعبة 51 الشهيرة ضد لاعبين حقيقيين: نزّل أوراقك أولاً واربح الجولة.","description_en":"The classic 51 rummy against real players: lay down your cards first and win the round.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أنشئ طاولة خاصة في تطبيق 51 الذي تتفقان عليه، وأرسل رابط الطاولة أو رقمها في المحادثة.","اتفقا على عدد الجولات قبل البدء؛ صاحب أقل نقاط في النهاية هو الفائز.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Create a private table in the 51 app you agree on and share its link or number in the chat.","Agree on the number of rounds first; the lowest score at the end wins.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]}]};
   let version = 'v1';
   const ch = (n, game, a, b, stake, status, extra) => Object.assign({ id: 'ch-' + n, game, mode: '', stake, prize: stake * 2 - stake * 2 / 10, status,
@@ -731,10 +748,17 @@ const DEMO = (() => {
     { at: now - 5 * H, kind: 'ban', username: 'reem_gamer', note: 'غش: لقطة شاشة معدلة', byName: 'ref_karrar' },
     { at: now - 2 * H, kind: 'content', note: 'content updated (4 games)', byName: 'rivalx_owner' },
   ].reverse();
-  const roles = { owner: ['owner@rivalx.app'], treasurer: ['treasury_ahmed'], referee: ['ref_karrar', 'ref_huda'], distributor: ['streamer_abbas', 'pubg_star_iq'], content: ['design_lina'] };
+  const team = [
+    { email: 'haedirasso@gmail.com', name: 'المالك', roles: ['owner'], active: true, disabled: false, userId: uid(900), coins: 0 },
+    { email: 'ahmed@rivalx.app', name: 'أحمد — الخزينة', roles: ['treasurer'], active: true, disabled: false, userId: uid(901), coins: 0 },
+    { email: 'karrar@rivalx.app', name: 'كرار — حكم', roles: ['referee'], active: true, disabled: false, userId: uid(902), coins: 0 },
+    { email: 'abbas.live@gmail.com', name: 'عباس — بث تيك توك', roles: ['distributor'], active: true, disabled: false, userId: uid(903), coins: 4200 },
+    { email: 'lina@rivalx.app', name: 'لينا — المحتوى', roles: ['content'], active: false, disabled: false, userId: '', coins: 0 },
+  ];
+  const code = () => Math.random().toString(36).slice(2, 6).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
   const recount = () => {
     bank.escrow = challenges.filter((c) => c.status === 'live' || c.status === 'disputed').reduce((s, c) => s + c.stake * 2, 0) + challenges.filter((c) => c.status === 'open').reduce((s, c) => s + c.stake, 0);
-    const circ = users.reduce((s, u) => s + u.coins, 0) + me.coins;
+    const circ = users.reduce((s, u) => s + u.coins, 0) + me.coins + team.reduce((s, m) => s + m.coins, 0);
     bank.reserve = bank.supply - bank.escrow - circ;
     return Object.assign({}, bank, { circulating: circ, balanced: true, difference: 0, accounts: users.length + 1 });
   };
@@ -759,9 +783,9 @@ const DEMO = (() => {
         recent: [{ reason: 'gift', note: 'هدية بث مباشر', by: 'streamer_abbas', amount: 300, at: now - 40 * H }, { reason: 'escrow', amount: -100, at: now - 20 * H }, { reason: 'prize', amount: 180, at: now - 19 * H }] });
     },
     treasury_grant: (b) => {
-      const u = find(b.userId); if (b.amount < 0 && u.coins + b.amount < 0) fail('does not have that many');
+      const u = find(b.userId) || team.find((m) => m.userId === b.userId); if (b.amount < 0 && u.coins + b.amount < 0) fail('does not have that many');
       if (b.amount > recount().reserve) fail('reserve does not have'); if ((b.note || '').length < 3) fail('note explaining');
-      u.coins += b.amount; log({ kind: b.kind, username: u.username, amount: b.amount, note: b.note }); return { entry: { balanceAfter: u.coins } };
+      u.coins += b.amount; log({ kind: b.kind, username: u.username || u.email, amount: b.amount, note: b.note }); return { entry: { balanceAfter: u.coins } };
     },
     admin_user_ban: (b) => { const u = find(b.userId); u.banned = b.banned; log({ kind: b.banned ? 'ban' : 'unban', username: u.username, note: b.note }); return {}; },
     admin_challenges: (b) => ({ challenges: challenges.filter((c) => (!b.status || c.status === b.status) && (!b.game || c.game === b.game) && (!b.query || c.id.includes(b.query) || c.creator.username.includes(b.query) || (c.opponent && c.opponent.username.includes(b.query)))) }),
@@ -774,8 +798,12 @@ const DEMO = (() => {
     },
     admin_matches: () => ({ matches: [] }),
     gift_send: (b) => { const u = find(b.to) || fail('no account'); if (b.amount > me.coins) fail('not enough coins'); me.coins -= b.amount; u.coins += b.amount; log({ kind: 'distributor_gift', username: u.username, amount: b.amount, note: b.note }); return {}; },
-    roles_get: () => ({ roles: Object.keys(roles), stored: roles, fromServerSettings: { owner: ['owner@rivalx.app'] } }),
-    roles_set: (b) => { roles[b.role] = b.entries; log({ kind: 'roles', note: b.role }); return {}; },
+    staff_list: () => ({ staff: team, roles: ['owner', 'treasurer', 'referee', 'distributor', 'content'] }),
+    staff_save: (b) => { if (!b.roles.length) fail('choose at least one role'); let m = team.find((x) => x.email === b.email); let c = '';
+      if (!m) { m = { email: b.email, name: b.name, roles: b.roles, active: false, disabled: false, userId: '', coins: 0 }; team.push(m); c = code(); } else m.roles = b.roles;
+      log({ kind: 'staff', note: 'added ' + b.email }); return { email: b.email, inviteCode: c }; },
+    staff_invite: (b) => { const m = team.find((x) => x.email === b.email); m.active = false; return { email: b.email, inviteCode: code() }; },
+    staff_disable: (b) => { const m = team.find((x) => x.email === b.email); m.disabled = b.disabled; return {}; },
     treasury_audit: () => ({ entries: audit, cursor: null }),
   };
   return { call: async (id, body) => { await new Promise((r) => setTimeout(r, 120)); if (!api[id]) throw new Error('غير متاح في العرض التجريبي'); return JSON.parse(JSON.stringify(api[id](body))); } };

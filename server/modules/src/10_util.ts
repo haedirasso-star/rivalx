@@ -79,6 +79,9 @@ function rxRoleLists(ctx: nkruntime.Context, nk: nkruntime.Nakama): { [role: str
 }
 
 function rxRolesOf(ctx: nkruntime.Context, nk: nkruntime.Nakama, userId: string): string[] {
+  // Dashboard staff accounts carry their own roles; players get none from the dashboard.
+  var staffRoles = stRolesOfUser(nk, userId);
+  if (staffRoles !== null) return staffRoles;
   var lists = rxRoleLists(ctx, nk);
   var email: string | null = null;
   var mine: string[] = [];

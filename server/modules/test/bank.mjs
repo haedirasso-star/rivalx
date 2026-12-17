@@ -1,7 +1,7 @@
 // The bank and the control-panel API. Needs RIVALX_DEV=1 and
 // RIVALX_OWNERS=treasurer@rivalx.test (the test owner is also treasurer and referee).
 import assert from 'node:assert';
-import { rpc, call, player, treasurer, fund, ensureReserve, ok, passed } from './lib.mjs';
+import { BASE, KEY, uidOf, rpc, call, player, treasurer, fund, ensureReserve, ok, passed } from './lib.mjs';
 
 const tag = Date.now().toString(36);
 const O = await treasurer(); // owner
@@ -55,11 +55,15 @@ if (st.reserve < 100000) assert.match(big.body.message, /reserve does not have/)
 ok('a gift larger than the reserve is refused (the reserve is the only source)');
 
 console.log('Streamers (distributors)');
-const S = await player(`st_${tag}@rivalx.test`, 'st_' + tag);
-assert.match((await call(S, 'gift_send', { to: P.username, amount: 10, note: 'live gift', requestId: req('g') })).body.message, /distributors only/);
-const roles = await rpc(O, 'roles_get');
-const dist = (roles.stored.distributor || []).concat([S.email]);
-await rpc(O, 'roles_set', { role: 'distributor', entries: dist });
+const notYet = await player(`st_${tag}@rivalx.test`, 'st_' + tag);
+assert.match((await call(notYet, 'gift_send', { to: P.username, amount: 10, note: 'live gift', requestId: req('g') })).body.message, /distributors only/);
+// a streamer is a dashboard staff member with the distributor role
+const inv = await rpc(O, 'staff_save', { email: `streamer_${tag}@rivalx.test`, name: 'Streamer', roles: ['distributor'] });
+const sr = await fetch(`${BASE}/v2/account/authenticate/custom?create=true`, {
+  method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(KEY + ':').toString('base64'), 'Content-Type': 'application/json' },
+  body: JSON.stringify({ id: `staff:streamer_${tag}@rivalx.test`, vars: { password: 'Str3amer!Pass', code: inv.inviteCode } }),
+}).then((r) => r.json());
+const S = { token: sr.token, userId: uidOf(sr.token) };
 await fund(O, S, 1000);
 const pBefore = (await rpc(P, 'profile_get')).coins;
 const g1 = await rpc(S, 'gift_send', { to: P.username, amount: 150, note: 'TikTok live winner', requestId: 'live-' + tag });
@@ -134,8 +138,8 @@ ok('games, match types and entries come from the content; ludo is off; each game
 
 const audit = await rpc(O, 'treasury_audit');
 const kinds = new Set(audit.entries.map((e) => e.kind));
-for (const k of ['mint', 'gift', 'distributor_gift', 'ban', 'unban', 'roles', 'content']) assert(kinds.has(k), 'audit has ' + k);
-ok('every action is in the audit log: mint, gifts, streamer gifts, bans, roles, content');
+for (const k of ['mint', 'gift', 'distributor_gift', 'ban', 'unban', 'staff', 'content']) assert(kinds.has(k), 'audit has ' + k);
+ok('every action is in the audit log: mint, gifts, streamer gifts, bans, staff, content');
 
 await balanced('end');
 passed('bank and control-panel checks');

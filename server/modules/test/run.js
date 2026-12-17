@@ -261,4 +261,69 @@ test('a player sees their own hand and only the size of the other', () => {
   assert.strictEqual(JSON.stringify(v).includes(JSON.stringify(st.hands[1])), false);
 });
 
+console.log('Tawla rules');
+const count = (st, p) => { let n = st.bar[p] + st.off[p]; for (let r = 1; r <= 24; r++) n += S.twOwn(st, p, r); return n; };
+const empty = (st) => { for (let i = 0; i < 26; i++) st.board[i] = 0; st.bar = [0, 0]; st.off = [0, 0]; };
+
+test('the board starts 15 + 15 in the standard places', () => {
+  const st = S.twNew(rnd(1), 1);
+  assert.strictEqual(count(st, 0), 15); assert.strictEqual(count(st, 1), 15);
+  assert.strictEqual(S.twOwn(st, 0, 6), 5); assert.strictEqual(S.twOwn(st, 1, 6), 5); assert.strictEqual(S.twOwn(st, 1, 24), 2);
+});
+
+test('a checker on the bar must enter first, and cannot land on two of the opponent', () => {
+  const st = S.twNew(rnd(2), 1); empty(st);
+  st.turn = 0; st.phase = 'move'; st.dice = [3, 5]; st.bar[0] = 1;
+  st.board[6] = 3; st.board[22] = -2; // seat 0 enters on 25-3 = 22 (blocked) or 25-5 = 20
+  const legal = S.twLegal(st, 0);
+  assert(legal.length > 0 && legal.every((m) => m.from === 25 || st.bar[0] === 0));
+  assert(!legal.some((m) => m.to === 22), 'blocked point refused');
+  assert.strictEqual(S.twMove(st, 0, 25, 22), 'illegal_move');
+  assert.strictEqual(S.twMove(st, 0, 25, 20), '');
+});
+
+test('a single opposing checker is hit to the bar', () => {
+  const st = S.twNew(rnd(3), 1); empty(st);
+  st.turn = 0; st.phase = 'move'; st.dice = [2, 6]; st.board[10] = 2; st.board[8] = -1; st.board[1] = -14;
+  assert.strictEqual(S.twMove(st, 0, 10, 8), '');
+  assert.strictEqual(st.bar[1], 1); assert.strictEqual(st.last.hit, true);
+});
+
+test('when only one die can be used it must be the larger', () => {
+  const st = S.twNew(rnd(4), 1); empty(st);
+  // seat 0 has one checker on 13; 13-2=11 is open but then 11-6=5 is blocked; 13-6=7 open but 7-2=5 blocked
+  st.turn = 0; st.phase = 'move'; st.dice = [2, 6]; st.board[13] = 1; st.board[5] = -2; st.board[1] = -13;
+  const legal = S.twLegal(st, 0);
+  assert.deepStrictEqual(Array.from(legal.map((m) => m.die)), [6]);
+});
+
+test('bearing off: exact die, or a higher die from the highest point', () => {
+  const st = S.twNew(rnd(5), 1); empty(st);
+  st.turn = 0; st.phase = 'move'; st.dice = [6, 1]; st.board[3] = 1; st.board[2] = 1; st.off[0] = 13; st.board[20] = -15;
+  const legal = S.twLegal(st, 0);
+  assert(legal.some((m) => m.from === 3 && m.to === 0 && m.die === 6), 'the 6 bears off the 3 (nothing higher)');
+  assert(!legal.some((m) => m.from === 2 && m.to === 0 && m.die === 6), 'not from 2 while 3 is occupied');
+});
+
+test('a mars counts 2 and ends a best-of-three at once', () => {
+  const st = S.twNew(rnd(6), 2); empty(st);
+  st.turn = 0; st.phase = 'move'; st.dice = [1, 2]; st.board[1] = 1; st.off[0] = 14; st.board[12] = -15;
+  assert.strictEqual(S.twMove(st, 0, 1, 0), '');
+  assert.strictEqual(st.roundPoints, 2); assert.strictEqual(st.phase, 'game_over'); assert.strictEqual(st.winner, 0);
+});
+
+test('400 full games by the auto player: always 15 checkers each, always a winner', () => {
+  for (let g = 0; g < 400; g++) {
+    const st = S.twNew(rnd(g + 9), g % 2 ? 2 : 1);
+    let guard = 0;
+    while (st.phase !== 'game_over' && guard++ < 6000) {
+      if (st.phase === 'round_over') { S.twNextGame(st, rnd(g + guard)); continue; }
+      assert.strictEqual(S.twAutoStep(st, st.turn, rnd(g * 31 + guard)), '');
+      assert.strictEqual(count(st, 0), 15); assert.strictEqual(count(st, 1), 15);
+    }
+    assert.strictEqual(st.phase, 'game_over');
+    assert(st.scores[st.winner] >= st.target);
+  }
+});
+
 console.log('\n' + passed + ' tests passed');

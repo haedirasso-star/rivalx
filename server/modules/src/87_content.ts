@@ -68,6 +68,28 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
         'When the match ends the prize goes to the winner automatically. Leaving for more than 45 seconds loses the match.',
       ],
     },
+    {
+      id: 'tawla', name_ar: 'طاولي', name_en: 'Tawla', type: 'realtime', enabled: true,
+      icon: CT_IMG + 'tawla/icon.png', poster: CT_IMG + 'tawla/poster.jpg', banner: CT_IMG + 'tawla/background.jpg',
+      modes: [ctMode('single', 'مباراة واحدة', 'One game', 2), ctMode('bo3_2', 'أفضل من 3', 'Best of 3', 2)],
+      stakes: [50, 100, 250, 500, 1000],
+      description_ar: 'الطاولي داخل RivalX: الخادم يرمي الزهر ويتحقق من كل حركة، فلا غش ولا حكم. العب مجاناً ضد الكمبيوتر، أو تحدَّ لاعباً حقيقياً على UT. المارس يُحسب فوزين.',
+      description_en: 'Tawla inside RivalX: the server rolls the dice and checks every move, so there is no cheating and no referee. Play the computer for free, or challenge a real player for UT. A mars counts double.',
+      steps_ar: [
+        'اختر نوع المباراة ومبلغ الدخول، واضغط "ابدأ تحدياً". يُحجز مبلغك فوراً عند المنصة.',
+        'نبحث لك عن خصم، وعند وجوده تبدأ المباراة مباشرة.',
+        'ارمِ الزهر، ثم اضغط على حجرك واختر مكانه، أو اسحبه بإصبعك. يجب أن تستعمل أكبر عدد ممكن من الزهر.',
+        'لديك 30 ثانية لكل دور. من يُخرج أحجاره الـ15 أولاً يفوز؛ وإذا لم يُخرج الخاسر أي حجر فهي "مارس" وتُحسب فوزين.',
+        'عند نهاية المباراة تنتقل الجائزة إلى الفائز تلقائياً. الخروج أكثر من 45 ثانية يعني الخسارة.',
+      ],
+      steps_en: [
+        'Pick the match type and the entry, then tap "Start challenge". Your UT is locked by the platform at once.',
+        'We find an opponent and the match starts right away.',
+        'Roll the dice, then tap a checker and its new place, or drag it. You must use as many dice as you can.',
+        'You have 30 seconds a turn. The first to bear off all 15 wins; if the loser bore off none it is a mars and counts double.',
+        'When the match ends the prize goes to the winner automatically. Leaving for more than 45 seconds loses the match.',
+      ],
+    },
     ctGame('pubgm', 'PUBG MOBILE', 'PUBG MOBILE',
       [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)],
       'واجه لاعباً حقيقياً في PUBG MOBILE على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.',
@@ -96,7 +118,7 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
 };
 
 // In-app games the server can referee itself.
-var CT_ENGINES = ['domino'];
+var CT_ENGINES = ['domino', 'tawla'];
 
 // Rounds or points a match of this mode is played to (domino): round_1 = one round, to_101 = 101 points.
 function ctTarget(modeId: string): number {

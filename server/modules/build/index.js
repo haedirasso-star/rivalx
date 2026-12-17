@@ -41,6 +41,7 @@ var RX_GAMES = {
     // ludo: the realtime engine stays on the server but is not offered in the app.
     ludo: { name: 'Ludo', level: 1, mode: 'realtime', players: 2 },
     domino: { name: 'Domino', level: 1, mode: 'realtime', players: 2 },
+    tawla: { name: 'Tawla', level: 1, mode: 'realtime', players: 2 },
     pubgm: { name: 'PUBG Mobile', level: 3, mode: 'challenge', players: 2 },
     cs2: { name: 'Counter-Strike 2', level: 3, mode: 'challenge', players: 2 },
     pool8: { name: '8 Ball Pool', level: 3, mode: 'challenge', players: 2 },
@@ -655,6 +656,380 @@ function domView(st, seat) {
         canPass: domCanPass(st, seat),
         // at the end of a round both hands are shown for the pip count
         otherHand: st.phase === 'play' ? null : st.hands[1 - seat],
+    };
+}
+// Tawla (backgammon), 2 players, no doubling cube. Pure rules shared in spirit with the app
+// (app/lib/tawla/engine.dart). Points are counted from the mover's side: 24 -> 1, home 1-6,
+// 25 = the bar, 0 = borne off. The board is stored once, absolute from seat 0:
+// board[i] > 0 = seat 0 checkers on point i, < 0 = seat 1 checkers (seat 1 sees i as 25 - i).
+//
+// A turn: roll two dice (a double gives four moves). The player must use as many dice as
+// possible, and if only one die can be used, the larger one. Checkers on the bar enter first.
+// A single opposing checker (a blot) is hit to the bar. Once all 15 are home they bear off.
+// A win counts 1, a "mars" (the loser bore off none) 2, a double mars (also a loser checker
+// on the bar or in the winner's home) 3. The match ends at the target (1 = one game, 2 = best
+// of three where a mars ends it at once).
+function twAbs(p, r) {
+    return p === 0 ? r : 25 - r;
+}
+function twOwn(st, p, r) {
+    var v = st.board[twAbs(p, r)];
+    return p === 0 ? Math.max(v, 0) : Math.max(-v, 0);
+}
+function twOpp(st, p, r) {
+    var v = st.board[twAbs(p, r)];
+    return p === 0 ? Math.max(-v, 0) : Math.max(v, 0);
+}
+function twNewBoard() {
+    var b = [];
+    for (var i = 0; i < 26; i++)
+        b.push(0);
+    // seat 0: 24:2 13:5 8:3 6:5 ; seat 1 mirrored
+    b[24] = 2;
+    b[13] = 5;
+    b[8] = 3;
+    b[6] = 5;
+    b[1] = -2;
+    b[12] = -5;
+    b[17] = -3;
+    b[19] = -5;
+    return b;
+}
+function twNew(rand, target) {
+    var st = {
+        board: twNewBoard(),
+        bar: [0, 0],
+        off: [0, 0],
+        turn: rand(2),
+        phase: 'roll',
+        dice: [],
+        rolled: [],
+        scores: [0, 0],
+        target: target > 0 ? target : 1,
+        gameNo: 1,
+        roundWinner: -1,
+        roundPoints: 0,
+        winner: -1,
+        last: null,
+        moves: 0,
+        turnMoves: [],
+    };
+    return st;
+}
+function twClone(st) {
+    return {
+        board: st.board.slice(),
+        bar: st.bar.slice(),
+        off: st.off.slice(),
+        turn: st.turn,
+        phase: st.phase,
+        dice: st.dice.slice(),
+        rolled: st.rolled.slice(),
+        scores: st.scores.slice(),
+        target: st.target,
+        gameNo: st.gameNo,
+        roundWinner: st.roundWinner,
+        roundPoints: st.roundPoints,
+        winner: st.winner,
+        last: st.last,
+        moves: st.moves,
+        turnMoves: st.turnMoves.slice(),
+    };
+}
+function twAllHome(st, p) {
+    if (st.bar[p] > 0)
+        return false;
+    for (var r = 7; r <= 24; r++)
+        if (twOwn(st, p, r) > 0)
+            return false;
+    return true;
+}
+// Moves with one die, ignoring the "use all dice" rule.
+function twSteps(st, p, d) {
+    var out = [];
+    if (st.bar[p] > 0) {
+        var e = 25 - d;
+        if (twOpp(st, p, e) < 2)
+            out.push({ from: 25, to: e, die: d });
+        return out;
+    }
+    var home = twAllHome(st, p);
+    for (var r = 24; r >= 1; r--) {
+        if (twOwn(st, p, r) === 0)
+            continue;
+        var t = r - d;
+        if (t >= 1) {
+            if (twOpp(st, p, t) < 2)
+                out.push({ from: r, to: t, die: d });
+        }
+        else if (home) {
+            var higher = false;
+            for (var h = r + 1; h <= 6; h++)
+                if (twOwn(st, p, h) > 0)
+                    higher = true;
+            if (t === 0 || !higher)
+                out.push({ from: r, to: 0, die: d });
+        }
+    }
+    return out;
+}
+// Applies one move (no checks). Returns true when it hit a blot.
+function twApply(st, p, m) {
+    var sign = p === 0 ? 1 : -1;
+    if (m.from === 25)
+        st.bar[p]--;
+    else
+        st.board[twAbs(p, m.from)] -= sign;
+    var hit = false;
+    if (m.to <= 0) {
+        st.off[p]++;
+    }
+    else {
+        var a = twAbs(p, m.to);
+        if (twOpp(st, p, m.to) === 1) {
+            st.board[a] = 0;
+            st.bar[1 - p]++;
+            hit = true;
+        }
+        st.board[a] += sign;
+    }
+    var i = rxIndexOf(st.dice, m.die);
+    if (i !== -1)
+        st.dice.splice(i, 1);
+    return hit;
+}
+function twKey(st) {
+    return st.board.join(',') + '|' + st.bar.join(',') + '|' + st.off.join(',') + '|' + st.dice.slice().sort().join('');
+}
+// Most dice that can still be used from here.
+function twDepth(st, p, memo) {
+    if (st.dice.length === 0 || st.off[p] === 15)
+        return 0;
+    var k = twKey(st);
+    if (memo[k] !== undefined)
+        return memo[k];
+    var best = 0;
+    var tried = [];
+    for (var i = 0; i < st.dice.length; i++) {
+        var d = st.dice[i];
+        if (rxIndexOf(tried, d) !== -1)
+            continue;
+        tried.push(d);
+        var steps = twSteps(st, p, d);
+        for (var j = 0; j < steps.length; j++) {
+            var n = twClone(st);
+            twApply(n, p, steps[j]);
+            var v = 1 + twDepth(n, p, memo);
+            if (v > best)
+                best = v;
+            if (best === st.dice.length)
+                break;
+        }
+        if (best === st.dice.length)
+            break;
+    }
+    memo[k] = best;
+    return best;
+}
+// The moves the player may make now (each keeps the most dice playable).
+function twLegal(st, p) {
+    if (st.phase !== 'move' || st.turn !== p || st.dice.length === 0)
+        return [];
+    var memo = {};
+    var cands = [];
+    var best = 0;
+    var tried = [];
+    for (var i = 0; i < st.dice.length; i++) {
+        var d = st.dice[i];
+        if (rxIndexOf(tried, d) !== -1)
+            continue;
+        tried.push(d);
+        var steps = twSteps(st, p, d);
+        for (var j = 0; j < steps.length; j++) {
+            var n = twClone(st);
+            twApply(n, p, steps[j]);
+            var depth = 1 + twDepth(n, p, memo);
+            cands.push({ m: steps[j], depth: depth });
+            if (depth > best)
+                best = depth;
+        }
+    }
+    var out = [];
+    for (var c = 0; c < cands.length; c++)
+        if (cands[c].depth === best)
+            out.push(cands[c].m);
+    // only one die can be used (two different dice): it must be the larger if possible
+    if (best === 1 && st.dice.length === 2 && st.dice[0] !== st.dice[1]) {
+        var big = Math.max(st.dice[0], st.dice[1]);
+        var withBig = [];
+        for (var b = 0; b < out.length; b++)
+            if (out[b].die === big)
+                withBig.push(out[b]);
+        if (withBig.length)
+            out = withBig;
+    }
+    return out;
+}
+function twRoll(st, p, rand) {
+    if (st.phase !== 'roll')
+        return 'not_roll_time';
+    if (st.turn !== p)
+        return 'not_your_turn';
+    var a = rand(6) + 1;
+    var b = rand(6) + 1;
+    st.rolled = [a, b];
+    st.dice = a === b ? [a, a, a, a] : [a, b];
+    st.phase = 'move';
+    st.turnMoves = [];
+    st.moves++;
+    st.last = { seat: p, kind: 'roll', from: 0, to: 0, hit: false, dice: [a, b] };
+    if (twLegal(st, p).length === 0) {
+        st.last = { seat: p, kind: 'blocked', from: 0, to: 0, hit: false, dice: [a, b] };
+        twEndTurn(st);
+    }
+    return '';
+}
+function twMove(st, p, from, to) {
+    if (st.phase !== 'move')
+        return 'not_move_time';
+    if (st.turn !== p)
+        return 'not_your_turn';
+    var legal = twLegal(st, p);
+    var pick = null;
+    for (var i = 0; i < legal.length; i++) {
+        if (legal[i].from === from && legal[i].to === to) {
+            // prefer the exact die when several fit (bearing off)
+            if (!pick || legal[i].die < pick.die)
+                pick = legal[i];
+        }
+    }
+    if (!pick)
+        return 'illegal_move';
+    var hit = twApply(st, p, pick);
+    st.turnMoves.push(pick);
+    st.moves++;
+    st.last = { seat: p, kind: 'move', from: from, to: to, hit: hit, dice: st.rolled };
+    if (st.off[p] === 15) {
+        twEndGame(st, p);
+        return '';
+    }
+    if (st.dice.length === 0 || twLegal(st, p).length === 0)
+        twEndTurn(st);
+    return '';
+}
+function twEndTurn(st) {
+    st.turn = 1 - st.turn;
+    st.phase = 'roll';
+    st.dice = [];
+}
+function twEndGame(st, w) {
+    var l = 1 - w;
+    var pts = 1;
+    if (st.off[l] === 0) {
+        pts = 2;
+        var inHome = st.bar[l] > 0;
+        for (var r = 19; r <= 24; r++)
+            if (twOwn(st, l, r) > 0)
+                inHome = true; // loser's 19-24 = winner's home
+        if (inHome)
+            pts = 3;
+    }
+    st.roundWinner = w;
+    st.roundPoints = pts;
+    st.scores[w] += pts;
+    st.dice = [];
+    if (st.scores[w] >= st.target) {
+        st.phase = 'game_over';
+        st.winner = w;
+    }
+    else
+        st.phase = 'round_over';
+}
+function twNextGame(st, rand) {
+    if (st.phase !== 'round_over')
+        return;
+    st.board = twNewBoard();
+    st.bar = [0, 0];
+    st.off = [0, 0];
+    st.turn = 1 - st.roundWinner; // the loser starts the next game
+    st.phase = 'roll';
+    st.dice = [];
+    st.rolled = [];
+    st.gameNo++;
+    st.roundWinner = -1;
+    st.roundPoints = 0;
+    st.last = null;
+    st.turnMoves = [];
+}
+function twPips(st, p) {
+    var s = st.bar[p] * 25;
+    for (var r = 1; r <= 24; r++)
+        s += twOwn(st, p, r) * r;
+    return s;
+}
+// Plays the rest of a turn automatically (timeout): roll if needed, then a sensible move
+// each step (hit, make points, run home).
+function twAutoStep(st, p, rand) {
+    if (st.phase === 'roll')
+        return twRoll(st, p, rand);
+    var legal = twLegal(st, p);
+    if (!legal.length) {
+        twEndTurn(st);
+        return '';
+    }
+    var best = legal[0];
+    var bestScore = -1e9;
+    for (var i = 0; i < legal.length; i++) {
+        var m = legal[i];
+        var score = 0;
+        if (m.to === 0)
+            score += 50;
+        else {
+            if (twOpp(st, p, m.to) === 1)
+                score += 25;
+            if (twOwn(st, p, m.to) === 1)
+                score += 18; // makes a point
+            if (twOwn(st, p, m.to) === 0)
+                score -= 6; // leaves a blot
+        }
+        if (m.from === 25)
+            score += 30;
+        score += m.from * 0.6;
+        if (score > bestScore) {
+            bestScore = score;
+            best = m;
+        }
+    }
+    return twMove(st, p, best.from, best.to);
+}
+// What one player sees, turned to their side: their checkers move 24 -> 1.
+function twView(st, seat) {
+    var mine = [0];
+    var theirs = [0];
+    for (var r = 1; r <= 24; r++) {
+        mine.push(twOwn(st, seat, r));
+        theirs.push(twOpp(st, seat, r));
+    }
+    return {
+        seat: seat,
+        mine: mine,
+        theirs: theirs, // the opponent's checkers, by MY point numbers
+        bar: [st.bar[seat], st.bar[1 - seat]],
+        off: [st.off[seat], st.off[1 - seat]],
+        turn: st.turn,
+        phase: st.phase,
+        dice: st.dice,
+        rolled: st.rolled,
+        scores: st.scores,
+        target: st.target,
+        gameNo: st.gameNo,
+        roundWinner: st.roundWinner,
+        roundPoints: st.roundPoints,
+        winner: st.winner,
+        pips: [twPips(st, seat), twPips(st, 1 - seat)],
+        last: st.last ? { seat: st.last.seat, kind: st.last.kind, from: st.last.seat === seat ? st.last.from : (st.last.from === 25 ? 25 : st.last.from <= 0 ? 0 : 25 - st.last.from), to: st.last.seat === seat ? st.last.to : (st.last.to <= 0 ? 0 : 25 - st.last.to), hit: st.last.hit, dice: st.last.dice } : null,
+        legal: twLegal(st, seat),
+        moveNo: st.moves,
     };
 }
 // The bank. UT has a fixed supply: the owner mints an amount once into the RESERVE, and from then on
@@ -1348,6 +1723,268 @@ function dominoMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSec
     return { state: state };
 }
 function dominoMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
+    return { state: state, data: '' };
+}
+// Server-authoritative tawla (backgammon) match for a UT challenge. The server rolls the dice,
+// checks every move, runs the turn clock and handles disconnects, then settles the challenge.
+var TWL = {
+    TICK_RATE: 5,
+    JOIN_TIMEOUT_MS: 60000,
+    TURN_MS: 30000,
+    MOVE_GRACE_MS: 12000,
+    DISCONNECT_GRACE_MS: 45000,
+    MAX_TIMEOUTS: 3,
+    ROUND_PAUSE_MS: 6000,
+};
+var TOP = { STATE: 31, ROLL: 32, MOVE: 33, OVER: 34, ERROR: 35, EMOTE: 36 };
+function twRand(nk) {
+    return function (n) {
+        return rxRandomInt(nk, 0, n - 1);
+    };
+}
+function tawlaMatchInit(ctx, logger, nk, params) {
+    var players = JSON.parse(params['players'] || '[]');
+    var state = {
+        challengeId: params['challengeId'] || '',
+        players: players,
+        names: [],
+        avatars: [],
+        stake: parseInt(params['stake'] || '0', 10),
+        target: parseInt(params['target'] || '1', 10),
+        lastEmote: [0, 0],
+        presences: {},
+        joined: {},
+        leftAt: {},
+        timeouts: [0, 0],
+        engine: null,
+        createdAt: Date.now(),
+        deadline: 0,
+        ended: false,
+        endTicks: 0,
+        result: null,
+    };
+    var users = nk.usersGetId(players);
+    for (var i = 0; i < players.length; i++) {
+        var name = '';
+        var avatar = '';
+        for (var u = 0; u < users.length; u++) {
+            if (users[u].userId === players[i]) {
+                name = users[u].username;
+                avatar = users[u].avatarUrl || '';
+            }
+        }
+        state.names.push(name);
+        state.avatars.push(avatar);
+    }
+    var label = JSON.stringify({ game: 'tawla', challenge: state.challengeId });
+    return { state: state, tickRate: TWL.TICK_RATE, label: label };
+}
+function tawlaMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
+    if (state.ended)
+        return { state: state, accept: false, rejectMessage: 'match ended' };
+    if (rxIndexOf(state.players, presence.userId) === -1)
+        return { state: state, accept: false, rejectMessage: 'not a player in this match' };
+    return { state: state, accept: true };
+}
+function tawlaMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
+    for (var i = 0; i < presences.length; i++) {
+        var p = presences[i];
+        state.presences[p.userId] = p;
+        state.joined[p.userId] = true;
+        delete state.leftAt[p.userId];
+    }
+    var all = true;
+    for (var k = 0; k < state.players.length; k++)
+        if (!state.joined[state.players[k]])
+            all = false;
+    if (!state.engine && all) {
+        state.engine = twNew(twRand(nk), state.target);
+        state.deadline = Date.now() + TWL.TURN_MS;
+        logger.info('tawla %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
+    }
+    twBroadcast(dispatcher, state);
+    return { state: state };
+}
+function tawlaMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
+    for (var i = 0; i < presences.length; i++) {
+        state.leftAt[presences[i].userId] = Date.now();
+        delete state.presences[presences[i].userId];
+    }
+    if (!state.ended)
+        twBroadcast(dispatcher, state);
+    return { state: state };
+}
+function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
+    var now = Date.now();
+    if (state.ended) {
+        state.endTicks--;
+        return state.endTicks <= 0 ? null : { state: state };
+    }
+    // nobody / only one player came
+    if (!state.engine) {
+        if (now - state.createdAt > TWL.JOIN_TIMEOUT_MS) {
+            var present = [];
+            for (var j = 0; j < state.players.length; j++)
+                if (state.joined[state.players[j]])
+                    present.push(state.players[j]);
+            if (present.length === 1)
+                twFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
+            else
+                twFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
+            return { state: state };
+        }
+        return { state: state };
+    }
+    var eng = state.engine;
+    // a player who left and did not come back loses
+    for (var s = 0; s < state.players.length; s++) {
+        var left = state.leftAt[state.players[s]];
+        if (left && now - left > TWL.DISCONNECT_GRACE_MS) {
+            twFinish(nk, logger, dispatcher, state, state.players[1 - s], 'opponent_left');
+            return { state: state };
+        }
+    }
+    var changed = false;
+    for (var i = 0; i < messages.length; i++) {
+        var m = messages[i];
+        var seat = rxIndexOf(state.players, m.sender.userId);
+        if (seat === -1)
+            continue;
+        if (m.opCode === TOP.EMOTE) {
+            var em = rxParse(nk.binaryToString(m.data));
+            var id = String(em.id || '');
+            // reactions only (no text), at most one every 2 seconds per player
+            if (/^[a-z_]{2,16}$/.test(id) && now - state.lastEmote[seat] > 2000) {
+                state.lastEmote[seat] = now;
+                dispatcher.broadcastMessage(TOP.EMOTE, JSON.stringify({ seat: seat, id: id }));
+            }
+            continue;
+        }
+        if (eng.phase !== 'roll' && eng.phase !== 'move')
+            continue;
+        var err = '';
+        if (m.opCode === TOP.ROLL) {
+            err = twRoll(eng, seat, twRand(nk));
+            if (!err)
+                state.deadline = now + TWL.TURN_MS;
+        }
+        else if (m.opCode === TOP.MOVE) {
+            var req = rxParse(nk.binaryToString(m.data));
+            var turnBefore = eng.turn;
+            err = twMove(eng, seat, parseInt(req.from, 10), parseInt(req.to, 10));
+            if (!err)
+                state.deadline = eng.turn !== turnBefore ? now + TWL.TURN_MS : Math.max(state.deadline, now + TWL.MOVE_GRACE_MS);
+        }
+        else
+            err = 'unknown';
+        if (err) {
+            dispatcher.broadcastMessage(TOP.ERROR, JSON.stringify({ code: err }), [m.sender]);
+            continue;
+        }
+        state.timeouts[seat] = 0;
+        changed = true;
+    }
+    if ((eng.phase === 'roll' || eng.phase === 'move') && now > state.deadline) {
+        var who = eng.turn;
+        state.timeouts[who]++;
+        if (state.timeouts[who] >= TWL.MAX_TIMEOUTS) {
+            twFinish(nk, logger, dispatcher, state, state.players[1 - who], 'opponent_timed_out');
+            return { state: state };
+        }
+        // the clock ran out: the server finishes the turn for the player
+        var guard = 0;
+        while ((eng.phase === 'roll' || eng.phase === 'move') && eng.turn === who && guard++ < 10)
+            twAutoStep(eng, who, twRand(nk));
+        state.deadline = now + TWL.TURN_MS;
+        changed = true;
+    }
+    if (eng.phase === 'round_over' || eng.phase === 'game_over') {
+        if (changed)
+            state.deadline = now + TWL.ROUND_PAUSE_MS;
+        if (eng.phase === 'game_over' && now >= state.deadline) {
+            twFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
+            return { state: state };
+        }
+        if (eng.phase === 'round_over' && now >= state.deadline) {
+            twNextGame(eng, twRand(nk));
+            state.deadline = now + TWL.TURN_MS;
+            changed = true;
+        }
+    }
+    if (changed || tick % (TWL.TICK_RATE * 5) === 0)
+        twBroadcast(dispatcher, state);
+    return { state: state };
+}
+function twBroadcast(dispatcher, state) {
+    var base = {
+        names: state.names,
+        avatars: state.avatars,
+        stake: state.stake,
+        prize: rxPrize(state.stake, 2),
+        started: !!state.engine,
+        waitingFor: [],
+        deadlineIn: Math.max(0, state.deadline - Date.now()),
+        turnMs: TWL.TURN_MS,
+        connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
+    };
+    for (var s = 0; s < state.players.length; s++) {
+        var p = state.presences[state.players[s]];
+        if (!p)
+            continue;
+        var view = state.engine ? twView(state.engine, s) : { seat: s };
+        for (var k in base)
+            view[k] = base[k];
+        dispatcher.broadcastMessage(TOP.STATE, JSON.stringify(view), [p]);
+    }
+}
+// Settles the challenge once. winnerId '' = refund both.
+function twFinish(nk, logger, dispatcher, state, winnerId, reason) {
+    if (state.ended)
+        return;
+    state.ended = true;
+    state.endTicks = TWL.TICK_RATE * 10;
+    try {
+        var loaded = chLoad(nk, state.challengeId);
+        var ch = loaded.ch;
+        if (ch.status === 'live') {
+            if (winnerId) {
+                ch.status = 'resolved';
+                ch.winnerId = winnerId;
+                ch.resolvedBy = 'server:' + reason;
+            }
+            else {
+                ch.status = 'void';
+                ch.resolvedBy = 'server:' + reason;
+            }
+            ch.resolvedAt = Date.now();
+            chSave(nk, ch, loaded.version); // saved first: the challenge can never be paid twice
+            if (winnerId)
+                rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId);
+            else
+                rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_void');
+        }
+    }
+    catch (e) {
+        logger.error('tawla settle failed for %s: %s', state.challengeId, String(e));
+    }
+    var eng = state.engine;
+    state.result = {
+        winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
+        reason: reason,
+        prize: rxPrize(state.stake, 2),
+        stake: state.stake,
+        scores: eng ? eng.scores : [0, 0],
+        games: eng ? eng.gameNo : 0,
+    };
+    dispatcher.broadcastMessage(TOP.OVER, JSON.stringify(state.result));
+    logger.info('tawla %s over: %s (%s)', state.challengeId, winnerId || 'void', reason);
+}
+function tawlaMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSeconds) {
+    if (!state.ended)
+        twFinish(nk, logger, dispatcher, state, '', 'server_restart');
+    return { state: state };
+}
+function tawlaMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
     return { state: state, data: '' };
 }
 // Judging games played outside RivalX (PUBG Mobile, eFootball, Free Fire).
@@ -2878,6 +3515,28 @@ var CONTENT_DEFAULT = {
                 'When the match ends the prize goes to the winner automatically. Leaving for more than 45 seconds loses the match.',
             ],
         },
+        {
+            id: 'tawla', name_ar: 'طاولي', name_en: 'Tawla', type: 'realtime', enabled: true,
+            icon: CT_IMG + 'tawla/icon.png', poster: CT_IMG + 'tawla/poster.jpg', banner: CT_IMG + 'tawla/background.jpg',
+            modes: [ctMode('single', 'مباراة واحدة', 'One game', 2), ctMode('bo3_2', 'أفضل من 3', 'Best of 3', 2)],
+            stakes: [50, 100, 250, 500, 1000],
+            description_ar: 'الطاولي داخل RivalX: الخادم يرمي الزهر ويتحقق من كل حركة، فلا غش ولا حكم. العب مجاناً ضد الكمبيوتر، أو تحدَّ لاعباً حقيقياً على UT. المارس يُحسب فوزين.',
+            description_en: 'Tawla inside RivalX: the server rolls the dice and checks every move, so there is no cheating and no referee. Play the computer for free, or challenge a real player for UT. A mars counts double.',
+            steps_ar: [
+                'اختر نوع المباراة ومبلغ الدخول، واضغط "ابدأ تحدياً". يُحجز مبلغك فوراً عند المنصة.',
+                'نبحث لك عن خصم، وعند وجوده تبدأ المباراة مباشرة.',
+                'ارمِ الزهر، ثم اضغط على حجرك واختر مكانه، أو اسحبه بإصبعك. يجب أن تستعمل أكبر عدد ممكن من الزهر.',
+                'لديك 30 ثانية لكل دور. من يُخرج أحجاره الـ15 أولاً يفوز؛ وإذا لم يُخرج الخاسر أي حجر فهي "مارس" وتُحسب فوزين.',
+                'عند نهاية المباراة تنتقل الجائزة إلى الفائز تلقائياً. الخروج أكثر من 45 ثانية يعني الخسارة.',
+            ],
+            steps_en: [
+                'Pick the match type and the entry, then tap "Start challenge". Your UT is locked by the platform at once.',
+                'We find an opponent and the match starts right away.',
+                'Roll the dice, then tap a checker and its new place, or drag it. You must use as many dice as you can.',
+                'You have 30 seconds a turn. The first to bear off all 15 wins; if the loser bore off none it is a mars and counts double.',
+                'When the match ends the prize goes to the winner automatically. Leaving for more than 45 seconds loses the match.',
+            ],
+        },
         ctGame('pubgm', 'PUBG MOBILE', 'PUBG MOBILE', [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)], 'واجه لاعباً حقيقياً في PUBG MOBILE على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.', 'Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.', 'العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.', 'Play Team Deathmatch with the player count you chose.'].concat(CT_END_EN)),
         ctGame('cs2', 'Counter-Strike 2', 'Counter-Strike 2', [ctMode('duel_1v1', 'مواجهة 1 ضد 1', 'Duel 1v1', 2), ctMode('wingman_2v2', 'وينغمان 2 ضد 2', 'Wingman 2v2', 4), ctMode('comp_5v5', 'تنافسي 5 ضد 5', 'Competitive 5v5', 10)], 'تحدَّ لاعباً أو فريقاً في Counter-Strike 2 (الجيل الجديد من CS:GO) على الكمبيوتر. الأفضل يأخذ الجائزة.', 'Challenge a player or a team in Counter-Strike 2 (the successor of CS:GO) on PC. The better side takes the prize.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.', 'اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.', 'Agree on the map and number of rounds in the chat before you start.'].concat(CT_END_EN)),
         ctGame('pool8', '8 Ball Pool', '8 Ball Pool', [ctMode('match_1v1', 'مباراة واحدة 1 ضد 1', 'Single frame 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)], 'مباراة 8 Ball Pool ضد خصم حقيقي. دقة الضربة هي كل شيء.', 'An 8 Ball Pool match against a real opponent. Every shot counts.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في اللعبة بالـ ID الظاهر في التحدي، ثم ادعه إلى مباراة "العب مع صديق".', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in the game with the ID shown in the challenge, then invite them to a "Play with friends" match.', 'In Best of 3, the first to win two frames wins.'].concat(CT_END_EN)),
@@ -2885,7 +3544,7 @@ var CONTENT_DEFAULT = {
     ],
 };
 // In-app games the server can referee itself.
-var CT_ENGINES = ['domino'];
+var CT_ENGINES = ['domino', 'tawla'];
 // Rounds or points a match of this mode is played to (domino): round_1 = one round, to_101 = 101 points.
 function ctTarget(modeId) {
     var m = /^(?:to|bo3)_(\d{1,3})$/.exec(String(modeId || ''));
@@ -3345,6 +4004,15 @@ function InitModule(ctx, logger, nk, initializer) {
         matchLoop: dominoMatchLoop,
         matchTerminate: dominoMatchTerminate,
         matchSignal: dominoMatchSignal,
+    });
+    initializer.registerMatch('tawla', {
+        matchInit: tawlaMatchInit,
+        matchJoinAttempt: tawlaMatchJoinAttempt,
+        matchJoin: tawlaMatchJoin,
+        matchLeave: tawlaMatchLeave,
+        matchLoop: tawlaMatchLoop,
+        matchTerminate: tawlaMatchTerminate,
+        matchSignal: tawlaMatchSignal,
     });
     initializer.registerMatchmakerMatched(rxMatchmakerMatched);
     logger.info('RivalX modules loaded');

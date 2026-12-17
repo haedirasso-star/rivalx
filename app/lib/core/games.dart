@@ -9,7 +9,7 @@ class GameInfo {
   bool get isChallenge => (raw['type'] ?? 'challenge') == 'challenge';
 
   /// Played inside RivalX against the computer or a real player (the server referees).
-  bool get inApp => raw['type'] == 'realtime' && id == 'domino';
+  bool get inApp => raw['type'] == 'realtime' && (id == 'domino' || id == 'tawla');
   String get icon => raw['icon'] as String? ?? '';
   String get poster => raw['poster'] as String? ?? '';
   String get background => raw['banner'] as String? ?? '';
@@ -61,6 +61,10 @@ Map<String, dynamic> _builtin(String id, String ar, String en) => {
     };
 
 final builtinGames = [
+  GameInfo({..._builtin('tawla', 'طاولي', 'Tawla'), 'type': 'realtime', 'modes': [
+    {'id': 'single', 'name_ar': 'مباراة واحدة', 'name_en': 'One game', 'players': 2},
+    {'id': 'bo3_2', 'name_ar': 'أفضل من 3', 'name_en': 'Best of 3', 'players': 2},
+  ]}),
   GameInfo({..._builtin('domino', 'دومينو', 'Domino'), 'type': 'realtime', 'modes': [
     {'id': 'round_1', 'name_ar': 'جولة سريعة', 'name_en': 'Quick round', 'players': 2},
     {'id': 'to_101', 'name_ar': 'مباراة إلى 101', 'name_en': 'Game to 101', 'players': 2},

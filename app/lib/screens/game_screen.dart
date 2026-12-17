@@ -6,6 +6,7 @@ import '../core/games.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../domino/domino_entry.dart';
+import '../tawla/tawla_entry.dart';
 import '../widgets/common.dart';
 import 'arena_screen.dart';
 import 'challenge_screen.dart';
@@ -178,7 +179,11 @@ class _GameScreenState extends State<GameScreen> {
                         icon: Icons.smart_toy_outlined,
                         onPressed: () {
                           final m = modes.where((x) => x.id == mode);
-                          openDominoPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target, need: m.isEmpty ? 1 : m.first.need);
+                          if (g.id == 'tawla') {
+                            openTawlaPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target);
+                          } else {
+                            openDominoPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target, need: m.isEmpty ? 1 : m.first.need);
+                          }
                         },
                       ),
                     ]),

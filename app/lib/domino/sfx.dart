@@ -20,7 +20,7 @@ class DominoSfx {
     if (!enabled) return;
     final p = _players[_next];
     _next = (_next + 1) % _players.length;
-    unawaited(p.play(AssetSource('audio/dom_$name.wav'), volume: volume).catchError((_) {}));
+    unawaited(p.play(AssetSource(name.startsWith('tw_') ? 'audio/$name.wav' : 'audio/dom_$name.wav'), volume: volume).catchError((_) {}));
   }
 
   void dispose() {

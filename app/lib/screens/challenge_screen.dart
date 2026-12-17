@@ -51,7 +51,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
       if (!_entered && res['status'] == 'live' && matchId.isNotEmpty) {
         _entered = true;
         _poll?.cancel();
-        await openDominoMatch(context, matchId, replace: true);
+        await openInAppMatch(context, (res['game'] ?? '') as String, matchId, replace: true);
       }
     } catch (e) {
       if (mounted && !silent) showError(context, e);

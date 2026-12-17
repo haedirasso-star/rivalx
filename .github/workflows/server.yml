@@ -68,6 +68,9 @@ jobs:
       - name: Domino (search, server-dealt match over websockets, anti-cheat, payout)
         working-directory: server/modules
         run: node test/domino.mjs
+      - name: Tawla (search, server-rolled match over websockets, anti-cheat, payout)
+        working-directory: server/modules
+        run: node test/tawla.mjs
       - name: Integrity check (tampering with balances or the audit log is detected)
         working-directory: server/modules
         env:

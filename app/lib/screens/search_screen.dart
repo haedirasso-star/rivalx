@@ -27,7 +27,7 @@ Future<void> startChallenge(BuildContext context, {required String game, String?
     HapticFeedback.heavyImpact();
     final matchId = (ch['matchId'] ?? '') as String;
     if (matchId.isNotEmpty) {
-      await openDominoMatch(context, matchId);
+      await openInAppMatch(context, game, matchId);
       return;
     }
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: id)));
@@ -51,7 +51,7 @@ Future<void> acceptChallenge(BuildContext context, Map<String, dynamic> c) async
     if (!context.mounted) return;
     final matchId = (res['matchId'] ?? '') as String;
     if (matchId.isNotEmpty) {
-      await openDominoMatch(context, matchId);
+      await openInAppMatch(context, (c['game'] ?? '') as String, matchId);
     } else {
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: c['id'] as String)));
     }
@@ -104,7 +104,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
       if (status == 'live') HapticFeedback.heavyImpact();
       final matchId = (c['matchId'] ?? '') as String;
       if (status == 'live' && matchId.isNotEmpty) {
-        await openDominoMatch(context, matchId, replace: true);
+        await openInAppMatch(context, widget.game, matchId, replace: true);
         return;
       }
       if (!mounted) return;

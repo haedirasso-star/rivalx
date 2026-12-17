@@ -1,0 +1,281 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
+import '../core/app_state.dart';
+import '../core/nakama.dart';
+import '../domino/controller.dart' show Emote, DominoResult;
+import 'engine.dart';
+
+/// The tawla table talks to this: a game against the computer or a server match.
+abstract class TawlaController extends ChangeNotifier {
+  final _emotes = StreamController<Emote>.broadcast();
+  Stream<Emote> get emotes => _emotes.stream;
+  void showEmote(Emote e) {
+    if (!_emotes.isClosed) _emotes.add(e);
+  }
+
+  TawlaView? get view;
+  List<String> get names;
+  List<String> get avatars;
+  bool get online;
+  int get prize;
+  DateTime? get deadline;
+  Duration get turnTotal;
+  bool get opponentConnected;
+  DominoResult? get result;
+
+  void roll();
+  void move(int from, int to);
+  void nextGame();
+  void sendEmote(String id);
+  Future<void> leave();
+
+  @override
+  void dispose() {
+    _emotes.close();
+    super.dispose();
+  }
+}
+
+/// You against the computer: free, three levels.
+class LocalTawla extends TawlaController {
+  LocalTawla({required this.level, required this.target, required String myName, required String myAvatar})
+      : names = [myName, const ['Rookie Bot', 'Pro Bot', 'Master Bot'][level]],
+        avatars = [myAvatar, 'robot'] {
+    _start();
+  }
+
+  final int level;
+  final int target;
+  @override
+  final List<String> names;
+  @override
+  final List<String> avatars;
+  final _rnd = Random();
+  late TawlaEngine _e;
+  Timer? _timer;
+  DominoResult? _result;
+  bool _disposed = false;
+
+  void _start() {
+    _e = TawlaEngine(target, _rnd);
+    _result = null;
+    _schedule();
+  }
+
+  void restart() {
+    _timer?.cancel();
+    _start();
+    notifyListeners();
+  }
+
+  @override
+  TawlaView get view => _e.view(0);
+  @override
+  bool get online => false;
+  @override
+  int get prize => 0;
+  @override
+  DateTime? get deadline => null;
+  @override
+  Duration get turnTotal => const Duration(seconds: 30);
+  @override
+  bool get opponentConnected => true;
+  @override
+  DominoResult? get result => _result;
+
+  @override
+  void roll() {
+    if (_e.roll(0).isEmpty) _after();
+  }
+
+  @override
+  void move(int from, int to) {
+    if (_e.move(0, from, to).isEmpty) _after();
+  }
+
+  @override
+  void nextGame() {
+    _e.nextGame();
+    _after();
+  }
+
+  DateTime _lastReact = DateTime(2000);
+  void _react(String id, double chance) {
+    if (_rnd.nextDouble() > chance || DateTime.now().difference(_lastReact).inSeconds < 6) return;
+    _lastReact = DateTime.now();
+    Timer(Duration(milliseconds: 400 + _rnd.nextInt(600)), () {
+      if (!_disposed) showEmote(Emote(1, id));
+    });
+  }
+
+  @override
+  void sendEmote(String id) {
+    showEmote(Emote(0, id));
+    if (id == 'laugh' || id == 'cool') _react(_rnd.nextBool() ? 'angry' : 'think', 0.5);
+  }
+
+  void _after() {
+    if (_disposed) return;
+    final l = _e.last;
+    if (l != null && l.kind == 'move' && l.hit) _react(l.seat == 1 ? 'laugh' : 'angry', 0.5);
+    if (l != null && l.kind == 'roll' && l.seat == 1 && l.dice.length == 2 && l.dice[0] == l.dice[1]) _react('fire', 0.4);
+    if (_e.phase == 'game_over' && _result == null) {
+      _result = DominoResult(won: _e.winner == 0, reason: 'finished', scores: List.of(_e.scores));
+      _react(_e.winner == 1 ? 'cool' : 'cry', 0.8);
+    }
+    notifyListeners();
+    _schedule();
+  }
+
+  /// The computer rolls, thinks, then moves one checker at a time so the player can follow.
+  void _schedule() {
+    _timer?.cancel();
+    if (_e.turn != 1) return;
+    if (_e.phase == 'roll') {
+      _timer = Timer(const Duration(milliseconds: 900), () {
+        _e.roll(1);
+        _after();
+      });
+    } else if (_e.phase == 'move') {
+      final plan = _e.botPlan(1, level);
+      if (plan.isEmpty) return;
+      final m = plan.first;
+      _timer = Timer(Duration(milliseconds: 650 + _rnd.nextInt(350)), () {
+        _e.move(1, m.from, m.to);
+        _after();
+      });
+    }
+  }
+
+  @override
+  Future<void> leave() async => _timer?.cancel();
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    super.dispose();
+  }
+}
+
+/// A UT challenge: the server rolls, checks every move and pays the winner.
+class OnlineTawla extends TawlaController {
+  OnlineTawla({required this.app, required this.matchId});
+  final AppState app;
+  final String matchId;
+  NakamaSocket? _sock;
+  StreamSubscription? _sub;
+  StreamSubscription? _closed;
+  TawlaView? _view;
+  List<String> _names = ['', ''];
+  List<String> _avatars = ['', ''];
+  int _prize = 0;
+  DateTime? _deadline;
+  Duration _turnTotal = const Duration(seconds: 30);
+  List<bool> _connected = [true, true];
+  DominoResult? _result;
+  bool _disposed = false;
+
+  Future<void> connect() async {
+    try {
+      final s = await app.socket();
+      _sock = s;
+      _sub = s.onMatchData.listen(_onData);
+      _closed = s.onClosed.listen((_) => _reconnect());
+      await s.joinMatch(matchId);
+    } catch (_) {
+      Future.delayed(const Duration(seconds: 3), _reconnect);
+    }
+  }
+
+  Future<void> _reconnect() async {
+    if (_disposed || _result != null) return;
+    await _sub?.cancel();
+    await _closed?.cancel();
+    await connect();
+  }
+
+  void _onData(MatchData d) {
+    if (d.matchId != matchId) return;
+    final j = d.data;
+    switch (d.opCode) {
+      case 31:
+        _names = [for (final n in (j['names'] as List? ?? const ['', ''])) '$n'];
+        _avatars = [for (final n in (j['avatars'] as List? ?? const ['', ''])) '$n'];
+        _prize = (j['prize'] as num?)?.toInt() ?? 0;
+        _connected = [for (final c in (j['connected'] as List? ?? const [true, true])) c == true];
+        _turnTotal = Duration(milliseconds: (j['turnMs'] as num?)?.toInt() ?? 30000);
+        _deadline = DateTime.now().add(Duration(milliseconds: (j['deadlineIn'] as num?)?.toInt() ?? 0));
+        if (j['started'] == true && j.containsKey('mine')) _view = TawlaView.fromJson(j);
+        _notify();
+        break;
+      case 34:
+        final seat = _view?.seat ?? 0;
+        final w = (j['winnerSeat'] as num?)?.toInt() ?? -1;
+        _result = DominoResult(
+          won: w < 0 ? null : w == seat,
+          reason: (j['reason'] ?? '') as String,
+          scores: [for (final s in (j['scores'] as List? ?? const [0, 0])) (s as num).toInt()],
+          prize: (j['prize'] as num?)?.toInt() ?? 0,
+          stake: (j['stake'] as num?)?.toInt() ?? 0,
+        );
+        app.refreshProfile();
+        _notify();
+        break;
+      case 36:
+        showEmote(Emote((j['seat'] as num?)?.toInt() ?? 0, (j['id'] ?? '') as String));
+        break;
+    }
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  TawlaView? get view => _view;
+  @override
+  List<String> get names => _names;
+  @override
+  List<String> get avatars => _avatars;
+  @override
+  bool get online => true;
+  @override
+  int get prize => _prize;
+  @override
+  DateTime? get deadline => _deadline;
+  @override
+  Duration get turnTotal => _turnTotal;
+  @override
+  bool get opponentConnected {
+    final v = _view;
+    if (v == null) return true;
+    return _connected.length > v.other ? _connected[v.other] : true;
+  }
+
+  @override
+  DominoResult? get result => _result;
+
+  @override
+  void roll() => _sock?.sendMatchData(matchId, 32, const {});
+  @override
+  void move(int from, int to) => _sock?.sendMatchData(matchId, 33, {'from': from, 'to': to});
+  @override
+  void nextGame() {}
+  @override
+  void sendEmote(String id) => _sock?.sendMatchData(matchId, 36, {'id': id});
+
+  @override
+  Future<void> leave() async => _sock?.leaveMatch(matchId);
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _sub?.cancel();
+    _closed?.cancel();
+    super.dispose();
+  }
+}

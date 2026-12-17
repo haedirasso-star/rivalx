@@ -4,6 +4,7 @@ import '../core/app_state.dart';
 import 'controller.dart';
 import 'table_screen.dart';
 import '../tawla/tawla_entry.dart';
+import '../cards/cards_entry.dart';
 
 /// Opens the table for a UT match the server is running for this challenge.
 Future<void> openDominoMatch(BuildContext context, String matchId, {bool replace = false}) async {
@@ -34,5 +35,6 @@ Future<void> openDominoPractice(BuildContext context, {required int level, requi
 /// Opens the right table for a server match of an in-app game.
 Future<void> openInAppMatch(BuildContext context, String game, String matchId, {bool replace = false}) {
   if (game == 'tawla') return openTawlaMatch(context, matchId, replace: replace);
+  if (game == 'cards51') return openCardsMatch(context, matchId, replace: replace);
   return openDominoMatch(context, matchId, replace: replace);
 }

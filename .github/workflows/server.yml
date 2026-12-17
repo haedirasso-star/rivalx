@@ -71,6 +71,9 @@ jobs:
       - name: Tawla (search, server-rolled match over websockets, anti-cheat, payout)
         working-directory: server/modules
         run: node test/tawla.mjs
+      - name: Cards (search, server-dealt Konkan match over websockets, anti-cheat, payout)
+        working-directory: server/modules
+        run: node test/cards.mjs
       - name: Integrity check (tampering with balances or the audit log is detected)
         working-directory: server/modules
         env:

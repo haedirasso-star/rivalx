@@ -7,6 +7,7 @@ import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../domino/domino_entry.dart';
 import '../tawla/tawla_entry.dart';
+import '../cards/cards_entry.dart';
 import '../widgets/common.dart';
 import 'arena_screen.dart';
 import 'challenge_screen.dart';
@@ -181,6 +182,8 @@ class _GameScreenState extends State<GameScreen> {
                           final m = modes.where((x) => x.id == mode);
                           if (g.id == 'tawla') {
                             openTawlaPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target);
+                          } else if (g.id == 'cards51') {
+                            openCardsPractice(context, variant: (mode ?? '').startsWith('kon') ? 'kon' : 'c51', need: (mode ?? '').contains('bo3') ? 2 : 1, level: _level);
                           } else {
                             openDominoPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target, need: m.isEmpty ? 1 : m.first.need);
                           }

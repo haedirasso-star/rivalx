@@ -79,6 +79,15 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
     matchTerminate: tawlaMatchTerminate,
     matchSignal: tawlaMatchSignal,
   });
+  initializer.registerMatch('cards51', {
+    matchInit: cardsMatchInit,
+    matchJoinAttempt: cardsMatchJoinAttempt,
+    matchJoin: cardsMatchJoin,
+    matchLeave: cardsMatchLeave,
+    matchLoop: cardsMatchLoop,
+    matchTerminate: cardsMatchTerminate,
+    matchSignal: cardsMatchSignal,
+  });
   initializer.registerMatchmakerMatched(rxMatchmakerMatched);
 
   logger.info('RivalX modules loaded');

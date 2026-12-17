@@ -1,0 +1,1196 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/i18n.dart';
+import '../core/theme.dart';
+import '../domino/controller.dart' show Emote, emoteIds, emoteGlyph;
+import '../domino/sfx.dart';
+import '../widgets/common.dart';
+import 'card_face.dart';
+import 'controller.dart';
+import 'engine.dart';
+
+const _feltHi = Color(0xFF2768BF);
+const _feltLo = Color(0xFF0A2754);
+const _goldLine = Color(0xFFD4A64A);
+
+/// The card table (51 or Konkan): the opponent, the melds on the felt, the stock and discard
+/// piles, and your hand.
+class CardsTableScreen extends StatefulWidget {
+  const CardsTableScreen({super.key, required this.controller, this.onPlayAgain});
+  final CardsController controller;
+  final VoidCallback? onPlayAgain;
+  @override
+  State<CardsTableScreen> createState() => _CardsTableScreenState();
+}
+
+class _CardsTableScreenState extends State<CardsTableScreen> {
+  final _sfx = DominoSfx();
+  CardView? _prev;
+  String? _banner;
+  Timer? _bannerTimer;
+  Timer? _clock;
+  StreamSubscription<Emote>? _emoteSub;
+  StreamSubscription<String>? _errSub;
+  final List<(int, int, String)> _bubbles = [];
+  int _bubbleSeq = 0;
+  DateTime _lastEmote = DateTime(2000);
+  bool _resultSounded = false;
+  int _lastTick = -1;
+
+  // my hand as I arranged it, the cards I picked, and (51) the melds I am building to open
+  List<int> _order = [];
+  final Set<int> _sel = {};
+  final List<List<int>> _staged = [];
+  bool _bySuit = true;
+  int _declareCard = -1; // Konkan: a discard that completes the hand
+  int _declareFor = -1;
+
+  CardsController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    c.addListener(_onChange);
+    _emoteSub = c.emotes.listen(_onEmote);
+    _errSub = c.errors.listen(_onError);
+    _clock = Timer.periodic(const Duration(milliseconds: 250), (_) => _tickClock());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onChange());
+  }
+
+  @override
+  void dispose() {
+    c.removeListener(_onChange);
+    _emoteSub?.cancel();
+    _errSub?.cancel();
+    _clock?.cancel();
+    _bannerTimer?.cancel();
+    _sfx.dispose();
+    super.dispose();
+  }
+
+  void _say(String text, {int ms = 1500}) {
+    _bannerTimer?.cancel();
+    setState(() => _banner = text);
+    _bannerTimer = Timer(Duration(milliseconds: ms), () {
+      if (mounted) setState(() => _banner = null);
+    });
+  }
+
+  void _onError(String code) {
+    if (!mounted) return;
+    final s = context.s;
+    final key = 'cd_err_$code';
+    final text = s.t(key);
+    HapticFeedback.heavyImpact();
+    _say(text == key ? s.t('cd_err_generic') : text, ms: 2200);
+  }
+
+  void _syncHand(CardView v) {
+    final hand = v.hand.toSet();
+    final staged = _staged.expand((g) => g).toSet();
+    _order = [for (final id in _order) if (hand.contains(id)) id];
+    final have = _order.toSet();
+    final fresh = [for (final id in v.hand) if (!have.contains(id)) id];
+    if (_order.isEmpty) {
+      _order = _sorted(fresh);
+    } else {
+      _order.addAll(fresh);
+    }
+    _sel.removeWhere((id) => !hand.contains(id) || staged.contains(id));
+    // staged melds whose cards left the hand are dropped
+    _staged.removeWhere((g) => g.any((id) => !hand.contains(id)));
+    if (v.opened[0] || !v.myTurn || v.phase != 'play') _staged.clear();
+  }
+
+  List<int> _sorted(List<int> ids) {
+    int key(int id) {
+      if (cdIsJoker(id)) return 1000 + id;
+      final r = cdRank(id) == 1 ? 14 : cdRank(id);
+      return _bySuit ? cdSuit(id) * 20 + r : r * 4 + cdSuit(id);
+    }
+
+    return [...ids]..sort((a, b) => key(a) - key(b));
+  }
+
+  /// Puts the cards that already form melds first, each group together, then the rest.
+  void _arrange() {
+    final v = c.view;
+    if (v == null) return;
+    HapticFeedback.selectionClick();
+    final groups = cdBestGroups(_order);
+    final used = groups.expand((g) => g).toSet();
+    setState(() {
+      _bySuit = !_bySuit;
+      _order = [
+        for (final g in groups) ...(cdCheck(g)?.cards ?? g),
+        ..._sorted([for (final id in _order) if (!used.contains(id)) id]),
+      ];
+    });
+  }
+
+  void _onChange() {
+    if (!mounted) return;
+    final s = context.s;
+    final v = c.view;
+    final p = _prev;
+    if (v != null) {
+      _syncHand(v);
+      if (v.isKonkan && v.myTurn && v.phase == 'play' && _declareFor != v.moveNo) {
+        _declareFor = v.moveNo;
+        _declareCard = -1;
+        for (final id in v.hand) {
+          if (cdDeadwood([...v.hand]..remove(id)) == 0) {
+            _declareCard = id;
+            break;
+          }
+        }
+      }
+      if (!v.myTurn) _declareCard = -1;
+    }
+    if (v != null && p != null && v.moveNo != p.moveNo) {
+      final l = v.last;
+      final mine = l != null && l.seat == v.seat;
+      if (v.roundNo != p.roundNo || v.gameNo != p.gameNo) {
+        _sfx.play('cd_shuffle');
+        if (v.gameNo != p.gameNo) _say('${s.t('tw_game')} ${v.gameNo}');
+      } else if (l != null) {
+        switch (l.kind) {
+          case 'draw':
+            _sfx.play('cd_draw');
+          case 'take':
+            _sfx.play('cd_draw');
+            if (!mine) _say(s.t('cd_they_took'));
+          case 'discard':
+            _sfx.play('cd_place');
+          case 'open':
+            _sfx.play('cd_meld');
+            HapticFeedback.mediumImpact();
+            if (!mine) _say(s.t('cd_they_opened'));
+          case 'meld':
+          case 'add':
+          case 'swap':
+            _sfx.play('cd_meld');
+          case 'declare':
+            _sfx.play('cd_meld');
+            _say(mine ? s.t('cd_konkan') : '${c.names[l.seat]}: ${s.t('cd_konkan')}', ms: 2200);
+        }
+      }
+      if (v.myTurn && !p.myTurn) HapticFeedback.selectionClick();
+      if (!p.roundEnded && v.roundEnded) _sfx.play('round');
+    }
+    if (c.result != null && !_resultSounded) {
+      _resultSounded = true;
+      _sfx.play(c.result!.won == true ? 'win' : 'lose');
+      HapticFeedback.heavyImpact();
+    }
+    _prev = v;
+    setState(() {});
+  }
+
+  void _tickClock() {
+    final d = c.deadline;
+    final v = c.view;
+    if (d == null || v == null || !v.myTurn) return;
+    final sec = (d.difference(DateTime.now()).inMilliseconds / 1000).ceil();
+    if (sec <= 5 && sec >= 1 && sec != _lastTick) {
+      _lastTick = sec;
+      _sfx.play('tick', volume: 0.6);
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _onEmote(Emote e) {
+    if (!mounted) return;
+    final b = (++_bubbleSeq, e.seat, e.id);
+    setState(() => _bubbles.add(b));
+    Timer(const Duration(milliseconds: 2600), () {
+      if (mounted) setState(() => _bubbles.remove(b));
+    });
+  }
+
+  // ------------------------------------------------------------ actions
+
+  void _tapCard(int id) {
+    final v = c.view;
+    if (v == null) return;
+    HapticFeedback.selectionClick();
+    setState(() => _sel.contains(id) ? _sel.remove(id) : _sel.add(id));
+  }
+
+  void _draw() {
+    final v = c.view;
+    if (v == null || !v.myTurn || v.phase != 'draw') return;
+    HapticFeedback.lightImpact();
+    c.act({'a': 'draw'});
+  }
+
+  void _take() {
+    final v = c.view;
+    if (v == null || !v.myTurn || v.phase != 'draw' || v.topDiscard == null) return;
+    HapticFeedback.lightImpact();
+    c.act({'a': 'take'});
+  }
+
+  void _discard(int id) {
+    final v = c.view;
+    if (v == null || !v.myTurn || v.phase != 'play') return;
+    HapticFeedback.lightImpact();
+    _sel.remove(id);
+    if (v.isKonkan && id == _declareCard) {
+      c.act({'a': 'declare', 'card': id});
+    } else {
+      c.act({'a': 'discard', 'card': id});
+    }
+  }
+
+  void _declare() {
+    if (_declareCard < 0) return;
+    HapticFeedback.heavyImpact();
+    c.act({'a': 'declare', 'card': _declareCard});
+  }
+
+  void _onMeld(int index, List<int> ids) {
+    final v = c.view;
+    if (v == null || !v.myTurn || v.phase != 'play' || v.isKonkan) return;
+    if (ids.isEmpty) return;
+    final m = v.melds[index];
+    if (cdCheck([...m.cards, ...ids]) != null) {
+      c.act({'a': 'add', 'meld': index, 'cards': ids});
+    } else if (ids.length == 1 && m.cards.any(cdIsJoker)) {
+      c.act({'a': 'swap', 'meld': index, 'card': ids.first});
+    } else {
+      _onError('does_not_fit');
+      return;
+    }
+    setState(() => _sel.removeAll(ids));
+  }
+
+  List<int> get _selOrdered => [for (final id in _order) if (_sel.contains(id)) id];
+
+  void _layDown() {
+    final v = c.view;
+    if (v == null) return;
+    final ids = _selOrdered;
+    if (cdCheck(ids) == null) {
+      _onError('bad_meld');
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    if (v.opened[0]) {
+      c.act({'a': 'meld', 'cards': ids});
+      setState(_sel.clear);
+    } else {
+      setState(() {
+        _staged.add(ids);
+        _sel.clear();
+      });
+    }
+  }
+
+  int get _stagedPts => _staged.fold(0, (s, g) => s + (cdCheck(g)?.pts ?? 0));
+
+  void _openNow() {
+    HapticFeedback.heavyImpact();
+    c.act({'a': 'open', 'melds': _staged});
+  }
+
+  /// Suggests the best opening the hand holds, staged for the player to confirm.
+  void _suggest() {
+    final v = c.view;
+    if (v == null) return;
+    final must = v.taken >= 0 ? (cdIsJoker(v.taken) ? 52 : cdKey(v.taken)) : -1;
+    final b = cdBest(_order, must);
+    if (b.pts < cdOpenMin) {
+      _onError('need_51');
+      return;
+    }
+    setState(() {
+      _staged
+        ..clear()
+        ..addAll(cdPick(_order, b.melds));
+      _sel.clear();
+    });
+  }
+
+  Future<void> _pickEmote() async {
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: RxColors.surface,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: GridView.count(
+            crossAxisCount: 6,
+            shrinkWrap: true,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            children: [
+              for (final id in emoteIds)
+                GestureDetector(
+                  onTap: () => Navigator.pop(ctx, id),
+                  child: Container(
+                    decoration: BoxDecoration(color: RxColors.surface2, borderRadius: BorderRadius.circular(16)),
+                    alignment: Alignment.center,
+                    child: Text(emoteGlyph[id]!, style: const TextStyle(fontSize: 30)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (id == null || DateTime.now().difference(_lastEmote).inMilliseconds < 2000) return;
+    _lastEmote = DateTime.now();
+    c.sendEmote(id);
+  }
+
+  Future<bool> _confirmLeave() async {
+    if (c.result != null || !c.online) return true;
+    final s = context.s;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: RxColors.surface,
+        title: Text(s.t('dom_leave_title'), style: RxText.display(18)),
+        content: Text(s.t('dom_leave_body'), style: RxText.body(14)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.t('cancel'), style: RxText.body(14))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(s.t('dom_leave'), style: RxText.body(14, color: RxColors.flare))),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _back() async {
+    if (await _confirmLeave()) {
+      await c.leave();
+      if (mounted) Navigator.of(context).pop();
+    }
+  }
+
+  // ------------------------------------------------------------ layout
+
+  String _hint(CardView v) {
+    final s = context.s;
+    if (!v.myTurn) return '';
+    if (v.phase == 'draw') return s.t('cd_hint_draw');
+    if (v.taken >= 0) return s.t('cd_hint_use_taken');
+    if (v.isKonkan) return _declareCard >= 0 ? s.t('cd_hint_konkan_ready') : s.t('cd_hint_discard');
+    if (!v.opened[0]) return s.t('cd_hint_open');
+    return s.t('cd_hint_play');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final v = c.view;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFF07152E),
+        body: Stack(children: [
+          const Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(center: Alignment(0, -0.3), radius: 1.2, colors: [Color(0xFF123A75), Color(0xFF050E20)]),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
+                child: Row(children: [
+                  IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxColors.bone),
+                  Text(v == null ? s.t('game_cards51') : (v.isKonkan ? s.t('cd_konkan_name') : s.t('cd_51_name')), style: RxText.display(20)),
+                  const Spacer(),
+                  if (v != null)
+                    _Pill(
+                      text: v.need > 1 ? '${s.t('tw_game')} ${v.gameNo} · ${v.wins[0]}-${v.wins[1]}' : '${s.t('cd_round')} ${v.roundNo}',
+                      color: RxColors.bone,
+                    ),
+                  const SizedBox(width: 6),
+                  _Pill(text: c.online ? '${s.t('prize')} ${c.prize}' : s.t('dom_practice'), color: c.online ? RxColors.flare : RxColors.win),
+                ]),
+              ),
+              if (v != null) _Strip(c: c, seat: v.other, view: v),
+              Expanded(
+                child: v == null
+                    ? Center(child: Text(s.t('dom_waiting'), style: RxText.body(15, weight: FontWeight.w700)))
+                    : Padding(padding: const EdgeInsets.fromLTRB(8, 2, 8, 4), child: _table(v)),
+              ),
+              if (v != null) _actionBar(v),
+              if (v != null) _handRow(v),
+              if (v != null) _Strip(c: c, seat: v.seat, view: v, onEmote: _pickEmote),
+              const SizedBox(height: 4),
+            ]),
+          ),
+          if (_banner != null) Positioned.fill(child: IgnorePointer(child: Center(child: _BannerBox(text: _banner!)))),
+          for (final b in _bubbles)
+            if (v != null)
+              Positioned(
+                key: ValueKey('b${b.$1}'),
+                left: 0,
+                right: 0,
+                top: b.$2 == v.seat ? null : 120,
+                bottom: b.$2 == v.seat ? 200 : null,
+                child: IgnorePointer(child: Center(child: _Bubble(id: b.$3, up: b.$2 == v.seat))),
+              ),
+          if (v != null && (v.phase == 'round_over' || v.phase == 'game_over') && c.result == null) Positioned.fill(child: _RoundSummary(c: c, v: v)),
+          if (c.result != null) Positioned.fill(child: _Result(c: c, onPlayAgain: widget.onPlayAgain)),
+          if (v != null && c.online && !c.opponentConnected && c.result == null)
+            Positioned(left: 0, right: 0, top: 90, child: Center(child: _Pill(text: s.t('dom_opponent_left'), color: RxColors.gold))),
+        ]),
+      ),
+    );
+  }
+
+  Widget _table(CardView v) {
+    final s = context.s;
+    return CustomPaint(
+      painter: _FeltPainter(v.isKonkan ? 'KONKAN' : '51'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        child: LayoutBuilder(builder: (context, box) {
+          final cw = (box.maxWidth / 11).clamp(28.0, 40.0);
+          return Column(children: [
+            // the melds on the table
+            Expanded(
+              child: v.melds.isEmpty
+                  ? Center(
+                      child: Text(
+                        v.isKonkan ? s.t('cd_konkan_rule') : s.t('cd_51_rule'),
+                        textAlign: TextAlign.center,
+                        style: RxText.body(13, color: const Color(0x99FFFFFF), weight: FontWeight.w700),
+                      ),
+                    )
+                  : SingleChildScrollView(
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            for (var i = 0; i < v.melds.length; i++)
+                              _MeldGroup(
+                                meld: v.melds[i],
+                                width: cw,
+                                fresh: v.last != null && v.last!.meld == i && (v.last!.kind != 'discard'),
+                                active: v.myTurn && v.phase == 'play' && v.opened[0] && !v.isKonkan,
+                                onTap: () => _onMeld(i, _selOrdered),
+                                onDrop: (id) => _onMeld(i, [id]),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+            ),
+            const SizedBox(height: 8),
+            // the stock and the discard pile
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                _Stock(count: v.stock, width: 52, active: v.myTurn && v.phase == 'draw', onTap: _draw),
+                const SizedBox(width: 28),
+                DragTarget<int>(
+                  onWillAcceptWithDetails: (_) => v.myTurn && v.phase == 'play',
+                  onAcceptWithDetails: (d) => _discard(d.data),
+                  builder: (context, cand, _) => _DiscardPile(
+                    cards: v.discard,
+                    count: v.discardCount,
+                    width: 52,
+                    canTake: v.myTurn && v.phase == 'draw' && v.topDiscard != null,
+                    hover: cand.isNotEmpty,
+                    onTap: _take,
+                  ),
+                ),
+              ]),
+            ),
+          ]);
+        }),
+      ),
+    );
+  }
+
+  Widget _actionBar(CardView v) {
+    final s = context.s;
+    final sel = _selOrdered;
+    final buttons = <Widget>[];
+    if (v.myTurn && v.phase == 'play') {
+      if (v.isKonkan) {
+        if (_declareCard >= 0) buttons.add(_ActBtn(label: s.t('cd_declare'), hot: true, onTap: _declare));
+        if (sel.length == 1) buttons.add(_ActBtn(label: s.t('cd_discard'), onTap: () => _discard(sel.first)));
+      } else {
+        final chk = sel.length >= 3 ? cdCheck(sel) : null;
+        if (chk != null) buttons.add(_ActBtn(label: '${v.opened[0] ? s.t('cd_lay') : s.t('cd_stage')} · ${chk.pts}', onTap: _layDown));
+        if (!v.opened[0]) {
+          if (_staged.isNotEmpty) {
+            final pts = _stagedPts;
+            buttons.add(_ActBtn(label: '${s.t('cd_open')} $pts/$cdOpenMin', hot: pts >= cdOpenMin, onTap: pts >= cdOpenMin ? _openNow : null));
+            buttons.add(_ActBtn(label: s.t('cd_clear'), onTap: () => setState(_staged.clear)));
+          } else if (sel.isEmpty) {
+            buttons.add(_ActBtn(label: s.t('cd_suggest'), onTap: _suggest));
+          }
+        }
+        if (sel.length == 1 && v.taken < 0) buttons.add(_ActBtn(label: s.t('cd_discard'), onTap: () => _discard(sel.first)));
+      }
+    }
+    final hint = _hint(v);
+    return SizedBox(
+      height: 44,
+      child: Row(children: [
+        const SizedBox(width: 10),
+        GestureDetector(
+          onTap: _arrange,
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(17)),
+            alignment: Alignment.center,
+            child: Row(children: [
+              const Icon(Icons.auto_awesome_motion_rounded, size: 17, color: RxColors.bone),
+              const SizedBox(width: 4),
+              Text(s.t('cd_sort'), style: RxText.body(12, weight: FontWeight.w800)),
+            ]),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: buttons.isEmpty
+              ? Text(hint, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12.5, color: RxColors.gold, weight: FontWeight.w800))
+              : SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final b in buttons) Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: b)])),
+        ),
+        const SizedBox(width: 10),
+      ]),
+    );
+  }
+
+  Widget _handRow(CardView v) {
+    final staged = _staged.expand((g) => g).toSet();
+    final shown = [for (final id in _order) if (!staged.contains(id)) id];
+    return Column(children: [
+      if (_staged.isNotEmpty)
+        SizedBox(
+          height: 58,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+              for (var g = 0; g < _staged.length; g++)
+                GestureDetector(
+                  onTap: () => setState(() => _staged.removeAt(g)),
+                  child: Container(
+                    margin: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: _goldLine.withAlpha(160))),
+                    child: _Fan(ids: _staged[g], width: 34, step: 14),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      LayoutBuilder(builder: (context, box) {
+        final n = math.max(1, shown.length);
+        final w = math.min(66.0, box.maxWidth / 5.2);
+        final step = n == 1 ? 0.0 : math.min(w * 0.66, (box.maxWidth - 24 - w) / (n - 1));
+        final total = w + step * (n - 1);
+        final h = w * 1.4;
+        final canDrag = v.myTurn && v.phase == 'play';
+        return SizedBox(
+          height: h + 22,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Stack(clipBehavior: Clip.none, children: [
+              for (var i = 0; i < shown.length; i++)
+                AnimatedPositioned(
+                  key: ValueKey('h${shown[i]}'),
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  left: (box.maxWidth - total) / 2 + i * step,
+                  top: _sel.contains(shown[i]) ? 0 : 16,
+                  child: _HandCard(
+                    id: shown[i],
+                    width: w,
+                    selected: _sel.contains(shown[i]),
+                    taken: shown[i] == v.taken,
+                    konkan: shown[i] == _declareCard,
+                    canDrag: canDrag,
+                    onTap: () => _tapCard(shown[i]),
+                  ),
+                ),
+            ]),
+          ),
+        );
+      }),
+    ]);
+  }
+}
+
+// ------------------------------------------------------------ pieces
+
+class _HandCard extends StatelessWidget {
+  const _HandCard({required this.id, required this.width, required this.selected, required this.taken, required this.konkan, required this.canDrag, required this.onTap});
+  final int id;
+  final double width;
+  final bool selected, taken, konkan, canDrag;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final card = PlayingCard(id: id, width: width, selected: selected, glow: taken ? RxColors.flare.withAlpha(170) : (konkan ? RxColors.win.withAlpha(170) : null));
+    final tap = GestureDetector(onTap: onTap, child: card);
+    if (!canDrag) return tap;
+    return Draggable<int>(
+      data: id,
+      feedback: Transform.rotate(angle: -0.06, child: Transform.scale(scale: 1.08, child: PlayingCard(id: id, width: width, selected: true))),
+      childWhenDragging: Opacity(opacity: 0.25, child: card),
+      onDragStarted: HapticFeedback.selectionClick,
+      child: tap,
+    );
+  }
+}
+
+/// A row of overlapping cards.
+class _Fan extends StatelessWidget {
+  const _Fan({required this.ids, required this.width, required this.step, this.faceDown = false});
+  final List<int> ids;
+  final double width, step;
+  final bool faceDown;
+  @override
+  Widget build(BuildContext context) {
+    if (ids.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      width: width + step * (ids.length - 1),
+      height: width * 1.4,
+      child: Stack(children: [
+        for (var i = 0; i < ids.length; i++) Positioned(left: i * step, child: PlayingCard(id: ids[i], width: width, faceDown: faceDown)),
+      ]),
+    );
+  }
+}
+
+class _MeldGroup extends StatelessWidget {
+  const _MeldGroup({required this.meld, required this.width, required this.fresh, required this.active, required this.onTap, required this.onDrop});
+  final CdTableMeld meld;
+  final double width;
+  final bool fresh, active;
+  final VoidCallback onTap;
+  final ValueChanged<int> onDrop;
+  @override
+  Widget build(BuildContext context) {
+    return DragTarget<int>(
+      onWillAcceptWithDetails: (_) => active,
+      onAcceptWithDetails: (d) => onDrop(d.data),
+      builder: (context, cand, _) => GestureDetector(
+        onTap: active ? onTap : null,
+        child: TweenAnimationBuilder<double>(
+          key: ValueKey('${meld.cards.length}-${meld.cards.first}'),
+          tween: Tween(begin: fresh ? 0.6 : 1, end: 1),
+          duration: const Duration(milliseconds: 380),
+          curve: Curves.easeOutBack,
+          builder: (_, t, ch) => Transform.scale(scale: t, child: ch),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 3),
+            decoration: BoxDecoration(
+              color: cand.isNotEmpty ? const Color(0x40F5C451) : const Color(0x1A000000),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: cand.isNotEmpty ? RxColors.gold : (meld.mine ? const Color(0x66F5C451) : const Color(0x33FFFFFF)), width: cand.isNotEmpty ? 1.6 : 1),
+            ),
+            child: _Fan(ids: meld.cards, width: width, step: width * 0.42),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Stock extends StatelessWidget {
+  const _Stock({required this.count, required this.width, required this.active, required this.onTap});
+  final int count;
+  final double width;
+  final bool active;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final layers = math.min(5, (count / 12).ceil());
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(
+          width: width + 8,
+          height: width * 1.4 + 8,
+          child: Stack(children: [
+            for (var i = 0; i < layers; i++) Positioned(left: i * 1.5, top: (layers - i) * 1.5, child: PlayingCard(id: 0, width: width, faceDown: true)),
+            if (active)
+              Positioned.fill(
+                child: _Pulse(child: Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(width * .1), border: Border.all(color: RxColors.gold, width: 2)))),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 3),
+        Text('$count', style: RxText.score(12, color: const Color(0xCCFFFFFF))),
+      ]),
+    );
+  }
+}
+
+class _DiscardPile extends StatelessWidget {
+  const _DiscardPile({required this.cards, required this.count, required this.width, required this.canTake, required this.hover, required this.onTap});
+  final List<int> cards;
+  final int count;
+  final double width;
+  final bool canTake, hover;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final under = cards.length >= 2 ? cards.sublist(math.max(0, cards.length - 3), cards.length - 1) : const <int>[];
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(
+          width: width + 16,
+          height: width * 1.4 + 8,
+          child: Stack(alignment: Alignment.center, children: [
+            Container(
+              width: width,
+              height: width * 1.4,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(width * .1),
+                border: Border.all(color: hover ? RxColors.gold : const Color(0x55FFFFFF), width: hover ? 2 : 1),
+                color: hover ? const Color(0x33F5C451) : const Color(0x14000000),
+              ),
+            ),
+            for (var i = 0; i < under.length; i++)
+              Transform.rotate(angle: (i.isEven ? -1 : 1) * 0.12, child: PlayingCard(id: under[i], width: width, dim: true)),
+            if (cards.isNotEmpty)
+              TweenAnimationBuilder<double>(
+                key: ValueKey('d${cards.last}-$count'),
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                builder: (_, t, ch) => Transform.translate(offset: Offset(0, (1 - t) * -26), child: Opacity(opacity: t, child: ch)),
+                child: PlayingCard(id: cards.last, width: width, glow: canTake ? RxColors.gold.withAlpha(150) : null),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 3),
+        Text('$count', style: RxText.score(12, color: const Color(0xCCFFFFFF))),
+      ]),
+    );
+  }
+}
+
+class _Pulse extends StatefulWidget {
+  const _Pulse({required this.child});
+  final Widget child;
+  @override
+  State<_Pulse> createState() => _PulseState();
+}
+
+class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(opacity: Tween(begin: 0.35, end: 1.0).animate(_a), child: widget.child);
+}
+
+class _ActBtn extends StatelessWidget {
+  const _ActBtn({required this.label, required this.onTap, this.hot = false});
+  final String label;
+  final VoidCallback? onTap;
+  final bool hot;
+  @override
+  Widget build(BuildContext context) {
+    final on = onTap != null;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          gradient: on && hot ? RxColors.playGradient : null,
+          color: on && hot ? null : (on ? const Color(0xF0F4F1EA) : const Color(0x33FFFFFF)),
+          borderRadius: BorderRadius.circular(17),
+          boxShadow: on && hot ? [BoxShadow(color: RxColors.flare.withAlpha(110), blurRadius: 14)] : null,
+        ),
+        child: Text(label, style: RxText.body(13, color: on && hot ? Colors.white : (on ? RxColors.ink : const Color(0x99FFFFFF)), weight: FontWeight.w900)),
+      ),
+    );
+  }
+}
+
+/// Blue felt inside a wooden rail with a gold inlay, like a real card table.
+class _FeltPainter extends CustomPainter {
+  _FeltPainter(this.mark);
+  final String mark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outer = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(26));
+    canvas.drawRRect(outer.shift(const Offset(0, 6)), Paint()
+      ..color = const Color(0x99000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10));
+    canvas.drawRRect(
+      outer,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF8A5530), Color(0xFF5B3219), Color(0xFF3B1F0E)],
+        ).createShader(Offset.zero & size),
+    );
+    // wood grain
+    final grain = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .7
+      ..color = const Color(0x1FFFE1B0);
+    final rnd = math.Random(7);
+    for (var i = 0; i < 18; i++) {
+      final inset = 1.5 + rnd.nextDouble() * 7;
+      canvas.drawRRect(outer.deflate(inset), grain..color = Color.fromARGB(14 + rnd.nextInt(20), 255, 225, 176));
+    }
+    final felt = outer.deflate(10);
+    canvas.drawRRect(
+      felt,
+      Paint()
+        ..shader = const RadialGradient(center: Alignment(0, -0.1), radius: 0.95, colors: [_feltHi, Color(0xFF16488F), _feltLo]).createShader(felt.outerRect),
+    );
+    // inner shadow of the rail on the felt
+    canvas.save();
+    canvas.clipRRect(felt);
+    canvas.drawRRect(felt.inflate(6), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 14
+      ..color = const Color(0x88000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
+    // a fine weave
+    final weave = Paint()..color = const Color(0x08FFFFFF);
+    for (double y = felt.top; y < felt.bottom; y += 3) {
+      canvas.drawRect(Rect.fromLTWH(felt.left, y, felt.width, 1), weave);
+    }
+    canvas.restore();
+    canvas.drawRRect(felt.deflate(1), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..color = _goldLine.withAlpha(200));
+    canvas.drawRRect(felt.deflate(12), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = _goldLine.withAlpha(70));
+    // the table's mark, printed faintly in the middle
+    final tp = TextPainter(
+      text: TextSpan(text: mark, style: TextStyle(fontFamily: 'Anton', fontSize: mark.length > 2 ? size.width * .14 : size.width * .32, color: const Color(0x12F5C451), letterSpacing: 4)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset((size.width - tp.width) / 2, (size.height - tp.height) / 2 - size.height * .08));
+    // brass corner studs
+    for (final p in [const Offset(13, 13), Offset(size.width - 13, 13), Offset(13, size.height - 13), Offset(size.width - 13, size.height - 13)]) {
+      canvas.drawCircle(p, 3.2, Paint()
+        ..shader = const RadialGradient(center: Alignment(-0.3, -0.3), colors: [Color(0xFFFFE4A0), Color(0xFF9A6E1E)]).createShader(Rect.fromCircle(center: p, radius: 3.2)));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FeltPainter old) => old.mark != mark;
+}
+
+class _Strip extends StatelessWidget {
+  const _Strip({required this.c, required this.seat, required this.view, this.onEmote});
+  final CardsController c;
+  final int seat;
+  final CardView view;
+  final VoidCallback? onEmote;
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final v = view;
+    final me = seat == v.seat;
+    final idx = me ? 0 : 1;
+    final active = v.turn == seat && (v.phase == 'draw' || v.phase == 'play');
+    final d = c.deadline;
+    final progress = active && d != null ? (d.difference(DateTime.now()).inMilliseconds / c.turnTotal.inMilliseconds).clamp(0.0, 1.0) : 0.0;
+    final name = seat < c.names.length ? c.names[seat] : '';
+    final avatar = seat < c.avatars.length ? c.avatars[seat] : '';
+    final status = active
+        ? (me ? (v.phase == 'draw' ? s.t('cd_your_draw') : s.t('cd_your_play')) : s.t('dom_thinking'))
+        : (v.isKonkan ? '${s.t('cd_cards')} ${me ? v.hand.length : v.oppCount}' : (v.opened[idx] ? s.t('cd_opened') : s.t('cd_not_opened')));
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      child: Row(children: [
+        SizedBox(
+          width: 48,
+          height: 48,
+          child: Stack(alignment: Alignment.center, children: [
+            if (active)
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: d == null
+                    ? const CircularProgressIndicator(strokeWidth: 2.5, color: RxColors.gold)
+                    : CircularProgressIndicator(value: progress, strokeWidth: 3, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxColors.gold),
+              ),
+            Avatar(name: name, avatar: avatar, size: 38, ring: Colors.transparent),
+          ]),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(15, weight: FontWeight.w800))),
+            Text(status, style: RxText.body(12, color: active ? RxColors.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
+          ]),
+        ),
+        if (!me)
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: _Fan(ids: List.filled(math.min(v.oppCount, 8), 0), width: 20, step: 6, faceDown: true),
+          ),
+        if (!me) Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Text('${v.oppCount}', style: RxText.score(14))),
+        if (onEmote != null)
+          GestureDetector(
+            onTap: onEmote,
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(color: const Color(0x44000000), shape: BoxShape.circle, border: Border.all(color: const Color(0x22FFFFFF))),
+              alignment: Alignment.center,
+              child: const Text('😀', style: TextStyle(fontSize: 20)),
+            ),
+          ),
+        const SizedBox(width: 8),
+        _ScoreBox(score: v.scores[idx]),
+      ]),
+    );
+  }
+}
+
+/// Points so far, with a bar towards 101 (reaching it loses).
+class _ScoreBox extends StatelessWidget {
+  const _ScoreBox({required this.score});
+  final int score;
+  @override
+  Widget build(BuildContext context) {
+    final f = (score / cdLimit).clamp(0.0, 1.0);
+    final color = f > .75 ? const Color(0xFFFF3B30) : (f > .45 ? RxColors.gold : RxColors.win);
+    return Container(
+      width: 64,
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+      decoration: BoxDecoration(color: const Color(0x44000000), borderRadius: BorderRadius.circular(10)),
+      child: Column(children: [
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            Text('$score', style: RxText.score(18)),
+            Text('/$cdLimit', style: RxText.body(10, color: const Color(0x99F4F1EA))),
+          ]),
+        ),
+        const SizedBox(height: 3),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: LinearProgressIndicator(value: f, minHeight: 3, backgroundColor: const Color(0x22FFFFFF), color: color),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.text, required this.color});
+  final String text;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(color: const Color(0x66000000), borderRadius: BorderRadius.circular(20), border: Border.all(color: color.withAlpha(110))),
+        child: Text(text, style: RxText.body(12, color: color, weight: FontWeight.w700)),
+      );
+}
+
+class _BannerBox extends StatelessWidget {
+  const _BannerBox({required this.text});
+  final String text;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0.6, end: 1),
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutBack,
+        builder: (_, t, ch) => Transform.scale(scale: t, child: ch),
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 30),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xE60A1430),
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: RxColors.gold.withAlpha(160)),
+          ),
+          child: Text(text, textAlign: TextAlign.center, style: RxText.display(18)),
+        ),
+      );
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.id, required this.up});
+  final String id;
+  final bool up;
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 2500),
+      builder: (_, t, __) {
+        final pop = t < 0.15 ? Curves.easeOutBack.transform(t / 0.15) : 1.0;
+        final fade = t > 0.75 ? 1 - (t - 0.75) / 0.25 : 1.0;
+        return Opacity(
+          opacity: fade.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, (up ? -1 : 1) * 60 * Curves.easeOut.transform(t)),
+            child: Transform.rotate(
+              angle: math.sin(t * math.pi * 6) * 0.12 * (1 - t),
+              child: Transform.scale(
+                scale: 0.3 + 0.9 * pop,
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xCC0A1430)),
+                  child: Text(emoteGlyph[id] ?? '🙂', style: const TextStyle(fontSize: 46)),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RoundSummary extends StatelessWidget {
+  const _RoundSummary({required this.c, required this.v});
+  final CardsController c;
+  final CardView v;
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final iWon = v.roundWinner == v.seat;
+    final draw = v.roundWinner < 0;
+    final gameEnd = v.phase == 'game_over';
+    final title = gameEnd
+        ? (v.scores[0] < v.scores[1] ? s.t('cd_game_won') : s.t('cd_game_lost'))
+        : (draw ? s.t('cd_round_draw') : (iWon ? s.t('cd_round_won') : s.t('cd_round_lost')));
+    final good = gameEnd ? v.scores[0] < v.scores[1] : iWon;
+    return Container(
+      color: const Color(0x99000000),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(20),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: const Color(0xF20A1430),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: (good ? RxColors.win : RxColors.flare).withAlpha(130)),
+        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(title, style: RxText.display(24, color: good ? RxColors.win : RxColors.bone)),
+          if (v.roundDouble) ...[
+            const SizedBox(height: 6),
+            Text(s.t('cd_double'), style: RxText.body(14, color: RxColors.gold, weight: FontWeight.w900)),
+          ],
+          const SizedBox(height: 14),
+          _ScoreLine(name: c.names[v.seat], added: v.roundPts[0], total: v.scores[0]),
+          const SizedBox(height: 8),
+          _ScoreLine(name: c.names[v.other], added: v.roundPts[1], total: v.scores[1]),
+          if (v.oppHand.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(s.t('cd_their_hand'), style: RxText.body(12, color: RxColors.muted, weight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Directionality(textDirection: TextDirection.ltr, child: _Fan(ids: v.oppHand, width: 30, step: 16)),
+          ],
+          const SizedBox(height: 18),
+          if (!c.online)
+            RxButton(label: gameEnd ? s.t('tw_next_game') : s.t('cd_next_round'), onPressed: c.nextRound)
+          else
+            Text(s.t('dom_next_soon'), style: RxText.body(13, color: RxColors.muted)),
+        ]),
+      ),
+    );
+  }
+}
+
+class _ScoreLine extends StatelessWidget {
+  const _ScoreLine({required this.name, required this.added, required this.total});
+  final String name;
+  final int added, total;
+  @override
+  Widget build(BuildContext context) {
+    final f = (total / cdLimit).clamp(0.0, 1.0);
+    return SizedBox(
+      width: 260,
+      child: Column(children: [
+        Row(children: [
+          Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(14, weight: FontWeight.w800)))),
+          if (added > 0) Text('+$added  ', style: RxText.score(16, color: RxColors.flare)),
+          Directionality(textDirection: TextDirection.ltr, child: Text('$total/$cdLimit', style: RxText.score(16))),
+        ]),
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: ((total - added) / cdLimit).clamp(0.0, 1.0), end: f),
+            duration: const Duration(milliseconds: 900),
+            curve: Curves.easeOutCubic,
+            builder: (_, t, __) => LinearProgressIndicator(value: t, minHeight: 6, backgroundColor: const Color(0x22FFFFFF), color: t > .75 ? const Color(0xFFFF3B30) : RxColors.gold),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Result extends StatelessWidget {
+  const _Result({required this.c, this.onPlayAgain});
+  final CardsController c;
+  final VoidCallback? onPlayAgain;
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final r = c.result!;
+    final won = r.won == true;
+    final refunded = r.won == null;
+    final reason = r.reason == 'finished' || r.reason.isEmpty ? '' : s.t('dom_reason_${r.reason}');
+    return Container(
+      color: const Color(0xCC000000),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(28),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.4, end: 1),
+          duration: const Duration(milliseconds: 600),
+          curve: Curves.elasticOut,
+          builder: (_, t, ch) => Transform.scale(scale: t, child: ch),
+          child: Text(refunded ? s.t('dom_refunded') : (won ? s.t('dom_you_win') : s.t('dom_you_lose')), style: RxText.display(44, color: won ? RxColors.gold : RxColors.bone)),
+        ),
+        if (reason.isNotEmpty) Text(reason, textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted)),
+        if (c.view != null && c.view!.need > 1) ...[
+          const SizedBox(height: 12),
+          Text('${r.scores[0]} — ${r.scores[1]}', style: RxText.score(26)),
+        ],
+        if (c.online && !refunded) ...[
+          const SizedBox(height: 16),
+          CoinAmount(won ? r.prize : -r.stake, size: 30, signed: true, color: won ? RxColors.win : RxColors.flare),
+        ],
+        const SizedBox(height: 26),
+        if (!c.online && onPlayAgain != null) ...[RxButton(label: s.t('dom_play_again'), onPressed: onPlayAgain), const SizedBox(height: 10)],
+        RxButton(label: s.t('dom_back'), secondary: true, onPressed: () => Navigator.of(context).pop()),
+      ]),
+    );
+  }
+}

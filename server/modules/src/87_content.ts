@@ -108,17 +108,38 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
       'An 8 Ball Pool match against a real opponent. Every shot counts.',
       [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في اللعبة بالـ ID الظاهر في التحدي، ثم ادعه إلى مباراة "العب مع صديق".', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز.'].concat(CT_END_AR),
       [CT_START_EN, CT_MATCH_EN, 'Add your opponent in the game with the ID shown in the challenge, then invite them to a "Play with friends" match.', 'In Best of 3, the first to win two frames wins.'].concat(CT_END_EN)),
-    ctGame('cards51', 'ورق 51', '51 Card',
-      [ctMode('duo_1v1', '1 ضد 1', '1v1', 2), ctMode('team_2v2', 'فريق 2 ضد 2', 'Team 2v2', 4)],
-      'لعبة 51 الشهيرة ضد لاعبين حقيقيين: نزّل أوراقك أولاً واربح الجولة.',
-      'The classic 51 rummy against real players: lay down your cards first and win the round.',
-      [CT_START_AR, CT_MATCH_AR, 'أنشئ طاولة خاصة في تطبيق 51 الذي تتفقان عليه، وأرسل رابط الطاولة أو رقمها في المحادثة.', 'اتفقا على عدد الجولات قبل البدء؛ صاحب أقل نقاط في النهاية هو الفائز.'].concat(CT_END_AR),
-      [CT_START_EN, CT_MATCH_EN, 'Create a private table in the 51 app you agree on and share its link or number in the chat.', 'Agree on the number of rounds first; the lowest score at the end wins.'].concat(CT_END_EN)),
+    {
+      id: 'cards51', name_ar: 'ورق 51', name_en: '51 Card', type: 'realtime', enabled: true,
+      icon: CT_IMG + 'cards51/icon.png', poster: CT_IMG + 'cards51/poster.jpg', banner: CT_IMG + 'cards51/background.jpg',
+      modes: [
+        ctMode('c51_101', '51 — حتى 101', '51 — to 101', 2),
+        ctMode('c51_bo3', '51 — أفضل من 3', '51 — best of 3', 2),
+        ctMode('kon_101', 'كونكان — حتى 101', 'Konkan — to 101', 2),
+        ctMode('kon_bo3', 'كونكان — أفضل من 3', 'Konkan — best of 3', 2),
+      ],
+      stakes: [50, 100, 250, 500, 1000],
+      description_ar: 'لعبتا الورق الأشهر في العراق داخل RivalX: 51 وكونكان (14 ورقة). الخادم يخلط ويوزّع ويخفي ورقك عن خصمك ويتحقق من كل حركة. من يصل إلى 101 نقطة يخسر الجولة الكبرى.',
+      description_en: 'The two favourite card games of Iraq inside RivalX: 51 and Konkan (14 cards). The server shuffles, deals, hides your hand from your opponent and checks every move. Whoever reaches 101 points loses the game.',
+      steps_ar: [
+        'اختر اللعبة (51 أو كونكان) ونوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة.',
+        'لكل لاعب 14 ورقة ومن يبدأ يأخذ 15 ويرمي أولاً. في كل دور: اسحب من الكومة أو خذ آخر ورقة مرمية، ثم ارمِ ورقة.',
+        '51: أول نزول يجب أن يساوي 51 نقطة أو أكثر (سيري أو تريات). بعد النزول تستطيع الإضافة على أي نزول وتبديل الجوكر بالورقة الحقيقية. الورقة المرمية تؤخذ فقط لتنزل بها فوراً.',
+        'كونكان: لا نزول أثناء اللعب؛ عندما تصبح أوراقك الـ14 كلها سيري وتريات ارمِ الورقة الأخيرة وأعلن "كونكان".',
+        'الخاسر في كل جولة يُحسب عليه ما بقي في يده (في 51: 100 إذا لم ينزل، والضعف إذا نزّل الفائز كل ورقه مرة واحدة). من يصل إلى 101 يخسر، والجائزة تنتقل للفائز تلقائياً.',
+      ],
+      steps_en: [
+        'Pick the game (51 or Konkan), the match type and the entry. Your UT is locked by the platform at once.',
+        'Each player gets 14 cards; the starter gets 15 and discards first. Each turn: draw from the stock or take the last discard, then discard one card.',
+        '51: your first lay-down must be worth 51 points or more (runs or sets). After that you may add to any meld and swap a joker for its real card. The discard may only be taken to lay it down at once.',
+        'Konkan: nothing is laid down during play; when all 14 of your cards form runs and sets, discard the last one and declare.',
+        'Each round the loser counts what is left in hand (in 51: 100 if never opened, doubled if the winner laid out the whole hand at once). Reaching 101 loses; the prize goes to the winner automatically.',
+      ],
+    },
   ],
 };
 
 // In-app games the server can referee itself.
-var CT_ENGINES = ['domino', 'tawla'];
+var CT_ENGINES = ['domino', 'tawla', 'cards51'];
 
 // Rounds or points a match of this mode is played to (domino): round_1 = one round, to_101 = 101 points.
 function ctTarget(modeId: string): number {
@@ -128,7 +149,7 @@ function ctTarget(modeId: string): number {
 
 // Games needed to win: bo3_* = best of three (first to two).
 function ctNeed(modeId: string): number {
-  return /^bo3_/.test(String(modeId || '')) ? 2 : 1;
+  return /(^|_)bo3(_|$)/.test(String(modeId || '')) ? 2 : 1;
 }
 
 // The game, mode and entry a player picked must exist and be switched on.
@@ -150,6 +171,13 @@ function ctCheckChallenge(nk: nkruntime.Nakama, gameId: string, modeId: string, 
   throw rxError(ERR.INVALID, 'game not available for challenges');
 }
 
+function rxMergeOn(def: { [k: string]: any }, enabled: boolean): { [k: string]: any } {
+  var out: { [k: string]: any } = {};
+  for (var k in def) out[k] = def[k];
+  out.enabled = enabled;
+  return out;
+}
+
 function ctLoad(nk: nkruntime.Nakama): { value: { [k: string]: any }; version: string } {
   var objs = nk.storageRead([{ collection: 'content', key: 'app', userId: RX.SYSTEM_USER }]);
   if (objs.length > 0) {
@@ -161,7 +189,12 @@ function ctLoad(nk: nkruntime.Nakama): { value: { [k: string]: any }; version: s
       var def = CONTENT_DEFAULT.games[d];
       if (rxIndexOf(CT_ENGINES, def.id) === -1) continue;
       var have = false;
-      for (var h = 0; h < games.length; h++) if (games[h].id === def.id) have = true;
+      for (var h = 0; h < games.length; h++) {
+        if (games[h].id !== def.id) continue;
+        have = true;
+        // the game became playable inside the app: take the new definition, keep on/off
+        if (games[h].type !== 'realtime') games[h] = rxMergeOn(def, games[h].enabled !== false);
+      }
       if (!have) games.unshift(def);
     }
     v.games = games;

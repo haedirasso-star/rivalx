@@ -9,7 +9,7 @@ class GameInfo {
   bool get isChallenge => (raw['type'] ?? 'challenge') == 'challenge';
 
   /// Played inside RivalX against the computer or a real player (the server referees).
-  bool get inApp => raw['type'] == 'realtime' && (id == 'domino' || id == 'tawla');
+  bool get inApp => raw['type'] == 'realtime' && (id == 'domino' || id == 'tawla' || id == 'cards51');
   String get icon => raw['icon'] as String? ?? '';
   String get poster => raw['poster'] as String? ?? '';
   String get background => raw['banner'] as String? ?? '';
@@ -73,5 +73,10 @@ final builtinGames = [
   GameInfo(_builtin('pubgm', 'PUBG MOBILE', 'PUBG MOBILE')),
   GameInfo(_builtin('cs2', 'Counter-Strike 2', 'Counter-Strike 2')),
   GameInfo(_builtin('pool8', '8 Ball Pool', '8 Ball Pool')),
-  GameInfo(_builtin('cards51', 'ورق 51', '51 Card')),
+  GameInfo({..._builtin('cards51', 'ورق 51', '51 Card'), 'type': 'realtime', 'modes': [
+    {'id': 'c51_101', 'name_ar': '51 — حتى 101', 'name_en': '51 — to 101', 'players': 2},
+    {'id': 'c51_bo3', 'name_ar': '51 — أفضل من 3', 'name_en': '51 — best of 3', 'players': 2},
+    {'id': 'kon_101', 'name_ar': 'كونكان — حتى 101', 'name_en': 'Konkan — to 101', 'players': 2},
+    {'id': 'kon_bo3', 'name_ar': 'كونكان — أفضل من 3', 'name_en': 'Konkan — best of 3', 'players': 2},
+  ]}),
 ];

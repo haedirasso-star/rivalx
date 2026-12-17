@@ -212,6 +212,7 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
       stake: String(ch.stake),
       target: String(ctTarget(ch.mode || '')),
       need: String(ctNeed(ch.mode || '')),
+      mode: String(ch.mode || ''),
     });
     ch.reportDeadline = ch.acceptedAt + 6 * 3600 * 1000;
   }

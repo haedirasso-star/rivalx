@@ -1032,6 +1032,868 @@ function twView(st, seat) {
         moveNo: st.moves,
     };
 }
+// Card games for two (2 decks + 4 jokers = 108 cards), as played in Iraq and the Arab world.
+// Pure rules mirrored by the app (app/lib/cards/engine.dart).
+//
+// Cards: id 0..103 = two decks, key = id % 52, suit = key / 13 (0 spades, 1 hearts, 2 diamonds,
+// 3 clubs), rank = key % 13 + 1 (1 = ace .. 13 = king); 104..107 = jokers.
+// Melds: a set (3-4 cards of one rank, different suits) or a run (3+ cards of one suit in
+// sequence, ace low A-2-3 or high Q-K-A, no wrap). At most one joker in a meld, and a meld
+// keeps at least two natural cards.
+//
+// Each player gets 14 cards, the starter 15; the starter begins by discarding. A turn: draw
+// from the stock or take the top discard, play, then discard one card.
+//
+// 51 (variant "c51"): the first lay-down (opening) must total 51 points or more. Once opened
+// a player may lay new melds, add cards to any meld on the table and swap a joker on the table
+// for the real card it stands for. The top discard may be taken only to use it at once (to
+// open with it, or after opening to lay it down). A player who lays out every card wins the
+// round. The loser counts the cards left in hand (100 if he never opened), doubled when the
+// winner laid out the whole hand in one turn.
+//
+// Konkan (variant "kon", 14 cards): nothing is laid down during play. A player whose 14 cards
+// (after drawing and keeping one to discard) all form melds declares and wins the round; the
+// loser counts his cards that do not fit in melds.
+//
+// Points: 2-10 face value, J Q K 10, ace 11 (1 when low in A-2-3), a joker counts as the card it
+// stands for in a meld and 25 in hand. A game ends when a player reaches 101 points: the other
+// player wins the game. A match is one game, or best of three.
+var CD_LIMIT = 101;
+var CD_OPEN = 51;
+var CD_HAND = 14;
+function cdIsJoker(id) {
+    return id >= 104;
+}
+function cdKey(id) {
+    return id % 52;
+}
+function cdSuit(id) {
+    return Math.floor((id % 52) / 13);
+}
+function cdRank(id) {
+    return (id % 52) % 13 + 1;
+}
+// Points of a card standing for rank r (1..14) in a run, or in a set (inSet).
+function cdRankValue(r, inSet) {
+    if (r === 14)
+        return 11;
+    if (r === 1)
+        return inSet ? 11 : 1;
+    if (r >= 11)
+        return 10;
+    return r;
+}
+// Penalty value of a card left in hand.
+function cdHandValue(id) {
+    if (cdIsJoker(id))
+        return 25;
+    return cdRankValue(cdRank(id), true);
+}
+function cdShuffle(rand) {
+    var deck = [];
+    for (var i = 0; i < 108; i++)
+        deck.push(i);
+    for (var k = deck.length - 1; k > 0; k--) {
+        var r = rand(k + 1);
+        var t = deck[k];
+        deck[k] = deck[r];
+        deck[r] = t;
+    }
+    return deck;
+}
+function cdNew(rand, variant, need) {
+    var st = {
+        variant: variant === 'kon' ? 'kon' : 'c51',
+        need: need === 2 ? 2 : 1,
+        stock: [],
+        discard: [],
+        hands: [[], []],
+        opened: [false, false],
+        openedTurn: [-1, -1],
+        melds: [],
+        turn: 0,
+        turnNo: 0,
+        phase: 'draw',
+        taken: -1,
+        scores: [0, 0],
+        wins: [0, 0],
+        gameNo: 1,
+        roundNo: 0,
+        starter: rand(2),
+        roundWinner: -1,
+        roundPts: [0, 0],
+        roundDouble: false,
+        reveal: [[], []],
+        winner: -1,
+        last: null,
+        moves: 0,
+        reshuffles: 0,
+    };
+    st.starter = 1 - st.starter; // cdDeal flips it back
+    cdDeal(st, rand);
+    return st;
+}
+function cdDeal(st, rand) {
+    var deck = cdShuffle(rand);
+    st.starter = 1 - st.starter;
+    st.hands = [deck.slice(0, CD_HAND), deck.slice(CD_HAND, CD_HAND * 2)];
+    st.hands[st.starter].push(deck[CD_HAND * 2]);
+    st.stock = deck.slice(CD_HAND * 2 + 1);
+    st.discard = [];
+    st.opened = [false, false];
+    st.openedTurn = [-1, -1];
+    st.melds = [];
+    st.turn = st.starter;
+    st.turnNo = 0;
+    st.phase = 'play'; // the starter holds 15 cards and begins by discarding
+    st.taken = -1;
+    st.roundNo++;
+    st.roundWinner = -1;
+    st.roundPts = [0, 0];
+    st.roundDouble = false;
+    st.reveal = [[], []];
+    st.reshuffles = 0;
+    st.last = null;
+    st.moves++;
+}
+// ---------------------------------------------------------------- meld checks
+// Checks a group of real card ids. Returns the meld in display order or null.
+function cdCheck(ids) {
+    var nat = [];
+    var jok = [];
+    for (var i = 0; i < ids.length; i++)
+        (cdIsJoker(ids[i]) ? jok : nat).push(ids[i]);
+    if (ids.length < 3 || jok.length > 1 || nat.length < 2)
+        return null;
+    // a set
+    var sameRank = true;
+    var suits = {};
+    var distinct = true;
+    for (var a = 0; a < nat.length; a++) {
+        if (cdRank(nat[a]) !== cdRank(nat[0]))
+            sameRank = false;
+        if (suits[cdSuit(nat[a])])
+            distinct = false;
+        suits[cdSuit(nat[a])] = true;
+    }
+    if (sameRank && distinct && ids.length <= 4) {
+        var r0 = cdRank(nat[0]);
+        var sorted = nat.slice().sort(function (x, y) { return cdSuit(x) - cdSuit(y); });
+        var reps = [];
+        for (var b = 0; b < sorted.length; b++)
+            reps.push(cdSuit(sorted[b]) * 100 + r0);
+        if (jok.length) {
+            var miss = 0;
+            while (suits[miss])
+                miss++;
+            sorted.push(jok[0]);
+            reps.push(miss * 100 + r0);
+        }
+        return { kind: 'set', cards: sorted, reps: reps, pts: ids.length * cdRankValue(r0, true) };
+    }
+    // a run
+    for (var c = 0; c < nat.length; c++)
+        if (cdSuit(nat[c]) !== cdSuit(nat[0]))
+            return null;
+    var suit = cdSuit(nat[0]);
+    var tries = [false, true]; // ace low, ace high
+    for (var t = 0; t < 2; t++) {
+        var rs = [];
+        for (var d = 0; d < nat.length; d++) {
+            var r = cdRank(nat[d]);
+            rs.push(r === 1 && tries[t] ? 14 : r);
+        }
+        var order = nat.slice().sort(function (x, y) {
+            var rx = cdRank(x) === 1 && tries[t] ? 14 : cdRank(x);
+            var ry = cdRank(y) === 1 && tries[t] ? 14 : cdRank(y);
+            return rx - ry;
+        });
+        rs.sort(function (x, y) { return x - y; });
+        var dup = false;
+        for (var e = 1; e < rs.length; e++)
+            if (rs[e] === rs[e - 1])
+                dup = true;
+        if (dup)
+            continue;
+        var lo = rs[0];
+        var hi = rs[rs.length - 1];
+        var gaps = hi - lo + 1 - rs.length;
+        if (gaps > jok.length)
+            continue;
+        var start = lo;
+        if (gaps === 0 && jok.length === 1) {
+            if (hi < 14)
+                hi++;
+            else if (lo > 1)
+                start = --lo;
+            else
+                continue;
+        }
+        var cards = [];
+        var rp = [];
+        var pts = 0;
+        var ni = 0;
+        for (var p = start; p <= hi; p++) {
+            if (ni < order.length && rs[ni] === p) {
+                cards.push(order[ni]);
+                ni++;
+            }
+            else
+                cards.push(jok[0]);
+            rp.push(suit * 100 + p);
+            pts += cdRankValue(p, false);
+        }
+        if (cards.length !== ids.length)
+            continue;
+        return { kind: 'run', cards: cards, reps: rp, pts: pts };
+    }
+    return null;
+}
+// ---------------------------------------------------------------- solver
+function cdCounts(hand) {
+    var c = [];
+    for (var i = 0; i < 52; i++)
+        c.push(0);
+    var j = 0;
+    for (var k = 0; k < hand.length; k++) {
+        if (cdIsJoker(hand[k]))
+            j++;
+        else
+            c[cdKey(hand[k])]++;
+    }
+    return { c: c, j: j };
+}
+// Every meld pattern the hand could make.
+function cdCands(c, jokers) {
+    var out = [];
+    var jl = jokers > 0 ? 1 : 0;
+    for (var s = 0; s < 4; s++) {
+        for (var st = 1; st <= 12; st++) {
+            var keys = [];
+            var miss = 0;
+            var pts = 0;
+            for (var en = st; en <= 14; en++) {
+                if (st === 1 && en === 14)
+                    break;
+                var key = s * 13 + (en === 14 ? 0 : en - 1);
+                if (c[key] > 0)
+                    keys.push(key);
+                else
+                    miss++;
+                if (miss > jl)
+                    break;
+                pts += cdRankValue(en, false);
+                var len = en - st + 1;
+                if (len >= 3 && keys.length >= 2 && keys.length + miss === len) {
+                    var mn = 99;
+                    for (var q = 0; q < keys.length; q++)
+                        if (keys[q] < mn)
+                            mn = keys[q];
+                    var hv = miss * 25;
+                    for (var q2 = 0; q2 < keys.length; q2++)
+                        hv += cdRankValue(keys[q2] % 13 + 1, true);
+                    out.push({ keys: keys.slice(), j: miss, pts: pts, hv: hv, min: mn });
+                }
+            }
+        }
+    }
+    for (var r = 1; r <= 13; r++) {
+        var av = [];
+        for (var su = 0; su < 4; su++)
+            if (c[su * 13 + r - 1] > 0)
+                av.push(su * 13 + r - 1);
+        var n = av.length;
+        for (var mask = 1; mask < 1 << n; mask++) {
+            var sub = [];
+            for (var b = 0; b < n; b++)
+                if (mask & (1 << b))
+                    sub.push(av[b]);
+            if (sub.length < 2)
+                continue;
+            var v = cdRankValue(r, true);
+            if (sub.length >= 3)
+                out.push({ keys: sub, j: 0, pts: sub.length * v, hv: sub.length * v, min: sub[0] });
+            if (jl && sub.length <= 3)
+                out.push({ keys: sub, j: 1, pts: (sub.length + 1) * v, hv: sub.length * v + 25, min: sub[0] });
+        }
+    }
+    return out;
+}
+// The melds covering the most points (= least left in hand). mustKey: a card key (or 52 for a
+// joker) that has to be in one of them; -1 for none. Returns pts -1 when that is impossible.
+// byHand: weigh melds by the cards' value in hand (least deadwood) instead of meld points.
+function cdBest(hand, mustKey, byHand) {
+    var cc = cdCounts(hand);
+    var cands = cdCands(cc.c, cc.j);
+    var byMin = [];
+    for (var i = 0; i < 52; i++)
+        byMin.push([]);
+    for (var k = 0; k < cands.length; k++)
+        byMin[cands[k].min].push(cands[k]);
+    var memo = {};
+    var c = cc.c;
+    function go(from, j, done) {
+        var at = from;
+        while (at < 52 && c[at] === 0)
+            at++;
+        if (at >= 52)
+            return { pts: done || mustKey < 0 || (mustKey === 52 && j < cc.j) ? 0 : -1, melds: [] };
+        var mk = c.join('') + '|' + j + '|' + (done ? 1 : 0) + '|' + at;
+        if (memo[mk])
+            return memo[mk];
+        // this copy stays in hand
+        c[at]--;
+        var best = go(at, j, done);
+        c[at]++;
+        var list = byMin[at];
+        for (var x = 0; x < list.length; x++) {
+            var cd = list[x];
+            if (cd.j > j)
+                continue;
+            var ok = true;
+            for (var y = 0; y < cd.keys.length; y++)
+                if (c[cd.keys[y]] <= 0)
+                    ok = false;
+            if (!ok)
+                continue;
+            var hit = done;
+            for (var z = 0; z < cd.keys.length; z++) {
+                c[cd.keys[z]]--;
+                if (cd.keys[z] === mustKey)
+                    hit = true;
+            }
+            var sub = go(at, j - cd.j, hit);
+            for (var w = 0; w < cd.keys.length; w++)
+                c[cd.keys[w]]++;
+            var gain = byHand ? cd.hv : cd.pts;
+            if (sub.pts >= 0 && sub.pts + gain > best.pts)
+                best = { pts: sub.pts + gain, melds: [cd].concat(sub.melds) };
+        }
+        memo[mk] = best;
+        return best;
+    }
+    return go(0, cc.j, false);
+}
+// Turns meld patterns into real card ids from the hand.
+function cdPick(hand, melds) {
+    var left = hand.slice();
+    var out = [];
+    for (var i = 0; i < melds.length; i++) {
+        var g = [];
+        for (var k = 0; k < melds[i].keys.length; k++) {
+            for (var h = 0; h < left.length; h++) {
+                if (!cdIsJoker(left[h]) && cdKey(left[h]) === melds[i].keys[k]) {
+                    g.push(left[h]);
+                    left.splice(h, 1);
+                    break;
+                }
+            }
+        }
+        for (var jj = 0; jj < melds[i].j; jj++) {
+            for (var hh = 0; hh < left.length; hh++) {
+                if (cdIsJoker(left[hh])) {
+                    g.push(left[hh]);
+                    left.splice(hh, 1);
+                    break;
+                }
+            }
+        }
+        out.push(g);
+    }
+    return out;
+}
+function cdSum(ids) {
+    var s = 0;
+    for (var i = 0; i < ids.length; i++)
+        s += cdHandValue(ids[i]);
+    return s;
+}
+// Value of the cards that do not fit in melds.
+function cdDeadwood(hand) {
+    return cdSum(hand) - cdBest(hand, -1, true).pts;
+}
+// ---------------------------------------------------------------- helpers
+function cdHas(hand, id) {
+    for (var i = 0; i < hand.length; i++)
+        if (hand[i] === id)
+            return i;
+    return -1;
+}
+function cdTake(hand, ids) {
+    var copy = hand.slice();
+    for (var i = 0; i < ids.length; i++) {
+        var at = cdHas(copy, ids[i]);
+        if (at < 0)
+            return false;
+        copy.splice(at, 1);
+    }
+    hand.length = 0;
+    for (var k = 0; k < copy.length; k++)
+        hand.push(copy[k]);
+    return true;
+}
+function cdUnique(ids) {
+    for (var i = 0; i < ids.length; i++)
+        for (var k = i + 1; k < ids.length; k++)
+            if (ids[i] === ids[k])
+                return false;
+    return true;
+}
+// Could this card be used right away (to take it from the discard pile)?
+function cdUsable(st, seat, card) {
+    var hand = st.hands[seat].concat([card]);
+    var must = cdIsJoker(card) ? 52 : cdKey(card);
+    if (st.variant === 'kon')
+        return true;
+    if (!st.opened[seat])
+        return cdBest(hand, must).pts >= CD_OPEN;
+    if (cdBest(hand, must).pts > 0)
+        return true;
+    for (var m = 0; m < st.melds.length; m++)
+        if (cdCheck(st.melds[m].cards.concat([card])))
+            return true;
+    return false;
+}
+// ---------------------------------------------------------------- actions (return '' or an error code)
+function cdDraw(st, seat, rand) {
+    if (st.phase !== 'draw')
+        return 'not_now';
+    if (st.turn !== seat)
+        return 'not_your_turn';
+    if (!st.stock.length) {
+        if (st.discard.length <= 1 || st.reshuffles >= 2) {
+            cdEndRound(st, -1);
+            return '';
+        }
+        var top = st.discard.pop();
+        var pile = st.discard;
+        for (var k = pile.length - 1; k > 0; k--) {
+            var r = rand(k + 1);
+            var t = pile[k];
+            pile[k] = pile[r];
+            pile[r] = t;
+        }
+        st.stock = pile;
+        st.discard = [top];
+        st.reshuffles++;
+    }
+    var card = st.stock.pop();
+    st.hands[seat].push(card);
+    st.phase = 'play';
+    st.last = { seat: seat, kind: 'draw', card: -1, meld: -1 };
+    st.moves++;
+    return '';
+}
+function cdTakeDiscard(st, seat) {
+    if (st.phase !== 'draw')
+        return 'not_now';
+    if (st.turn !== seat)
+        return 'not_your_turn';
+    if (!st.discard.length)
+        return 'empty';
+    var card = st.discard[st.discard.length - 1];
+    if (!cdUsable(st, seat, card))
+        return st.opened[seat] || st.variant === 'kon' ? 'cannot_use' : 'need_51';
+    st.discard.pop();
+    st.hands[seat].push(card);
+    st.taken = st.variant === 'kon' ? -1 : card;
+    st.phase = 'play';
+    st.last = { seat: seat, kind: 'take', card: card, meld: -1 };
+    st.moves++;
+    return '';
+}
+// 51: the first lay-down, several melds at once worth 51 or more.
+function cdOpen(st, seat, groups) {
+    if (st.variant !== 'c51')
+        return 'not_allowed';
+    if (st.phase !== 'play' || st.turn !== seat)
+        return 'not_your_turn';
+    if (st.opened[seat])
+        return 'already_open';
+    if (!groups || !groups.length || groups.length > 6)
+        return 'bad_melds';
+    var all = [];
+    var checked = [];
+    var total = 0;
+    for (var g = 0; g < groups.length; g++) {
+        var ok = cdCheck(groups[g] || []);
+        if (!ok)
+            return 'bad_meld';
+        checked.push(ok);
+        total += ok.pts;
+        all = all.concat(groups[g]);
+    }
+    if (!cdUnique(all))
+        return 'bad_melds';
+    if (total < CD_OPEN)
+        return 'need_51';
+    if (st.taken >= 0 && cdHas(all, st.taken) < 0)
+        return 'must_use_taken';
+    var hand = st.hands[seat].slice();
+    if (!cdTake(hand, all))
+        return 'not_in_hand';
+    st.hands[seat] = hand;
+    for (var m = 0; m < checked.length; m++)
+        st.melds.push({ owner: seat, kind: checked[m].kind, cards: checked[m].cards, reps: checked[m].reps });
+    st.opened[seat] = true;
+    st.openedTurn[seat] = st.turnNo;
+    st.taken = -1;
+    st.last = { seat: seat, kind: 'open', card: -1, meld: st.melds.length - 1 };
+    st.moves++;
+    cdCheckOut(st, seat);
+    return '';
+}
+function cdMeld(st, seat, ids) {
+    if (st.variant !== 'c51')
+        return 'not_allowed';
+    if (st.phase !== 'play' || st.turn !== seat)
+        return 'not_your_turn';
+    if (!st.opened[seat])
+        return 'open_first';
+    if (!cdUnique(ids || []))
+        return 'bad_meld';
+    var ok = cdCheck(ids || []);
+    if (!ok)
+        return 'bad_meld';
+    var hand = st.hands[seat].slice();
+    if (!cdTake(hand, ids))
+        return 'not_in_hand';
+    st.hands[seat] = hand;
+    st.melds.push({ owner: seat, kind: ok.kind, cards: ok.cards, reps: ok.reps });
+    if (cdHas(ids, st.taken) >= 0)
+        st.taken = -1;
+    st.last = { seat: seat, kind: 'meld', card: -1, meld: st.melds.length - 1 };
+    st.moves++;
+    cdCheckOut(st, seat);
+    return '';
+}
+function cdAdd(st, seat, meld, ids) {
+    if (st.variant !== 'c51')
+        return 'not_allowed';
+    if (st.phase !== 'play' || st.turn !== seat)
+        return 'not_your_turn';
+    if (!st.opened[seat])
+        return 'open_first';
+    var m = st.melds[meld];
+    if (!m || !ids || !ids.length || !cdUnique(ids))
+        return 'bad_meld';
+    var ok = cdCheck(m.cards.concat(ids));
+    if (!ok)
+        return 'does_not_fit';
+    var hand = st.hands[seat].slice();
+    if (!cdTake(hand, ids))
+        return 'not_in_hand';
+    st.hands[seat] = hand;
+    m.kind = ok.kind;
+    m.cards = ok.cards;
+    m.reps = ok.reps;
+    if (cdHas(ids, st.taken) >= 0)
+        st.taken = -1;
+    st.last = { seat: seat, kind: 'add', card: ids[0], meld: meld };
+    st.moves++;
+    cdCheckOut(st, seat);
+    return '';
+}
+// Swaps a joker on the table for the real card it stands for; the joker goes to the hand.
+function cdSwap(st, seat, meld, card) {
+    if (st.variant !== 'c51')
+        return 'not_allowed';
+    if (st.phase !== 'play' || st.turn !== seat)
+        return 'not_your_turn';
+    if (!st.opened[seat])
+        return 'open_first';
+    var m = st.melds[meld];
+    if (!m || cdIsJoker(card))
+        return 'bad_meld';
+    var at = -1;
+    for (var i = 0; i < m.cards.length; i++)
+        if (cdIsJoker(m.cards[i]))
+            at = i;
+    if (at < 0)
+        return 'no_joker';
+    var rep = m.reps[at];
+    var rr = rep % 100;
+    var want = Math.floor(rep / 100) * 13 + (rr === 14 ? 0 : rr - 1);
+    if (cdKey(card) !== want)
+        return 'does_not_fit';
+    if (cdHas(st.hands[seat], card) < 0)
+        return 'not_in_hand';
+    var joker = m.cards[at];
+    var next = m.cards.slice();
+    next[at] = card;
+    var ok = cdCheck(next);
+    if (!ok)
+        return 'does_not_fit';
+    cdTake(st.hands[seat], [card]);
+    st.hands[seat].push(joker);
+    m.kind = ok.kind;
+    m.cards = ok.cards;
+    m.reps = ok.reps;
+    if (st.taken === card)
+        st.taken = -1;
+    st.last = { seat: seat, kind: 'swap', card: card, meld: meld };
+    st.moves++;
+    return '';
+}
+function cdDiscard(st, seat, card) {
+    if (st.phase !== 'play' || st.turn !== seat)
+        return 'not_your_turn';
+    if (st.taken >= 0)
+        return 'must_use_taken';
+    var at = cdHas(st.hands[seat], card);
+    if (at < 0)
+        return 'not_in_hand';
+    st.hands[seat].splice(at, 1);
+    st.discard.push(card);
+    st.last = { seat: seat, kind: 'discard', card: card, meld: -1 };
+    st.moves++;
+    if (!st.hands[seat].length) {
+        cdEndRound(st, seat);
+        return '';
+    }
+    cdNextTurn(st);
+    return '';
+}
+// Konkan: keep one card to discard; every other card must form melds.
+function cdDeclare(st, seat, card) {
+    if (st.variant !== 'kon')
+        return 'not_allowed';
+    if (st.phase !== 'play' || st.turn !== seat)
+        return 'not_your_turn';
+    var hand = st.hands[seat].slice();
+    var at = cdHas(hand, card);
+    if (at < 0)
+        return 'not_in_hand';
+    hand.splice(at, 1);
+    var best = cdBest(hand, -1, true);
+    var groups = cdPick(hand, best.melds);
+    var used = 0;
+    for (var g = 0; g < groups.length; g++)
+        used += groups[g].length;
+    if (used !== hand.length)
+        return 'not_complete';
+    for (var k = 0; k < groups.length; k++) {
+        var ok = cdCheck(groups[k]);
+        if (ok)
+            st.melds.push({ owner: seat, kind: ok.kind, cards: ok.cards, reps: ok.reps });
+    }
+    st.hands[seat] = [];
+    st.discard.push(card);
+    st.last = { seat: seat, kind: 'declare', card: card, meld: -1 };
+    st.moves++;
+    cdEndRound(st, seat);
+    return '';
+}
+function cdCheckOut(st, seat) {
+    if (!st.hands[seat].length && st.phase === 'play')
+        cdEndRound(st, seat);
+}
+function cdNextTurn(st) {
+    st.turn = 1 - st.turn;
+    st.turnNo++;
+    st.phase = 'draw';
+    st.taken = -1;
+}
+// winner -1 = the stock ran out: nobody scores.
+function cdEndRound(st, winner) {
+    st.roundWinner = winner;
+    st.reveal = [st.hands[0].slice(), st.hands[1].slice()];
+    st.roundPts = [0, 0];
+    st.roundDouble = false;
+    if (winner >= 0) {
+        var loser = 1 - winner;
+        var pts = 0;
+        if (st.variant === 'kon')
+            pts = cdDeadwood(st.hands[loser]);
+        else {
+            pts = st.opened[loser] ? cdSum(st.hands[loser]) : 100;
+            if (st.openedTurn[winner] === st.turnNo) {
+                st.roundDouble = true;
+                pts *= 2;
+            }
+        }
+        st.roundPts[loser] = pts;
+        st.scores[loser] += pts;
+    }
+    st.phase = 'round_over';
+    var over = st.scores[0] >= CD_LIMIT || st.scores[1] >= CD_LIMIT;
+    if (over) {
+        var gw = st.scores[0] === st.scores[1] ? (winner >= 0 ? winner : 0) : st.scores[0] < st.scores[1] ? 0 : 1;
+        st.wins[gw]++;
+        if (st.wins[gw] >= st.need) {
+            st.winner = gw;
+            st.phase = 'match_over';
+        }
+        else
+            st.phase = 'game_over';
+    }
+    st.moves++;
+}
+// After a round (or a game) ends: deal the next one.
+function cdNextRound(st, rand) {
+    if (st.phase === 'game_over') {
+        st.scores = [0, 0];
+        st.gameNo++;
+    }
+    else if (st.phase !== 'round_over')
+        return;
+    cdDeal(st, rand);
+}
+// ---------------------------------------------------------------- computer player and timeouts
+// One step for a player (the computer, or the server when the clock runs out). level 1..3.
+function cdBotStep(st, seat, rand, level) {
+    if (st.turn !== seat)
+        return;
+    var hand = st.hands[seat];
+    if (st.phase === 'draw') {
+        var top = st.discard.length ? st.discard[st.discard.length - 1] : -1;
+        var take = false;
+        if (top >= 0 && level >= 2) {
+            if (st.variant === 'kon')
+                take = cdBestAfter(hand.concat([top]), top) < cdDeadwood(hand) - 2;
+            else
+                take = cdUsable(st, seat, top) && (st.opened[seat] || cdBest(hand, -1).pts < CD_OPEN);
+        }
+        if (!take || cdTakeDiscard(st, seat))
+            cdDraw(st, seat, rand);
+        return;
+    }
+    if (st.phase !== 'play')
+        return;
+    if (st.variant === 'kon') {
+        for (var i = 0; i < hand.length; i++) {
+            var rest = hand.slice(0, i).concat(hand.slice(i + 1));
+            if (cdDeadwood(rest) === 0 && !cdDeclare(st, seat, hand[i]))
+                return;
+        }
+        cdDiscard(st, seat, cdPickDiscard(hand, -1, level, rand));
+        return;
+    }
+    // 51
+    var must = st.taken >= 0 ? (cdIsJoker(st.taken) ? 52 : cdKey(st.taken)) : -1;
+    if (!st.opened[seat]) {
+        var b = cdBest(hand, must);
+        if (b.pts >= CD_OPEN)
+            cdOpen(st, seat, cdPick(hand, b.melds));
+    }
+    if (st.opened[seat] && st.phase === 'play') {
+        var b2 = cdBest(st.hands[seat], must);
+        if (b2.pts > 0) {
+            var gs = cdPick(st.hands[seat], b2.melds);
+            for (var g = 0; g < gs.length && st.phase === 'play'; g++)
+                cdMeld(st, seat, gs[g]);
+        }
+        var again = true;
+        var guard = 0;
+        while (again && st.phase === 'play' && guard++ < 40) {
+            again = false;
+            var h = st.hands[seat];
+            for (var c = 0; c < h.length && !again; c++) {
+                for (var m = 0; m < st.melds.length && !again; m++) {
+                    if (cdIsJoker(h[c]) && level < 3)
+                        continue;
+                    if (!cdAdd(st, seat, m, [h[c]]))
+                        again = true;
+                    else if (level >= 2 && !cdSwap(st, seat, m, h[c]))
+                        again = true;
+                }
+            }
+        }
+    }
+    if (st.phase !== 'play')
+        return;
+    if (st.taken >= 0) {
+        // could not use it after all: it goes back on the pile
+        var t = st.taken;
+        st.taken = -1;
+        cdDiscard(st, seat, t);
+        return;
+    }
+    cdDiscard(st, seat, cdPickDiscard(st.hands[seat], -1, level, rand));
+}
+// Least deadwood left after throwing one card other than keep.
+function cdBestAfter(hand, keep) {
+    var best = 1e9;
+    for (var i = 0; i < hand.length; i++) {
+        if (hand[i] === keep)
+            continue;
+        var d = cdDeadwood(hand.slice(0, i).concat(hand.slice(i + 1)));
+        if (d < best)
+            best = d;
+    }
+    return best;
+}
+// The card to throw: the one whose loss leaves the least deadwood; never a joker if avoidable.
+function cdPickDiscard(hand, avoid, level, rand) {
+    if (level <= 1) {
+        var plain = [];
+        for (var p = 0; p < hand.length; p++)
+            if (!cdIsJoker(hand[p]))
+                plain.push(hand[p]);
+        if (!plain.length)
+            return hand[0];
+        var b = cdBest(hand, -1, true);
+        var inMeld = cdPick(hand, b.melds);
+        var flat = [];
+        for (var q = 0; q < inMeld.length; q++)
+            flat = flat.concat(inMeld[q]);
+        var loose = [];
+        for (var r = 0; r < plain.length; r++)
+            if (cdHas(flat, plain[r]) < 0)
+                loose.push(plain[r]);
+        var from = loose.length ? loose : plain;
+        return from[rand(from.length)];
+    }
+    var bestCard = hand[0];
+    var bestScore = 1e9;
+    for (var i = 0; i < hand.length; i++) {
+        if (cdIsJoker(hand[i]) || hand[i] === avoid)
+            continue;
+        var rest = hand.slice(0, i).concat(hand.slice(i + 1));
+        var score = cdDeadwood(rest) * 10 - cdHandValue(hand[i]);
+        if (score < bestScore) {
+            bestScore = score;
+            bestCard = hand[i];
+        }
+    }
+    return bestCard;
+}
+// ---------------------------------------------------------------- view
+function cdView(st, seat) {
+    var o = 1 - seat;
+    var melds = [];
+    for (var i = 0; i < st.melds.length; i++)
+        melds.push({ mine: st.melds[i].owner === seat, kind: st.melds[i].kind, cards: st.melds[i].cards, reps: st.melds[i].reps });
+    var ended = st.phase === 'round_over' || st.phase === 'game_over' || st.phase === 'match_over';
+    return {
+        seat: seat,
+        variant: st.variant,
+        hand: st.hands[seat],
+        oppCount: st.hands[o].length,
+        oppHand: ended ? st.reveal[o] : [],
+        stock: st.stock.length,
+        discard: st.discard.slice(-6),
+        discardCount: st.discard.length,
+        melds: melds,
+        opened: [st.opened[seat], st.opened[o]],
+        turn: st.turn,
+        phase: st.phase,
+        taken: st.turn === seat ? st.taken : -1,
+        scores: [st.scores[seat], st.scores[o]],
+        wins: [st.wins[seat], st.wins[o]],
+        need: st.need,
+        gameNo: st.gameNo,
+        roundNo: st.roundNo,
+        limit: CD_LIMIT,
+        openMin: CD_OPEN,
+        roundWinner: st.roundWinner,
+        roundPts: [st.roundPts[seat], st.roundPts[o]],
+        roundDouble: st.roundDouble,
+        winner: st.winner,
+        last: st.last,
+        moveNo: st.moves,
+    };
+}
 // The bank. UT has a fixed supply: the owner mints an amount once into the RESERVE, and from then on
 // every unit only moves between accounts, never appears or disappears:
 //
@@ -1987,6 +2849,304 @@ function tawlaMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSeco
 function tawlaMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
     return { state: state, data: '' };
 }
+// Server-authoritative card match (51 or Konkan) for a UT challenge. The server shuffles and
+// deals, keeps every hand secret, checks each action, runs the turn clock and handles
+// disconnects, then settles the challenge.
+var CDL = {
+    TICK_RATE: 5,
+    JOIN_TIMEOUT_MS: 60000,
+    TURN_MS: 45000,
+    MOVE_GRACE_MS: 15000,
+    DISCONNECT_GRACE_MS: 45000,
+    MAX_TIMEOUTS: 3,
+    ROUND_PAUSE_MS: 8000,
+};
+var COP = { STATE: 41, ACT: 42, OVER: 44, ERROR: 45, EMOTE: 46 };
+function cdRandFn(nk) {
+    return function (n) {
+        return rxRandomInt(nk, 0, n - 1);
+    };
+}
+function cardsMatchInit(ctx, logger, nk, params) {
+    var players = JSON.parse(params['players'] || '[]');
+    var state = {
+        challengeId: params['challengeId'] || '',
+        players: players,
+        names: [],
+        avatars: [],
+        stake: parseInt(params['stake'] || '0', 10),
+        variant: /^kon/.test(params['mode'] || '') ? 'kon' : 'c51',
+        need: parseInt(params['need'] || '1', 10) === 2 ? 2 : 1,
+        lastEmote: [0, 0],
+        presences: {},
+        joined: {},
+        leftAt: {},
+        timeouts: [0, 0],
+        engine: null,
+        createdAt: Date.now(),
+        deadline: 0,
+        ended: false,
+        endTicks: 0,
+        result: null,
+    };
+    var users = nk.usersGetId(players);
+    for (var i = 0; i < players.length; i++) {
+        var name = '';
+        var avatar = '';
+        for (var u = 0; u < users.length; u++) {
+            if (users[u].userId === players[i]) {
+                name = users[u].username;
+                avatar = users[u].avatarUrl || '';
+            }
+        }
+        state.names.push(name);
+        state.avatars.push(avatar);
+    }
+    var label = JSON.stringify({ game: 'cards51', challenge: state.challengeId });
+    return { state: state, tickRate: CDL.TICK_RATE, label: label };
+}
+function cardsMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
+    if (state.ended)
+        return { state: state, accept: false, rejectMessage: 'match ended' };
+    if (rxIndexOf(state.players, presence.userId) === -1)
+        return { state: state, accept: false, rejectMessage: 'not a player in this match' };
+    return { state: state, accept: true };
+}
+function cardsMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
+    for (var i = 0; i < presences.length; i++) {
+        var p = presences[i];
+        state.presences[p.userId] = p;
+        state.joined[p.userId] = true;
+        delete state.leftAt[p.userId];
+    }
+    var all = true;
+    for (var k = 0; k < state.players.length; k++)
+        if (!state.joined[state.players[k]])
+            all = false;
+    if (!state.engine && all) {
+        state.engine = cdNew(cdRandFn(nk), state.variant, state.need);
+        state.deadline = Date.now() + CDL.TURN_MS;
+        logger.info('cards %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
+    }
+    cdBroadcast(dispatcher, state);
+    return { state: state };
+}
+function cardsMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
+    for (var i = 0; i < presences.length; i++) {
+        state.leftAt[presences[i].userId] = Date.now();
+        delete state.presences[presences[i].userId];
+    }
+    if (!state.ended)
+        cdBroadcast(dispatcher, state);
+    return { state: state };
+}
+function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
+    var now = Date.now();
+    if (state.ended) {
+        state.endTicks--;
+        return state.endTicks <= 0 ? null : { state: state };
+    }
+    // nobody / only one player came
+    if (!state.engine) {
+        if (now - state.createdAt > CDL.JOIN_TIMEOUT_MS) {
+            var present = [];
+            for (var j = 0; j < state.players.length; j++)
+                if (state.joined[state.players[j]])
+                    present.push(state.players[j]);
+            if (present.length === 1)
+                cdFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
+            else
+                cdFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
+            return { state: state };
+        }
+        return { state: state };
+    }
+    var eng = state.engine;
+    // a player who left and did not come back loses
+    for (var s = 0; s < state.players.length; s++) {
+        var left = state.leftAt[state.players[s]];
+        if (left && now - left > CDL.DISCONNECT_GRACE_MS) {
+            cdFinish(nk, logger, dispatcher, state, state.players[1 - s], 'opponent_left');
+            return { state: state };
+        }
+    }
+    var changed = false;
+    for (var i = 0; i < messages.length; i++) {
+        var m = messages[i];
+        var seat = rxIndexOf(state.players, m.sender.userId);
+        if (seat === -1)
+            continue;
+        if (m.opCode === COP.EMOTE) {
+            var em = rxParse(nk.binaryToString(m.data));
+            var id = String(em.id || '');
+            // reactions only (no text), at most one every 2 seconds per player
+            if (/^[a-z_]{2,16}$/.test(id) && now - state.lastEmote[seat] > 2000) {
+                state.lastEmote[seat] = now;
+                dispatcher.broadcastMessage(COP.EMOTE, JSON.stringify({ seat: seat, id: id }));
+            }
+            continue;
+        }
+        if (eng.phase !== 'draw' && eng.phase !== 'play')
+            continue;
+        var err = '';
+        if (m.opCode === COP.ACT) {
+            var req = rxParse(nk.binaryToString(m.data));
+            var turnBefore = eng.turnNo;
+            err = cdAct(eng, seat, req, cdRandFn(nk));
+            if (!err)
+                state.deadline = eng.turnNo !== turnBefore ? now + CDL.TURN_MS : Math.max(state.deadline, now + CDL.MOVE_GRACE_MS);
+        }
+        else
+            err = 'unknown';
+        if (err) {
+            dispatcher.broadcastMessage(COP.ERROR, JSON.stringify({ code: err }), [m.sender]);
+            continue;
+        }
+        state.timeouts[seat] = 0;
+        changed = true;
+    }
+    if ((eng.phase === 'draw' || eng.phase === 'play') && now > state.deadline) {
+        var who = eng.turn;
+        state.timeouts[who]++;
+        if (state.timeouts[who] >= CDL.MAX_TIMEOUTS) {
+            cdFinish(nk, logger, dispatcher, state, state.players[1 - who], 'opponent_timed_out');
+            return { state: state };
+        }
+        // the clock ran out: the server finishes the turn for the player
+        var guard = 0;
+        while ((eng.phase === 'draw' || eng.phase === 'play') && eng.turn === who && guard++ < 10)
+            cdBotStep(eng, who, cdRandFn(nk), 1);
+        state.deadline = now + CDL.TURN_MS;
+        changed = true;
+    }
+    if (eng.phase === 'round_over' || eng.phase === 'game_over' || eng.phase === 'match_over') {
+        if (changed)
+            state.deadline = now + CDL.ROUND_PAUSE_MS;
+        if (eng.phase === 'match_over' && now >= state.deadline) {
+            cdFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
+            return { state: state };
+        }
+        if (eng.phase !== 'match_over' && now >= state.deadline) {
+            cdNextRound(eng, cdRandFn(nk));
+            state.deadline = now + CDL.TURN_MS;
+            changed = true;
+        }
+    }
+    if (changed || tick % (CDL.TICK_RATE * 5) === 0)
+        cdBroadcast(dispatcher, state);
+    return { state: state };
+}
+function cdBroadcast(dispatcher, state) {
+    var base = {
+        names: state.names,
+        avatars: state.avatars,
+        stake: state.stake,
+        prize: rxPrize(state.stake, 2),
+        started: !!state.engine,
+        waitingFor: [],
+        deadlineIn: Math.max(0, state.deadline - Date.now()),
+        turnMs: CDL.TURN_MS,
+        connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
+    };
+    for (var s = 0; s < state.players.length; s++) {
+        var p = state.presences[state.players[s]];
+        if (!p)
+            continue;
+        var view = state.engine ? cdView(state.engine, s) : { seat: s };
+        for (var k in base)
+            view[k] = base[k];
+        dispatcher.broadcastMessage(COP.STATE, JSON.stringify(view), [p]);
+    }
+}
+// Settles the challenge once. winnerId '' = refund both.
+function cdFinish(nk, logger, dispatcher, state, winnerId, reason) {
+    if (state.ended)
+        return;
+    state.ended = true;
+    state.endTicks = CDL.TICK_RATE * 10;
+    try {
+        var loaded = chLoad(nk, state.challengeId);
+        var ch = loaded.ch;
+        if (ch.status === 'live') {
+            if (winnerId) {
+                ch.status = 'resolved';
+                ch.winnerId = winnerId;
+                ch.resolvedBy = 'server:' + reason;
+            }
+            else {
+                ch.status = 'void';
+                ch.resolvedBy = 'server:' + reason;
+            }
+            ch.resolvedAt = Date.now();
+            chSave(nk, ch, loaded.version); // saved first: the challenge can never be paid twice
+            if (winnerId)
+                rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId);
+            else
+                rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_void');
+        }
+    }
+    catch (e) {
+        logger.error('cards settle failed for %s: %s', state.challengeId, String(e));
+    }
+    var eng = state.engine;
+    state.result = {
+        winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
+        reason: reason,
+        prize: rxPrize(state.stake, 2),
+        stake: state.stake,
+        scores: eng ? eng.scores : [0, 0],
+        games: eng ? eng.gameNo : 0,
+        wins: eng ? eng.wins : [0, 0],
+    };
+    dispatcher.broadcastMessage(COP.OVER, JSON.stringify(state.result));
+    logger.info('cards %s over: %s (%s)', state.challengeId, winnerId || 'void', reason);
+}
+function cardsMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSeconds) {
+    if (!state.ended)
+        cdFinish(nk, logger, dispatcher, state, '', 'server_restart');
+    return { state: state };
+}
+function cardsMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
+    return { state: state, data: '' };
+}
+// One player action from the app: {a: draw | take | open | meld | add | swap | discard | declare}.
+function cdAct(st, seat, req, rand) {
+    var a = String(req.a || '');
+    var card = parseInt(req.card, 10);
+    var list = function (v) {
+        var out = [];
+        if (!v || !v.length || v.length > 14)
+            return out;
+        for (var i = 0; i < v.length; i++) {
+            var n = parseInt(v[i], 10);
+            if (n >= 0 && n < 108)
+                out.push(n);
+        }
+        return out;
+    };
+    if (a === 'draw')
+        return cdDraw(st, seat, rand);
+    if (a === 'take')
+        return cdTakeDiscard(st, seat);
+    if (a === 'open') {
+        var groups = [];
+        var raw = req.melds || [];
+        for (var g = 0; g < raw.length && g < 6; g++)
+            groups.push(list(raw[g]));
+        return cdOpen(st, seat, groups);
+    }
+    if (a === 'meld')
+        return cdMeld(st, seat, list(req.cards));
+    if (a === 'add')
+        return cdAdd(st, seat, parseInt(req.meld, 10), list(req.cards));
+    if (a === 'swap')
+        return cdSwap(st, seat, parseInt(req.meld, 10), card);
+    if (a === 'discard')
+        return cdDiscard(st, seat, card);
+    if (a === 'declare')
+        return cdDeclare(st, seat, card);
+    return 'unknown';
+}
 // Judging games played outside RivalX (PUBG Mobile, eFootball, Free Fire).
 // These rules are pure so they are unit-tested; the RPC layer only loads, applies and saves.
 //
@@ -2257,6 +3417,7 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
             stake: String(ch.stake),
             target: String(ctTarget(ch.mode || '')),
             need: String(ctNeed(ch.mode || '')),
+            mode: String(ch.mode || ''),
         });
         ch.reportDeadline = ch.acceptedAt + 6 * 3600 * 1000;
     }
@@ -3540,11 +4701,37 @@ var CONTENT_DEFAULT = {
         ctGame('pubgm', 'PUBG MOBILE', 'PUBG MOBILE', [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)], 'واجه لاعباً حقيقياً في PUBG MOBILE على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.', 'Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.', 'العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.', 'Play Team Deathmatch with the player count you chose.'].concat(CT_END_EN)),
         ctGame('cs2', 'Counter-Strike 2', 'Counter-Strike 2', [ctMode('duel_1v1', 'مواجهة 1 ضد 1', 'Duel 1v1', 2), ctMode('wingman_2v2', 'وينغمان 2 ضد 2', 'Wingman 2v2', 4), ctMode('comp_5v5', 'تنافسي 5 ضد 5', 'Competitive 5v5', 10)], 'تحدَّ لاعباً أو فريقاً في Counter-Strike 2 (الجيل الجديد من CS:GO) على الكمبيوتر. الأفضل يأخذ الجائزة.', 'Challenge a player or a team in Counter-Strike 2 (the successor of CS:GO) on PC. The better side takes the prize.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.', 'اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.', 'Agree on the map and number of rounds in the chat before you start.'].concat(CT_END_EN)),
         ctGame('pool8', '8 Ball Pool', '8 Ball Pool', [ctMode('match_1v1', 'مباراة واحدة 1 ضد 1', 'Single frame 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)], 'مباراة 8 Ball Pool ضد خصم حقيقي. دقة الضربة هي كل شيء.', 'An 8 Ball Pool match against a real opponent. Every shot counts.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في اللعبة بالـ ID الظاهر في التحدي، ثم ادعه إلى مباراة "العب مع صديق".', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in the game with the ID shown in the challenge, then invite them to a "Play with friends" match.', 'In Best of 3, the first to win two frames wins.'].concat(CT_END_EN)),
-        ctGame('cards51', 'ورق 51', '51 Card', [ctMode('duo_1v1', '1 ضد 1', '1v1', 2), ctMode('team_2v2', 'فريق 2 ضد 2', 'Team 2v2', 4)], 'لعبة 51 الشهيرة ضد لاعبين حقيقيين: نزّل أوراقك أولاً واربح الجولة.', 'The classic 51 rummy against real players: lay down your cards first and win the round.', [CT_START_AR, CT_MATCH_AR, 'أنشئ طاولة خاصة في تطبيق 51 الذي تتفقان عليه، وأرسل رابط الطاولة أو رقمها في المحادثة.', 'اتفقا على عدد الجولات قبل البدء؛ صاحب أقل نقاط في النهاية هو الفائز.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Create a private table in the 51 app you agree on and share its link or number in the chat.', 'Agree on the number of rounds first; the lowest score at the end wins.'].concat(CT_END_EN)),
+        {
+            id: 'cards51', name_ar: 'ورق 51', name_en: '51 Card', type: 'realtime', enabled: true,
+            icon: CT_IMG + 'cards51/icon.png', poster: CT_IMG + 'cards51/poster.jpg', banner: CT_IMG + 'cards51/background.jpg',
+            modes: [
+                ctMode('c51_101', '51 — حتى 101', '51 — to 101', 2),
+                ctMode('c51_bo3', '51 — أفضل من 3', '51 — best of 3', 2),
+                ctMode('kon_101', 'كونكان — حتى 101', 'Konkan — to 101', 2),
+                ctMode('kon_bo3', 'كونكان — أفضل من 3', 'Konkan — best of 3', 2),
+            ],
+            stakes: [50, 100, 250, 500, 1000],
+            description_ar: 'لعبتا الورق الأشهر في العراق داخل RivalX: 51 وكونكان (14 ورقة). الخادم يخلط ويوزّع ويخفي ورقك عن خصمك ويتحقق من كل حركة. من يصل إلى 101 نقطة يخسر الجولة الكبرى.',
+            description_en: 'The two favourite card games of Iraq inside RivalX: 51 and Konkan (14 cards). The server shuffles, deals, hides your hand from your opponent and checks every move. Whoever reaches 101 points loses the game.',
+            steps_ar: [
+                'اختر اللعبة (51 أو كونكان) ونوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة.',
+                'لكل لاعب 14 ورقة ومن يبدأ يأخذ 15 ويرمي أولاً. في كل دور: اسحب من الكومة أو خذ آخر ورقة مرمية، ثم ارمِ ورقة.',
+                '51: أول نزول يجب أن يساوي 51 نقطة أو أكثر (سيري أو تريات). بعد النزول تستطيع الإضافة على أي نزول وتبديل الجوكر بالورقة الحقيقية. الورقة المرمية تؤخذ فقط لتنزل بها فوراً.',
+                'كونكان: لا نزول أثناء اللعب؛ عندما تصبح أوراقك الـ14 كلها سيري وتريات ارمِ الورقة الأخيرة وأعلن "كونكان".',
+                'الخاسر في كل جولة يُحسب عليه ما بقي في يده (في 51: 100 إذا لم ينزل، والضعف إذا نزّل الفائز كل ورقه مرة واحدة). من يصل إلى 101 يخسر، والجائزة تنتقل للفائز تلقائياً.',
+            ],
+            steps_en: [
+                'Pick the game (51 or Konkan), the match type and the entry. Your UT is locked by the platform at once.',
+                'Each player gets 14 cards; the starter gets 15 and discards first. Each turn: draw from the stock or take the last discard, then discard one card.',
+                '51: your first lay-down must be worth 51 points or more (runs or sets). After that you may add to any meld and swap a joker for its real card. The discard may only be taken to lay it down at once.',
+                'Konkan: nothing is laid down during play; when all 14 of your cards form runs and sets, discard the last one and declare.',
+                'Each round the loser counts what is left in hand (in 51: 100 if never opened, doubled if the winner laid out the whole hand at once). Reaching 101 loses; the prize goes to the winner automatically.',
+            ],
+        },
     ],
 };
 // In-app games the server can referee itself.
-var CT_ENGINES = ['domino', 'tawla'];
+var CT_ENGINES = ['domino', 'tawla', 'cards51'];
 // Rounds or points a match of this mode is played to (domino): round_1 = one round, to_101 = 101 points.
 function ctTarget(modeId) {
     var m = /^(?:to|bo3)_(\d{1,3})$/.exec(String(modeId || ''));
@@ -3552,7 +4739,7 @@ function ctTarget(modeId) {
 }
 // Games needed to win: bo3_* = best of three (first to two).
 function ctNeed(modeId) {
-    return /^bo3_/.test(String(modeId || '')) ? 2 : 1;
+    return /(^|_)bo3(_|$)/.test(String(modeId || '')) ? 2 : 1;
 }
 // The game, mode and entry a player picked must exist and be switched on.
 function ctCheckChallenge(nk, gameId, modeId, stake) {
@@ -3580,6 +4767,13 @@ function ctCheckChallenge(nk, gameId, modeId, stake) {
     }
     throw rxError(ERR.INVALID, 'game not available for challenges');
 }
+function rxMergeOn(def, enabled) {
+    var out = {};
+    for (var k in def)
+        out[k] = def[k];
+    out.enabled = enabled;
+    return out;
+}
 function ctLoad(nk) {
     var objs = nk.storageRead([{ collection: 'content', key: 'app', userId: RX.SYSTEM_USER }]);
     if (objs.length > 0) {
@@ -3593,9 +4787,14 @@ function ctLoad(nk) {
             if (rxIndexOf(CT_ENGINES, def.id) === -1)
                 continue;
             var have = false;
-            for (var h = 0; h < games.length; h++)
-                if (games[h].id === def.id)
-                    have = true;
+            for (var h = 0; h < games.length; h++) {
+                if (games[h].id !== def.id)
+                    continue;
+                have = true;
+                // the game became playable inside the app: take the new definition, keep on/off
+                if (games[h].type !== 'realtime')
+                    games[h] = rxMergeOn(def, games[h].enabled !== false);
+            }
             if (!have)
                 games.unshift(def);
         }
@@ -4013,6 +5212,15 @@ function InitModule(ctx, logger, nk, initializer) {
         matchLoop: tawlaMatchLoop,
         matchTerminate: tawlaMatchTerminate,
         matchSignal: tawlaMatchSignal,
+    });
+    initializer.registerMatch('cards51', {
+        matchInit: cardsMatchInit,
+        matchJoinAttempt: cardsMatchJoinAttempt,
+        matchJoin: cardsMatchJoin,
+        matchLeave: cardsMatchLeave,
+        matchLoop: cardsMatchLoop,
+        matchTerminate: cardsMatchTerminate,
+        matchSignal: cardsMatchSignal,
     });
     initializer.registerMatchmakerMatched(rxMatchmakerMatched);
     logger.info('RivalX modules loaded');

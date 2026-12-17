@@ -326,4 +326,115 @@ test('400 full games by the auto player: always 15 checkers each, always a winne
   }
 });
 
+console.log('\nCards (51 and Konkan)');
+// card helpers: c('7H') -> an id; suits S H D C = 0..3
+const SU = { S: 0, H: 1, D: 2, C: 3 };
+const RK = { A: 1, J: 11, Q: 12, K: 13 };
+function c(s, deck = 0) {
+  if (s === 'JK') return 104 + deck;
+  const r = RK[s.slice(0, -1)] || parseInt(s.slice(0, -1), 10);
+  return deck * 52 + SU[s.slice(-1)] * 13 + r - 1;
+}
+const ids = (str) => str.split(' ').map((x) => c(x));
+const cardCount = (st) => st.stock.length + st.discard.length + st.hands[0].length + st.hands[1].length + st.melds.reduce((n, m) => n + m.cards.length, 0);
+
+test('melds: sets, runs, aces low and high, one joker', () => {
+  assert(S.cdCheck(ids('7H 7S 7D')).kind === 'set');
+  assert(!S.cdCheck(ids('7H 7S')), 'two cards are not a meld');
+  assert(!S.cdCheck([c('7H'), c('7H', 1), c('7S')]), 'a set needs different suits');
+  assert.strictEqual(S.cdCheck(ids('AH 2H 3H')).pts, 6, 'ace low counts 1');
+  assert.strictEqual(S.cdCheck(ids('QH KH AH')).pts, 31, 'ace high counts 11');
+  assert(!S.cdCheck(ids('KH AH 2H')), 'no wrap round');
+  const r = S.cdCheck([c('5S'), c('JK'), c('7S')]);
+  assert.strictEqual(r.kind, 'run'); assert.strictEqual(r.cards[1], 104); assert.strictEqual(r.pts, 18);
+  assert(!S.cdCheck([c('5S'), c('JK'), c('JK', 1), c('8S')]), 'one joker per meld');
+  assert(!S.cdCheck([c('5S'), c('JK'), c('JK', 1)]), 'two natural cards at least');
+});
+
+test('51: opening needs 51 points, and the taken discard must be in it', () => {
+  const st = S.cdNew(rnd(3), 'c51', 1);
+  st.turn = 0; st.phase = 'play'; st.taken = -1;
+  st.hands[0] = ids('10H JH QH 4S 4D 4C 9C 2D');
+  assert.strictEqual(S.cdOpen(st, 0, [ids('10H JH QH'), ids('4S 4D 4C')]), 'need_51', '30 + 12 = 42');
+  st.hands[0] = ids('10H JH QH KH 9S 9D 9C 2D 3S');
+  assert.strictEqual(S.cdOpen(st, 0, [ids('10H JH QH KH'), ids('9S 9D 9C')]), '', '40 + 27 = 67');
+  assert(st.opened[0]); assert.deepStrictEqual(Array.from(st.hands[0]), ids('2D 3S'));
+  assert.strictEqual(S.cdAdd(st, 0, 0, [c('2D')]), 'does_not_fit');
+  st.hands[0].push(c('AH'));
+  assert.strictEqual(S.cdAdd(st, 0, 0, [c('AH')]), '', 'A after K');
+});
+
+test('51: the discard can only be taken to use it at once', () => {
+  const st = S.cdNew(rnd(4), 'c51', 1);
+  st.turn = 0; st.phase = 'draw';
+  st.hands[0] = ids('10H JH 9S 9D 2C 5C 8D 3S 4H 6D JS QD KC 2S');
+  st.discard = [c('9C')];
+  assert.strictEqual(S.cdTakeDiscard(st, 0), 'need_51', 'a 9 set is 27, not 51');
+  st.hands[0] = ids('10H JH KH KS 9S 9D 2C 5C 8D 3S 4H 6D 2S 7C');
+  st.discard = [c('QH')];
+  // 10H JH QH KH = 40 + 9S 9D? no third 9: 40 only -> still not 51
+  assert.strictEqual(S.cdTakeDiscard(st, 0), 'need_51');
+  st.hands[0] = ids('10H JH KH KS KD 9S 9D 2C 5C 8D 3S 4H 6D 2S');
+  assert.strictEqual(S.cdTakeDiscard(st, 0), '', 'QH makes 10-J-Q-K hearts (40) + K K K? no: KH used; uses 10H JH QH + KH KS KD = 31+30');
+  assert.strictEqual(S.cdDiscard(st, 0, c('2C')), 'must_use_taken');
+});
+
+test('51: a joker on the table is swapped for its real card', () => {
+  const st = S.cdNew(rnd(5), 'c51', 1);
+  st.turn = 0; st.phase = 'play'; st.opened[0] = true; st.taken = -1;
+  st.melds = [{ owner: 1, kind: 'run', cards: [c('5S'), 104, c('7S')], reps: [5, 6, 7] }];
+  st.hands[0] = ids('6S 2D');
+  assert.strictEqual(S.cdSwap(st, 0, 0, c('2D')), 'does_not_fit');
+  assert.strictEqual(S.cdSwap(st, 0, 0, c('6S')), '');
+  assert(st.hands[0].indexOf(104) >= 0, 'the joker came to the hand');
+});
+
+test('scoring: penalty in hand, 100 unopened, double for a whole hand in one turn, 101 ends the game', () => {
+  const st = S.cdNew(rnd(6), 'c51', 2);
+  st.turn = 0; st.phase = 'play'; st.taken = -1; st.turnNo = 7;
+  st.hands[0] = ids('10H JH QH KH 9S 9D 9C 2D');
+  st.hands[1] = ids('KS 5D');
+  assert.strictEqual(S.cdOpen(st, 0, [ids('10H JH QH KH'), ids('9S 9D 9C')]), '');
+  assert.strictEqual(S.cdDiscard(st, 0, c('2D')), '');
+  assert.strictEqual(st.roundWinner, 0); assert.strictEqual(st.roundPts[1], 200, 'never opened: 100, x2 for one turn');
+  assert.strictEqual(st.phase, 'game_over', 'over 101: game to seat 0, best of 3 goes on');
+  assert.strictEqual(st.wins[0], 1);
+  S.cdNextRound(st, rnd(7));
+  assert.deepStrictEqual(Array.from(st.scores), [0, 0]); assert.strictEqual(st.gameNo, 2);
+  assert.strictEqual(cardCount(st), 108);
+});
+
+test('Konkan: declare only when every card but the discard forms melds', () => {
+  const st = S.cdNew(rnd(8), 'kon', 1);
+  st.turn = 1; st.phase = 'play';
+  st.hands[1] = ids('2H 3H 4H 5H 7S 7D 7C JC QC KC 9D 9S 9H 4S AD');
+  st.hands[0] = ids('KS 5D 6C');
+  assert.strictEqual(S.cdDeclare(st, 1, c('4S')), 'not_complete', 'AD left over');
+  st.hands[1] = ids('2H 3H 4H 5H 7S 7D 7C JC QC KC 9D 9S 9H AD 4S');
+  st.hands[1][13] = 104; // a joker for the ace
+  st.hands[1].push(c('8D'));
+  st.hands[1].splice(14, 1);
+  assert.strictEqual(S.cdDeclare(st, 1, c('8D')), '', 'the joker extends a meld');
+  assert.strictEqual(st.roundWinner, 1);
+  assert.strictEqual(st.roundPts[0], 21, 'K 10 + 5 + 6 left');
+});
+
+test('80 full matches between computer players: cards are never lost, always a winner', () => {
+  for (let g = 0; g < 80; g++) {
+    const variant = g % 2 ? 'kon' : 'c51';
+    const st = S.cdNew(rnd(g + 11), variant, g % 3 ? 1 : 2);
+    let guard = 0;
+    while (st.phase !== 'match_over' && guard++ < 20000) {
+      if (st.phase === 'round_over' || st.phase === 'game_over') { S.cdNextRound(st, rnd(g + guard)); continue; }
+      const before = st.moves;
+      S.cdBotStep(st, st.turn, rnd(g * 7 + guard), 1 + (guard % 3));
+      assert(st.moves > before, 'the computer always does something (' + variant + ' ' + st.phase + ')');
+      assert.strictEqual(cardCount(st), 108);
+      for (const m of st.melds) assert(S.cdCheck(m.cards), 'every meld on the table is valid');
+    }
+    assert.strictEqual(st.phase, 'match_over', variant + ' match ' + g + ' did not finish');
+    assert(st.wins[st.winner] >= st.need);
+  }
+});
+
 console.log('\n' + passed + ' tests passed');

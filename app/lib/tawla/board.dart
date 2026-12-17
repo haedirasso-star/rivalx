@@ -552,14 +552,17 @@ class _PiecesPainter extends CustomPainter {
         final topOne = i == shown - 1;
         if (drag != null && from == p && isMine && topOne) continue;
         final lit = topOne && isMine && (sources.contains(p) || from == p);
-        _checker(canvas, g.checkerAt(p, i), isMine, lit: lit, selected: from == p && topOne);
+        // while choosing a move, my pieces that cannot move fade back so the movable ones stand out
+        final dim = isMine && !lit && (sources.isNotEmpty || from != null);
+        _checker(canvas, g.checkerAt(p, i), isMine, lit: lit, selected: from == p && topOne, dim: dim);
       }
       if (n > 5) _count(canvas, g.checkerAt(p, 4), n, isMine);
     }
     for (var i = 0; i < v.bar[0]; i++) {
       if (drag != null && from == 25 && i == v.bar[0] - 1) continue;
       final top = i == v.bar[0] - 1;
-      _checker(canvas, g.barAt(true, i), true, lit: top && (sources.contains(25) || from == 25), selected: top && from == 25);
+      final lit = top && (sources.contains(25) || from == 25);
+      _checker(canvas, g.barAt(true, i), true, lit: lit, selected: top && from == 25, dim: !lit && (sources.isNotEmpty || from != null));
     }
     for (var i = 0; i < v.bar[1]; i++) {
       _checker(canvas, g.barAt(false, i), false);
@@ -622,8 +625,15 @@ class _PiecesPainter extends CustomPainter {
     }
   }
 
-  void _checker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, double scale = 1, double shadowLift = 0}) {
+  void _checker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, bool dim = false, double scale = 1, double shadowLift = 0}) {
+    if (lit && !selected) scale *= 1.04 + pulse * 0.05;
     final r = g.checker / 2 * 0.97 * scale;
+    if (lit) {
+      // a bright pulsing halo: "this one can move"
+      canvas.drawCircle(c, r * (1.22 + pulse * 0.12), Paint()
+        ..color = _hl.withAlpha((90 + 110 * pulse).round())
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.3));
+    }
     canvas.drawCircle(c + Offset(r * 0.06, r * 0.16 + shadowLift * 0.5), r, Paint()
       ..color = const Color(0x99000000)
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.22 + shadowLift * 0.2));
@@ -668,6 +678,13 @@ class _PiecesPainter extends CustomPainter {
     // gloss
     final gloss = Path()..addOval(Rect.fromCenter(center: c + Offset(-r * 0.18, -r * 0.38), width: r * 1.1, height: r * 0.55));
     canvas.drawPath(gloss, Paint()..color = Colors.white.withAlpha(mine || lit ? 90 : 38));
+    if (lit) {
+      canvas.drawCircle(c, r * 1.04, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(2.5, r * 0.13)
+        ..color = Colors.white.withAlpha((170 + 85 * pulse).round()));
+    }
+    if (dim) canvas.drawCircle(c, r * 1.01, Paint()..color = const Color(0x8C000000));
   }
 
   void _offStack(Canvas canvas, bool mine, int n) {

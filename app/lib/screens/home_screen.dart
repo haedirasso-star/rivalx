@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/live.dart';
 import '../widgets/media.dart';
+import 'arena_screen.dart';
 import 'challenge_screen.dart';
 import 'game_screen.dart';
 import 'search_screen.dart';

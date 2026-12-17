@@ -212,7 +212,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
             child: v == null
                 ? Center(child: Text(s.t('dom_waiting'), style: RxText.body(15, weight: FontWeight.w700)))
                 : LayoutBuilder(builder: (context, box) {
-                    final side = (box.maxWidth * 0.15).clamp(96.0, 150.0);
+                    final side = (box.maxWidth * 0.13).clamp(92.0, 136.0);
                     return Row(children: [
                       SizedBox(width: side, child: _Side(c: c, seat: v.other, onBack: _back)),
                       Expanded(

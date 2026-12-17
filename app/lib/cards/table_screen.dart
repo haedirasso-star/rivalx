@@ -48,6 +48,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
   final List<List<int>> _staged = [];
   bool _bySuit = true;
   int _declareCard = -1; // Konkan: a discard that completes the hand
+  int _fresh = -1; // the card I just drew
   int _declareFor = -1;
 
   CardsController get c => widget.controller;
@@ -96,6 +97,8 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
     _order = [for (final id in _order) if (hand.contains(id)) id];
     final have = _order.toSet();
     final fresh = [for (final id in v.hand) if (!have.contains(id)) id];
+    if (_order.isNotEmpty && fresh.length == 1 && v.myTurn) _fresh = fresh.first;
+    if (!v.myTurn) _fresh = -1;
     if (_order.isEmpty) {
       _order = _sorted(fresh);
     } else {
@@ -283,38 +286,37 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
     HapticFeedback.mediumImpact();
     if (v.opened[0]) {
       c.act({'a': 'meld', 'cards': ids});
-      setState(_sel.clear);
     } else {
-      setState(() {
-        _staged.add(ids);
-        _sel.clear();
-      });
+      c.act({'a': 'open', 'melds': [ids]});
     }
+    setState(_sel.clear);
   }
 
-  int get _stagedPts => _staged.fold(0, (s, g) => s + (cdCheck(g)?.pts ?? 0));
-
-  void _openNow() {
-    HapticFeedback.heavyImpact();
-    c.act({'a': 'open', 'melds': _staged});
-  }
-
-  /// Suggests the best opening the hand holds, staged for the player to confirm.
-  void _suggest() {
+  /// One tap: lays down every meld the hand holds (opening with 51 if needed), then any
+  /// card that fits on the table.
+  void _layAll() {
     final v = c.view;
     if (v == null) return;
     final must = v.taken >= 0 ? (cdIsJoker(v.taken) ? 52 : cdKey(v.taken)) : -1;
     final b = cdBest(_order, must);
-    if (b.pts < cdOpenMin) {
-      _onError('need_51');
-      return;
+    HapticFeedback.mediumImpact();
+    if (!v.opened[0]) {
+      if (b.pts < cdOpenMin) {
+        _onError('need_51');
+        return;
+      }
+      c.act({'a': 'open', 'melds': cdPick(_order, b.melds)});
+    } else {
+      for (final g in cdPick(_order, b.melds)) {
+        c.act({'a': 'meld', 'cards': g});
+      }
     }
-    setState(() {
-      _staged
-        ..clear()
-        ..addAll(cdPick(_order, b.melds));
-      _sel.clear();
-    });
+    setState(_sel.clear);
+  }
+
+  int _bestPts(CardView v) {
+    final must = v.taken >= 0 ? (cdIsJoker(v.taken) ? 52 : cdKey(v.taken)) : -1;
+    return cdBest(_order, must).pts;
   }
 
   Future<void> _pickEmote() async {
@@ -634,7 +636,9 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                           id: id,
                           width: w,
                           selected: sel,
-                          glow: id == v.taken ? RxColors.flare.withAlpha(170) : (id == _declareCard ? RxColors.win.withAlpha(190) : null),
+                          glow: id == v.taken
+                              ? RxColors.flare.withAlpha(170)
+                              : (id == _declareCard ? RxColors.win.withAlpha(190) : (id == _fresh ? const Color(0xFF4FC3F7).withAlpha(200) : null)),
                         ),
                       ),
                       if (grouped.containsKey(id))
@@ -682,32 +686,49 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
     VoidCallback? action;
     bool hot = false;
     final play = v.myTurn && v.phase == 'play';
-    if (v.isKonkan) {
-      label = s.t('cd_konkan');
-      action = play && _declareCard >= 0 ? _declare : null;
-      hot = action != null;
-      if (play && _declareCard < 0 && sel.length == 1) {
+    final drawing = v.myTurn && v.phase == 'draw';
+    // one button that always says the next step
+    if (drawing) {
+      label = s.t('cd_draw_btn');
+      action = _draw;
+      hot = true;
+    } else if (!play) {
+      label = v.myTurn ? '…' : s.t('cd_wait_turn');
+    } else if (v.isKonkan) {
+      if (_declareCard >= 0) {
+        label = s.t('cd_konkan');
+        action = _declare;
+        hot = true;
+      } else if (sel.length == 1) {
         label = s.t('cd_discard');
         action = () => _discard(sel.first);
+        hot = true;
+      } else {
+        label = s.t('cd_pick_discard');
       }
     } else {
       final chk = sel.length >= 3 ? cdCheck(sel) : null;
-      if (play && chk != null) {
-        label = '${v.opened[0] ? s.t('cd_lay') : s.t('cd_stage')} · ${chk.pts}';
+      final best = _bestPts(v);
+      if (chk != null && (v.opened[0] || chk.pts >= cdOpenMin)) {
+        label = '${s.t('cd_lay')} · ${chk.pts}';
         action = _layDown;
-      } else if (play && !v.opened[0] && _staged.isNotEmpty) {
-        final pts = _stagedPts;
-        label = '${s.t('cd_open')} $pts/$cdOpenMin';
-        action = pts >= cdOpenMin ? _openNow : null;
-        hot = action != null;
-      } else if (play && sel.length == 1 && v.taken < 0) {
+        hot = true;
+      } else if (sel.length == 1 && v.taken < 0) {
         label = s.t('cd_discard');
         action = () => _discard(sel.first);
-      } else if (play && !v.opened[0]) {
-        label = s.t('cd_suggest');
-        action = _suggest;
+        hot = true;
+      } else if (!v.opened[0] && best >= cdOpenMin) {
+        label = '${s.t('cd_open')} · $best';
+        action = _layAll;
+        hot = true;
+      } else if (v.opened[0] && best > 0) {
+        label = '${s.t('cd_lay_all')} · $best';
+        action = _layAll;
+        hot = true;
+      } else if (v.taken >= 0) {
+        label = s.t('cd_hint_use_taken');
       } else {
-        label = v.opened[0] ? s.t('cd_opened') : '51';
+        label = s.t('cd_pick_discard');
       }
     }
     final me = v.seat;

@@ -102,8 +102,9 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
       }
     });
     if (g != 0) HapticFeedback.lightImpact();
-    await Future.delayed(const Duration(milliseconds: 550));
+    await Future.delayed(const Duration(milliseconds: 1100));
     if (!mounted) return;
+    setState(() => _result = null);
     if (_e.moved.isNotEmpty) {
       setState(() => _shown = List.of(_e.owner));
       _sfx.play('tw_move');
@@ -250,14 +251,14 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
 
   /// The square table: the middle pot, a place for each player's discs, and the dice.
   Widget _table(double size) {
-    final disc = size * 0.15;
+    final disc = size * 0.14;
     Offset slot(int owner, int i, int n) {
       if (owner == -1) {
         // a little triangle in the middle
         final a = -math.pi / 2 + i * 2 * math.pi / 3;
-        return Offset(size / 2 + math.cos(a) * disc * 0.62, size / 2 + math.sin(a) * disc * 0.62);
+        return Offset(size / 2 + math.cos(a) * disc * 0.6, size / 2 + math.sin(a) * disc * 0.6);
       }
-      final y = owner == 0 ? size * 0.84 : size * 0.16;
+      final y = owner == 0 ? size * 0.855 : size * 0.145;
       final x = size / 2 + (i - (n - 1) / 2) * disc * 1.08;
       return Offset(x, y);
     }
@@ -283,7 +284,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
       children.add(Positioned(
         left: 0,
         right: 0,
-        top: size * 0.56,
+        top: size * 0.5 - 22,
         child: Center(
           child: TweenAnimationBuilder<double>(
             key: ValueKey(_result),
@@ -312,7 +313,8 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
       for (var i = 0; i < 2; i++)
         () {
           final start = Offset(size * (0.3 + i * 0.4), me ? size * 1.05 : -size * 0.05);
-          final rest = Offset(size * (0.4 + i * 0.2), size * (me ? 0.6 : 0.4) + (i == 0 ? -ds * 0.2 : ds * 0.25));
+          // the dice come to rest on the thrower's side of the pot, clear of the discs
+          final rest = Offset(size * (0.39 + i * 0.22), size * (me ? 0.7 : 0.3) + (i == 0 ? -ds * 0.15 : ds * 0.15));
           final e = Curves.easeOutCubic.transform(t);
           final p = Offset.lerp(start, rest, e)!;
           final bounce = (1 - t) * (1 - t) * math.sin(t * math.pi * 3.4).abs() * ds * 1.4;

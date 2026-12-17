@@ -15,6 +15,10 @@ class Strings {
 
   static const _all = <String, Map<String, String>>{
     'ar': {
+      'cd_draw_btn': "اسحب ورقة",
+      'cd_wait_turn': "دور خصمك",
+      'cd_pick_discard': "اختر ورقة لترميها",
+      'cd_lay_all': "نزّل المجموعات",
       'live_now': 'يحدث الآن',
       'watch': 'شاهد',
       'top_empty': 'لا يوجد فائزون هذا الأسبوع بعد. كن الأول!',
@@ -420,6 +424,10 @@ class Strings {
       'r_correction': 'تصحيح',
     },
     'en': {
+      'cd_draw_btn': "Draw a card",
+      'cd_wait_turn': "Opponent's turn",
+      'cd_pick_discard': "Pick a card to discard",
+      'cd_lay_all': "Lay down melds",
       'live_now': 'Live now',
       'watch': 'Watch',
       'top_empty': 'No winners this week yet. Be the first!',

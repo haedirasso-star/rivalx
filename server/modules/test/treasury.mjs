@@ -23,7 +23,7 @@ await ensureReserve(T, 10000);
 const P = await player(`pl_${tag}@rivalx.test`, 'pl_' + tag);
 const X = await player(`ot_${tag}@rivalx.test`, 'ot_' + tag);
 
-assert.strictEqual((await ok(T, 'profile_get')).isTreasurer, true, 'treasurer flag (is RIVALX_TREASURERS set?)');
+assert((await ok(T, 'admin_me')).roles.includes('owner'), 'treasurer has a dashboard role (is RIVALX_OWNERS set?)');
 await fails(X, 'treasury_lookup', { query: P.username }, /treasurers only/);
 await fails(X, 'treasury_grant', { userId: P.userId, amount: 1000, note: 'hack', requestId: 'hack' + tag }, /treasurers only/);
 pass('players cannot look up accounts or create coins');

@@ -1,0 +1,33 @@
+# Render Blueprint: free game server for testing RivalX.
+# Render dashboard > New > Blueprint > pick this repository. It asks only for DATABASE_URL (from Neon).
+services:
+  - type: web
+    name: rivalx-server
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./server/render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthcheck
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - server/**
+        - render.yaml
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: PORT
+        value: "7350"
+      - key: SERVER_KEY
+        value: rvx_688211901afc60456103ad4dea834506
+      - key: HTTP_KEY
+        generateValue: true
+      - key: SESSION_KEY
+        generateValue: true
+      - key: REFRESH_KEY
+        generateValue: true
+      - key: CONSOLE_PASSWORD
+        generateValue: true
+      - key: RIVALX_ADMINS
+        value: ""

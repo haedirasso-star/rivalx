@@ -1,7 +1,7 @@
 name: Server tests
 on:
   push:
-    paths: ["server/**", ".github/workflows/server.yml"]
+    paths: ["server/**", "render.yaml", ".github/workflows/server.yml"]
   pull_request:
     paths: ["server/**"]
   workflow_dispatch:
@@ -40,5 +40,17 @@ jobs:
       - name: End-to-end test (matchmaking, full Ludo game, coins, challenges)
         working-directory: server/modules
         run: node test/integration.mjs http://127.0.0.1:7350 defaultkey
+      - name: Build the Render image and start it like Render does
+        run: |
+          docker build -f server/render/Dockerfile -t rivalx-render .
+          docker run -d --name render --network host \
+            -e DATABASE_URL="postgresql://nakama:test@127.0.0.1:5432/render?sslmode=disable&channel_binding=require" \
+            -e PORT=7360 -e SERVER_KEY=k -e HTTP_KEY=h -e SESSION_KEY=s -e REFRESH_KEY=r -e CONSOLE_PASSWORD=c \
+            rivalx-render
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:7360/healthcheck && break; sleep 2; done
+          curl -sf http://127.0.0.1:7360/healthcheck
+          docker logs render 2>&1 | grep "RivalX modules loaded"
       - if: failure()
-        run: docker logs nakama | tail -100
+        run: |
+          docker logs nakama 2>&1 | tail -60
+          docker logs render 2>&1 | tail -60

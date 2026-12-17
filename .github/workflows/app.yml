@@ -39,7 +39,10 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           RX_KEY: ${{ secrets.RX_SERVER_KEY || 'rvx_688211901afc60456103ad4dea834506' }}
         run: |
-          # Without an explicit host, use the address the deploy workflow gives a VPS: rivalx.<ip-with-dashes>.sslip.io
+          # Server address, in order: manual input / RX_HOST secret, then app/server_host.txt, then a VPS from VPS_HOST
+          if [ -z "$RX_HOST" ] && [ -s server_host.txt ]; then
+            RX_HOST=$(tr -d ' \r\n' < server_host.txt | sed -e 's#^https\?://##' -e 's#/.*$##')
+          fi
           if [ -z "$RX_HOST" ] && [ -n "$VPS_HOST" ]; then
             IP=$(getent ahostsv4 "$VPS_HOST" | awk 'NR==1{print $1}')
             RX_HOST="rivalx.${IP//./-}.sslip.io"

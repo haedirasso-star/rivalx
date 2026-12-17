@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
 import '../core/i18n.dart';
+import '../core/nakama.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/wordmark.dart';
@@ -18,6 +19,7 @@ class _SplashScreenState extends State<SplashScreen> {
   bool _needsName = false;
   bool _busy = true;
   bool _failed = false;
+  bool _waking = false;
   final _name = TextEditingController();
 
   @override
@@ -37,7 +39,7 @@ class _SplashScreenState extends State<SplashScreen> {
     try {
       if (!app.ready) await app.init();
       if (app.hasSavedSession) {
-        await app.resume();
+        await _withWakeUp(app.resume);
         _goHome();
         return;
       }
@@ -53,6 +55,22 @@ class _SplashScreenState extends State<SplashScreen> {
     }
   }
 
+  /// A free server sleeps when idle and takes about a minute to wake.
+  /// Keep trying for up to ~2 minutes, telling the player what is happening.
+  Future<void> _withWakeUp(Future<void> Function() action) async {
+    for (var attempt = 0;; attempt++) {
+      try {
+        await action();
+        return;
+      } on NakamaException catch (e) {
+        final network = e.message == 'network' || e.message == 'timeout' || e.code >= 500;
+        if (!network || attempt >= 5) rethrow;
+        if (mounted) setState(() => _waking = true);
+        await Future.delayed(const Duration(seconds: 10));
+      }
+    }
+  }
+
   Future<void> _enter() async {
     final name = _name.text.trim();
     if (!RegExp(r'^[A-Za-z0-9_\.]{3,20}$').hasMatch(name)) {
@@ -61,7 +79,8 @@ class _SplashScreenState extends State<SplashScreen> {
     }
     setState(() => _busy = true);
     try {
-      await AppScope.read(context).signIn(name);
+      final app = AppScope.read(context);
+      await _withWakeUp(() => app.signIn(name));
       _goHome();
     } catch (e) {
       if (!mounted) return;
@@ -111,7 +130,7 @@ class _SplashScreenState extends State<SplashScreen> {
                 ),
               ),
               const SizedBox(height: 6),
-              Text(s.t('name_rule'), style: RxText.body(12, color: RxColors.muted)),
+              Text(s.t(_waking && _busy ? 'waking' : 'name_rule'), style: RxText.body(12, color: RxColors.muted)),
               const SizedBox(height: RxSpace.xl),
               RxButton(label: s.t('enter_arena'), loading: _busy, onPressed: _enter),
               const SizedBox(height: RxSpace.m),
@@ -124,7 +143,7 @@ class _SplashScreenState extends State<SplashScreen> {
               Row(children: [
                 const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: RxColors.flare)),
                 const SizedBox(width: 12),
-                Text(s.t('connecting'), style: RxText.body(15, color: RxColors.muted)),
+                Expanded(child: Text(s.t(_waking ? 'waking' : 'connecting'), style: RxText.body(15, color: RxColors.muted))),
               ]),
             ],
             const SizedBox(height: 40),

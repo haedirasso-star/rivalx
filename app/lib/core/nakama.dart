@@ -55,6 +55,7 @@ class NakamaClient {
       req.add(utf8.encode(body is String ? body : jsonEncode(body)));
       final res = await req.close().timeout(const Duration(seconds: 20));
       final text = await res.transform(utf8.decoder).join();
+      if (res.statusCode >= 500 && !text.trimLeft().startsWith('{')) throw NakamaException(14, 'network');
       final data = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
       if (res.statusCode != 200) {
         final map = data is Map<String, dynamic> ? data : <String, dynamic>{};

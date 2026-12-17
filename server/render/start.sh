@@ -1,0 +1,22 @@
+#!/bin/sh
+# Starts Nakama on Render (or any container host that gives a DATABASE_URL and PORT).
+set -e
+NAKAMA="${NAKAMA_BIN:-/nakama/nakama}"
+DATA="${NAKAMA_DATA:-/nakama/data}"
+: "${DATABASE_URL:?Set DATABASE_URL to your Postgres connection string (e.g. from Neon)}"
+
+# Neon adds channel_binding=require, which the server's driver does not need; drop it.
+DB=$(printf '%s' "$DATABASE_URL" | sed -e 's/&channel_binding=[^&]*//' -e 's/?channel_binding=[^&]*&/?/' -e 's/?channel_binding=[^&]*$//')
+
+"$NAKAMA" migrate up --database.address "$DB"
+exec "$NAKAMA" --config "$DATA/rivalx.yml" \
+  --data_dir "$DATA" \
+  --database.address "$DB" \
+  --socket.port "${PORT:-7350}" \
+  --socket.server_key "${SERVER_KEY:?SERVER_KEY missing}" \
+  --runtime.http_key "${HTTP_KEY:?HTTP_KEY missing}" \
+  --session.encryption_key "${SESSION_KEY:?SESSION_KEY missing}" \
+  --session.refresh_encryption_key "${REFRESH_KEY:?REFRESH_KEY missing}" \
+  --console.username admin \
+  --console.password "${CONSOLE_PASSWORD:?CONSOLE_PASSWORD missing}" \
+  --runtime.env "RIVALX_ADMINS=${RIVALX_ADMINS:-}"

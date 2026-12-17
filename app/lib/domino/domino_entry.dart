@@ -15,7 +15,8 @@ Future<void> openDominoMatch(BuildContext context, String matchId, {bool replace
   } else {
     await Navigator.of(context).push(route);
   }
-  ctrl.dispose();
+  // the table finishes its exit animation first, then the controller is released
+  Future.delayed(const Duration(seconds: 2), ctrl.dispose);
   await app.refreshProfile();
 }
 
@@ -26,5 +27,5 @@ Future<void> openDominoPractice(BuildContext context, {required int level, requi
   await Navigator.of(context).push(MaterialPageRoute<void>(
     builder: (_) => DominoTableScreen(controller: ctrl, onPlayAgain: ctrl.restart),
   ));
-  ctrl.dispose();
+  Future.delayed(const Duration(seconds: 2), ctrl.dispose);
 }

@@ -103,7 +103,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Text(value, style: RxText.body(12.5, color: RxColors.muted), overflow: TextOverflow.ellipsis),
                   ),
                 ),
-          trailing: badge ?? (onTap == null ? null : const Icon(Icons.chevron_right_rounded, color: RxColors.muted, matchTextDirection: true)),
+          trailing: badge ?? (onTap == null ? null : Icon(Directionality.of(context) == TextDirection.rtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: RxColors.muted)),
           onTap: onTap,
         );
 

@@ -49,8 +49,8 @@ Map<String, dynamic> _builtin(String id, String ar, String en) => {
     };
 
 final builtinGames = [
-  GameInfo(_builtin('pubgm', 'ببجي موبايل', 'PUBG Mobile')),
-  GameInfo(_builtin('cs2', 'كاونتر سترايك 2', 'Counter-Strike 2')),
-  GameInfo(_builtin('pool8', 'بليارد 8', '8 Ball Pool')),
-  GameInfo(_builtin('cards51', 'ورق 51', 'Cards 51')),
+  GameInfo(_builtin('pubgm', 'PUBG MOBILE', 'PUBG MOBILE')),
+  GameInfo(_builtin('cs2', 'Counter-Strike 2', 'Counter-Strike 2')),
+  GameInfo(_builtin('pool8', '8 Ball Pool', '8 Ball Pool')),
+  GameInfo(_builtin('cards51', 'ورق 51', '51 Card')),
 ];

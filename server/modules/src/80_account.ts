@@ -57,8 +57,7 @@ function rpcProfileGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
     createdAt: acc.user.createTime,
     trust: rxTrust(nk, target).trust,
     ratings: ratings,
-    isReferee: target === userId && rxIsAdmin(ctx, nk, userId),
-    isTreasurer: target === userId && rxIsTreasurer(ctx, nk, userId),
+    avatar: acc.user.avatarUrl || '',
   };
   if (target === userId) {
     out.coins = rxBalance(nk, userId);
@@ -83,6 +82,15 @@ function rpcProfileUpdate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
       throw rxError(ERR.ALREADY_EXISTS, 'username taken');
     }
     out.username = name;
+  }
+  if (req.avatar !== undefined) {
+    var avatar = String(req.avatar || '');
+    var allowed = ctLoad(nk).value.avatars || [];
+    var known = avatar === '';
+    for (var k = 0; k < allowed.length; k++) if (allowed[k].id === avatar) known = true;
+    if (!known) throw rxError(ERR.INVALID, 'unknown avatar');
+    nk.accountUpdateId(userId, null, null, null, null, null, avatar, null);
+    out.avatar = avatar;
   }
   if (req.phone !== undefined) {
     var phone = String(req.phone || '').replace(/[\s-]/g, '');

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:transparent}svg{display:block}</style></head><body>
+<div id="out"></div>
+<script>
+// RivalX player avatars: 12 original characters. Rendered to PNG by tools/art/render_avatars.mjs.
+const eye = (x, y, r = 13, look = 2) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff"/><circle cx="${x + look}" cy="${y + 1}" r="${r * 0.55}" fill="#15161a"/><circle cx="${x + look + r * 0.2}" cy="${y - r * 0.2}" r="${r * 0.18}" fill="#fff"/>`;
+const shade = `<radialGradient id="sh" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#000" stop-opacity=".18"/></radialGradient>`;
+const A = {
+  fox: ['#1E6F72', `
+    <path d="M42 70 L58 22 L88 60 Z" fill="#E8661F"/><path d="M158 70 L142 22 L112 60 Z" fill="#E8661F"/>
+    <path d="M52 62 L60 36 L76 58 Z" fill="#3b1d10"/><path d="M148 62 L140 36 L124 58 Z" fill="#3b1d10"/>
+    <path d="M30 92 Q100 30 170 92 Q160 150 100 176 Q40 150 30 92 Z" fill="#F07A2B"/>
+    <path d="M42 112 Q70 122 100 176 Q130 122 158 112 Q140 160 100 176 Q60 160 42 112 Z" fill="#FFF3E6"/>
+    ${eye(76, 104)}${eye(124, 104)}<path d="M92 140 Q100 132 108 140 Q100 150 92 140 Z" fill="#15161a"/>`],
+  cat: ['#6C4AB6', `
+    <path d="M40 80 L48 26 L86 58 Z" fill="#9AA3AF"/><path d="M160 80 L152 26 L114 58 Z" fill="#9AA3AF"/>
+    <path d="M50 70 L54 40 L76 58 Z" fill="#F4A7B9"/><path d="M150 70 L146 40 L124 58 Z" fill="#F4A7B9"/>
+    <ellipse cx="100" cy="112" rx="70" ry="62" fill="#AEB6C2"/>
+    <path d="M80 56 L84 76 M100 52 L100 74 M120 56 L116 76" stroke="#7d8591" stroke-width="6" stroke-linecap="round"/>
+    ${eye(76, 108, 14, 0)}${eye(124, 108, 14, 0)}<path d="M93 132 L107 132 L100 140 Z" fill="#E66A8A"/>
+    <path d="M100 140 Q92 150 84 146 M100 140 Q108 150 116 146" stroke="#15161a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M30 128 L70 132 M30 144 L70 140 M170 128 L130 132 M170 144 L130 140" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`],
+  bear: ['#2E7D4F', `
+    <circle cx="52" cy="56" r="24" fill="#7A4A2B"/><circle cx="148" cy="56" r="24" fill="#7A4A2B"/><circle cx="52" cy="56" r="12" fill="#C58B5E"/><circle cx="148" cy="56" r="12" fill="#C58B5E"/>
+    <circle cx="100" cy="110" r="70" fill="#8B5A35"/><ellipse cx="100" cy="138" rx="34" ry="26" fill="#D9A877"/>
+    ${eye(74, 100, 11)}${eye(126, 100, 11)}<ellipse cx="100" cy="128" rx="12" ry="8" fill="#2b1a10"/>
+    <path d="M100 136 L100 146 M100 146 Q90 154 84 148 M100 146 Q110 154 116 148" stroke="#2b1a10" stroke-width="3.5" fill="none" stroke-linecap="round"/>`],
+  panda: ['#E85D75', `
+    <circle cx="50" cy="56" r="24" fill="#1d1d22"/><circle cx="150" cy="56" r="24" fill="#1d1d22"/>
+    <circle cx="100" cy="110" r="70" fill="#F7F4EE"/>
+    <ellipse cx="72" cy="104" rx="20" ry="25" fill="#1d1d22" transform="rotate(-25 72 104)"/><ellipse cx="128" cy="104" rx="20" ry="25" fill="#1d1d22" transform="rotate(25 128 104)"/>
+    <circle cx="74" cy="102" r="8" fill="#fff"/><circle cx="76" cy="103" r="4" fill="#15161a"/><circle cx="126" cy="102" r="8" fill="#fff"/><circle cx="128" cy="103" r="4" fill="#15161a"/>
+    <ellipse cx="100" cy="134" rx="11" ry="7" fill="#1d1d22"/><path d="M100 140 Q92 150 86 145 M100 140 Q108 150 114 145" stroke="#1d1d22" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+    <ellipse cx="60" cy="140" rx="10" ry="6" fill="#F4A7B9" opacity=".7"/><ellipse cx="140" cy="140" rx="10" ry="6" fill="#F4A7B9" opacity=".7"/>`],
+  robot: ['#1F4E8C', `
+    <line x1="100" y1="22" x2="100" y2="50" stroke="#C9D1DB" stroke-width="6"/><circle cx="100" cy="20" r="9" fill="#FF4A1C"/>
+    <rect x="34" y="48" width="132" height="122" rx="26" fill="#C9D1DB"/><rect x="34" y="48" width="132" height="122" rx="26" fill="url(#sh)"/>
+    <rect x="22" y="90" width="14" height="36" rx="5" fill="#8E99A7"/><rect x="164" y="90" width="14" height="36" rx="5" fill="#8E99A7"/>
+    <rect x="52" y="74" width="96" height="50" rx="14" fill="#15161a"/>
+    <circle cx="78" cy="99" r="11" fill="#3DE1FF"/><circle cx="122" cy="99" r="11" fill="#3DE1FF"/><circle cx="78" cy="99" r="20" fill="#3DE1FF" opacity=".18"/><circle cx="122" cy="99" r="20" fill="#3DE1FF" opacity=".18"/>
+    <rect x="70" y="140" width="60" height="12" rx="6" fill="#8E99A7"/><path d="M80 140 V152 M90 140 V152 M100 140 V152 M110 140 V152 M120 140 V152" stroke="#C9D1DB" stroke-width="3"/>`],
+  alien: ['#3A0F4F', `
+    <path d="M70 52 Q60 30 50 22" stroke="#6BD968" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="48" cy="20" r="8" fill="#B4F06A"/>
+    <path d="M130 52 Q140 30 150 22" stroke="#6BD968" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="152" cy="20" r="8" fill="#B4F06A"/>
+    <path d="M100 42 C 160 42 172 96 160 126 C 148 158 120 178 100 178 C 80 178 52 158 40 126 C 28 96 40 42 100 42 Z" fill="#6BD968"/>
+    <ellipse cx="72" cy="112" rx="22" ry="28" fill="#15161a" transform="rotate(-20 72 112)"/><ellipse cx="128" cy="112" rx="22" ry="28" fill="#15161a" transform="rotate(20 128 112)"/>
+    <ellipse cx="66" cy="102" rx="6" ry="8" fill="#fff" opacity=".85"/><ellipse cx="122" cy="102" rx="6" ry="8" fill="#fff" opacity=".85"/>
+    <path d="M88 152 Q100 160 112 152" stroke="#2b5a2a" stroke-width="4" fill="none" stroke-linecap="round"/>`],
+  ninja: ['#C0392B', `
+    <circle cx="100" cy="106" r="72" fill="#1d1d22"/>
+    <path d="M150 70 L190 54 L176 78 L194 92 L152 86 Z" fill="#1d1d22"/>
+    <rect x="34" y="82" width="132" height="44" rx="20" fill="#F2C9A0"/>
+    <path d="M58 98 Q76 88 92 100" stroke="#15161a" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M142 98 Q124 88 108 100" stroke="#15161a" stroke-width="5" fill="none" stroke-linecap="round"/>
+    ${eye(76, 108, 9, 1)}${eye(124, 108, 9, -1)}
+    <rect x="30" y="66" width="140" height="12" rx="6" fill="#FF4A1C"/>`],
+  astronaut: ['#0B1E3A', `
+    <circle cx="40" cy="40" r="2" fill="#fff"/><circle cx="168" cy="30" r="2.5" fill="#fff"/><circle cx="176" cy="150" r="2" fill="#fff"/><circle cx="24" cy="160" r="1.8" fill="#fff"/>
+    <circle cx="100" cy="104" r="74" fill="#F2F4F7"/><circle cx="100" cy="104" r="74" fill="url(#sh)"/>
+    <rect x="40" y="66" width="120" height="82" rx="40" fill="#1B2A4A"/>
+    <path d="M58 86 Q70 74 92 74" stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round" opacity=".55"/>
+    <path d="M118 128 Q136 126 144 112" stroke="#FF8A5B" stroke-width="5" fill="none" stroke-linecap="round" opacity=".8"/>
+    <rect x="22" y="94" width="14" height="30" rx="5" fill="#C9D1DB"/><rect x="164" y="94" width="14" height="30" rx="5" fill="#C9D1DB"/>
+    <rect x="86" y="166" width="28" height="10" rx="4" fill="#FF4A1C"/>`],
+  owl: ['#8A5A2B', `
+    <path d="M40 60 L56 32 L74 56 Z" fill="#5C3A1D"/><path d="M160 60 L144 32 L126 56 Z" fill="#5C3A1D"/>
+    <ellipse cx="100" cy="112" rx="70" ry="68" fill="#A0703E"/>
+    <path d="M40 150 Q100 200 160 150 Q100 170 40 150 Z" fill="#E8C99A"/>
+    <circle cx="72" cy="100" r="26" fill="#F2A341"/><circle cx="128" cy="100" r="26" fill="#F2A341"/>
+    ${eye(72, 100, 18, 0)}${eye(128, 100, 18, 0)}
+    <path d="M92 124 L108 124 L100 142 Z" fill="#F2C14E"/>`],
+  tiger: ['#154360', `
+    <circle cx="50" cy="58" r="22" fill="#F08A24"/><circle cx="150" cy="58" r="22" fill="#F08A24"/><circle cx="50" cy="58" r="10" fill="#FFF3E6"/><circle cx="150" cy="58" r="10" fill="#FFF3E6"/>
+    <circle cx="100" cy="110" r="70" fill="#F39A2F"/>
+    <path d="M100 44 L92 66 L100 62 L108 66 Z M60 70 L78 80 M58 90 L74 92 M140 70 L122 80 M142 90 L126 92" stroke="#15161a" stroke-width="7" stroke-linecap="round" fill="#15161a"/>
+    <ellipse cx="100" cy="142" rx="40" ry="30" fill="#FFF3E6"/>
+    ${eye(74, 104, 12)}${eye(126, 104, 12)}<path d="M92 130 L108 130 L100 140 Z" fill="#E66A8A"/>
+    <path d="M100 140 Q92 152 84 146 M100 140 Q108 152 116 146" stroke="#15161a" stroke-width="3.5" fill="none" stroke-linecap="round"/>`],
+  frog: ['#F2C14E', `
+    <ellipse cx="100" cy="124" rx="76" ry="56" fill="#3FAE5A"/>
+    <circle cx="64" cy="76" r="28" fill="#3FAE5A"/><circle cx="136" cy="76" r="28" fill="#3FAE5A"/>
+    ${eye(64, 76, 18, 2)}${eye(136, 76, 18, -2)}
+    <path d="M50 128 Q100 172 150 128" stroke="#1c5e2c" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <ellipse cx="54" cy="122" rx="10" ry="6" fill="#F4A7B9" opacity=".8"/><ellipse cx="146" cy="122" rx="10" ry="6" fill="#F4A7B9" opacity=".8"/>`],
+  penguin: ['#4FA3D9', `
+    <ellipse cx="100" cy="110" rx="72" ry="72" fill="#1d1d22"/>
+    <path d="M100 60 C 140 60 156 92 150 120 C 144 150 124 170 100 170 C 76 170 56 150 50 120 C 44 92 60 60 100 60 Z" fill="#F7F4EE"/>
+    ${eye(80, 104, 11)}${eye(120, 104, 11)}
+    <path d="M86 124 Q100 116 114 124 Q100 140 86 124 Z" fill="#F29E1F"/>
+    <ellipse cx="66" cy="130" rx="9" ry="5" fill="#F4A7B9" opacity=".8"/><ellipse cx="134" cy="130" rx="9" ry="5" fill="#F4A7B9" opacity=".8"/>
+    <path d="M60 40 Q100 20 140 40 L132 54 Q100 40 68 54 Z" fill="#FF4A1C"/>`],
+};
+const id = new URLSearchParams(location.search).get('id');
+const [bg, art] = A[id];
+document.getElementById('out').innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 200 200">
+  <defs>${shade}<radialGradient id="bgg" cx="50%" cy="30%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></radialGradient></defs>
+  <rect width="200" height="200" fill="${bg}"/><rect width="200" height="200" fill="url(#bgg)"/>${art}</svg>`;
+window.AVATARS = Object.keys(A);
+document.title = 'ready';
+</script></body></html>

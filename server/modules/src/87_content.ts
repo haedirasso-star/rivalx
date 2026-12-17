@@ -4,7 +4,9 @@
 
 // Images live on the RivalX website (GitHub Pages, folder site/content). The dashboard can
 // point any image to another https address.
-var CT_IMG = 'https://haedirasso-star.github.io/rivalx/content/games/';
+var CT_BASE = 'https://haedirasso-star.github.io/rivalx/content/';
+var CT_IMG = CT_BASE + 'games/';
+var CT_AVATARS = ['fox', 'cat', 'bear', 'panda', 'robot', 'alien', 'ninja', 'astronaut', 'owl', 'tiger', 'frog', 'penguin'];
 
 function ctGame(id: string, name_ar: string, name_en: string, modes: any[], description_ar: string, description_en: string, steps_ar: string[], steps_en: string[]): { [k: string]: any } {
   return {
@@ -35,30 +37,34 @@ var CT_MATCH_EN = 'When an opponent accepts, their UT is locked too and a chat o
 var CONTENT_DEFAULT: { [k: string]: any } = {
   currency: { code: 'UT', name_ar: 'يو تي', name_en: 'UT' },
   feePercent: 10,
+  // Player pictures: drawn characters only (no personal photos).
+  avatars: CT_AVATARS.map(function (id) {
+    return { id: id, image: CT_BASE + 'avatars/' + id + '.png' };
+  }),
   banners: [
     { image: CT_IMG + 'pubgm/background.jpg', title_ar: 'تحدَّ أي لاعب في العالم', title_en: 'Challenge anyone, anywhere', link: 'game:pubgm' },
-    { image: CT_IMG + 'pool8/background.jpg', title_ar: 'بليارد 8: الضربة الأخيرة لك', title_en: '8 Ball: take the last shot', link: 'game:pool8' },
+    { image: CT_IMG + 'pool8/background.jpg', title_ar: '8 Ball Pool: الضربة الأخيرة لك', title_en: '8 Ball: take the last shot', link: 'game:pool8' },
   ],
   games: [
-    ctGame('pubgm', 'ببجي موبايل', 'PUBG Mobile',
+    ctGame('pubgm', 'PUBG MOBILE', 'PUBG MOBILE',
       [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)],
-      'واجه لاعباً حقيقياً في ببجي موبايل على مبلغ تحدده أنت. المباراة تُلعب داخل ببجي، و RivalX تحجز المبلغ وتحكم بالنتيجة.',
+      'واجه لاعباً حقيقياً في PUBG MOBILE على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.',
       'Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.',
       [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.', 'العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.'].concat(CT_END_AR),
       [CT_START_EN, CT_MATCH_EN, 'Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.', 'Play Team Deathmatch with the player count you chose.'].concat(CT_END_EN)),
-    ctGame('cs2', 'كاونتر سترايك 2', 'Counter-Strike 2',
+    ctGame('cs2', 'Counter-Strike 2', 'Counter-Strike 2',
       [ctMode('duel_1v1', 'مواجهة 1 ضد 1', 'Duel 1v1', 2), ctMode('wingman_2v2', 'وينغمان 2 ضد 2', 'Wingman 2v2', 4), ctMode('comp_5v5', 'تنافسي 5 ضد 5', 'Competitive 5v5', 10)],
-      'تحدَّ لاعباً أو فريقاً في كاونتر سترايك 2 على الكمبيوتر. الأفضل يأخذ الجائزة.',
-      'Challenge a player or a team in Counter-Strike 2 on PC. The better side takes the prize.',
+      'تحدَّ لاعباً أو فريقاً في Counter-Strike 2 (الجيل الجديد من CS:GO) على الكمبيوتر. الأفضل يأخذ الجائزة.',
+      'Challenge a player or a team in Counter-Strike 2 (the successor of CS:GO) on PC. The better side takes the prize.',
       [CT_START_AR, CT_MATCH_AR, 'أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.', 'اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.'].concat(CT_END_AR),
       [CT_START_EN, CT_MATCH_EN, 'Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.', 'Agree on the map and number of rounds in the chat before you start.'].concat(CT_END_EN)),
-    ctGame('pool8', 'بليارد 8', '8 Ball Pool',
+    ctGame('pool8', '8 Ball Pool', '8 Ball Pool',
       [ctMode('match_1v1', 'مباراة واحدة 1 ضد 1', 'Single frame 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)],
-      'مباراة بليارد 8 كرات ضد خصم حقيقي. دقة الضربة هي كل شيء.',
+      'مباراة 8 Ball Pool ضد خصم حقيقي. دقة الضربة هي كل شيء.',
       'An 8 Ball Pool match against a real opponent. Every shot counts.',
       [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في اللعبة بالـ ID الظاهر في التحدي، ثم ادعه إلى مباراة "العب مع صديق".', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز.'].concat(CT_END_AR),
       [CT_START_EN, CT_MATCH_EN, 'Add your opponent in the game with the ID shown in the challenge, then invite them to a "Play with friends" match.', 'In Best of 3, the first to win two frames wins.'].concat(CT_END_EN)),
-    ctGame('cards51', 'ورق 51', 'Cards 51',
+    ctGame('cards51', 'ورق 51', '51 Card',
       [ctMode('duo_1v1', '1 ضد 1', '1v1', 2), ctMode('team_2v2', 'فريق 2 ضد 2', 'Team 2v2', 4)],
       'لعبة 51 الشهيرة ضد لاعبين حقيقيين: نزّل أوراقك أولاً واربح الجولة.',
       'The classic 51 rummy against real players: lay down your cards first and win the round.',
@@ -85,7 +91,11 @@ function ctCheckChallenge(nk: nkruntime.Nakama, gameId: string, modeId: string, 
 
 function ctLoad(nk: nkruntime.Nakama): { value: { [k: string]: any }; version: string } {
   var objs = nk.storageRead([{ collection: 'content', key: 'app', userId: RX.SYSTEM_USER }]);
-  if (objs.length > 0) return { value: objs[0].value, version: objs[0].version };
+  if (objs.length > 0) {
+    var v = objs[0].value;
+    if (!v.avatars || !v.avatars.length) v.avatars = CONTENT_DEFAULT.avatars; // saved before avatars existed
+    return { value: v, version: objs[0].version };
+  }
   return { value: CONTENT_DEFAULT, version: '*' };
 }
 
@@ -116,6 +126,10 @@ function ctValidate(c: { [k: string]: any }): void {
     var stakes = g.stakes || [];
     for (var s = 0; s < stakes.length; s++) if (!rxStakeAllowed(Number(stakes[s]))) throw rxError(ERR.INVALID, 'game ' + g.id + ': entry ' + stakes[s] + ' is not allowed');
   }
+  var avatars = c.avatars || [];
+  for (var av = 0; av < avatars.length; av++) {
+    if (!/^[a-z0-9_]{2,24}$/.test(String(avatars[av].id || '')) || !ctHttpsOrEmpty(avatars[av].image)) throw rxError(ERR.INVALID, 'avatars: id (lowercase) and an https image each');
+  }
   var banners = c.banners || [];
   for (var b = 0; b < banners.length; b++) if (!ctHttpsOrEmpty(banners[b].image)) throw rxError(ERR.INVALID, 'banner images must be https links');
 }
@@ -124,9 +138,9 @@ function rpcContentGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
   rxRequireUser(ctx);
   var c = ctLoad(nk);
   var out = JSON.stringify({ content: c.value, version: c.version });
-  // A test server can serve the built-in images itself (RIVALX_CONTENT_BASE=https://.../content/games/).
+  // A test server can serve the built-in images itself (RIVALX_CONTENT_BASE=https://.../content/).
   var base = (ctx.env && ctx.env['RIVALX_CONTENT_BASE']) || '';
-  if (c.version === '*' && base.indexOf('https://') === 0) out = out.split(CT_IMG).join(base);
+  if (c.version === '*' && base.indexOf('https://') === 0) out = out.split(CT_BASE).join(base);
   return out;
 }
 

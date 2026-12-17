@@ -4,7 +4,6 @@ import '../../core/app_state.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
-import '../../widgets/server_dialog.dart';
 import '../../widgets/wordmark.dart';
 import 'sign_in_screen.dart';
 import 'sign_up_screen.dart';
@@ -36,7 +35,6 @@ class WelcomeScreen extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const SizedBox(height: 56),
               GestureDetector(
-                onLongPress: () => showServerDialog(context),
                 child: Center(
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(28),

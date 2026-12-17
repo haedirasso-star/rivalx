@@ -34,7 +34,16 @@ class _ShellState extends State<Shell> {
       try {
         final socket = await app.socket();
         _notes = socket.onNotification.listen((n) {
-          if (n['code'] != RxConfig.notifyCoins || !mounted) return;
+          if (!mounted) return;
+          if (n['code'] == 120) {
+            // the opponent joined a challenge this player was waiting on
+            HapticFeedback.heavyImpact();
+            final c = n['content'] as Map<String, dynamic>;
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${context.s.t('opponent_found')} ${c['opponent'] ?? ''}')));
+            app.refreshProfile();
+            return;
+          }
+          if (n['code'] != RxConfig.notifyCoins) return;
           final c = n['content'] as Map<String, dynamic>;
           HapticFeedback.heavyImpact();
           final s = context.s;

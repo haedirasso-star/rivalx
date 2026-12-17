@@ -65,6 +65,11 @@ jobs:
       - name: Dashboard staff (separate from players, setup code, invites, lockout)
         working-directory: server/modules
         run: node test/staff.mjs
+      - name: Integrity check (tampering with balances or the audit log is detected)
+        working-directory: server/modules
+        env:
+          RX_DB: postgresql://nakama:test@127.0.0.1:5432/nakama
+        run: node test/integrity.mjs
       - name: Build the Render image and start it like Render does
         run: |
           docker logs nakama > /tmp/nakama.log 2>&1; docker rm -f nakama  # free its ports first

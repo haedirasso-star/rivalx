@@ -188,10 +188,8 @@ function rpcTreasuryGrant(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
     at: Date.now(),
     balanceAfter: rxBalance(nk, target.userId),
   };
-  // Audit keys sort by time; entries are written once and never updated.
-  var auditKey = String(9999999999999 - entry.at) + '-' + entry.id.substr(0, 8);
-  nk.storageWrite([
-    { collection: TR_AUDIT, key: auditKey, userId: RX.SYSTEM_USER, value: entry, version: '*', permissionRead: 0, permissionWrite: 0 },
+  // Audit keys sort by time; entries are written once, chained, and never updated.
+  auWrite(nk, entry as any, [
     { collection: TR_REQUESTS, key: requestId, userId: RX.SYSTEM_USER, value: { by: by, at: entry.at, state: 'done', entry: entry }, permissionRead: 0, permissionWrite: 0 },
   ]);
   if (amount > 0) {

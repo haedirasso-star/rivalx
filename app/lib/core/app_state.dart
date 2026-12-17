@@ -46,6 +46,24 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  /// The player's drawn avatar id ('' = initials).
+  String get avatar => (profile?['avatar'] ?? '') as String;
+
+  /// Avatars from the content server (built-in list until it arrives).
+  List<Map<String, dynamic>> get avatars {
+    final list = ((content?['avatars'] as List?) ?? const []).whereType<Map>().map((a) => a.cast<String, dynamic>()).toList();
+    if (list.isNotEmpty) return list;
+    const ids = ['fox', 'cat', 'bear', 'panda', 'robot', 'alien', 'ninja', 'astronaut', 'owl', 'tiger', 'frog', 'penguin'];
+    return [for (final id in ids) {'id': id, 'image': 'https://haedirasso-star.github.io/rivalx/content/avatars/$id.png'}];
+  }
+
+  String avatarUrl(String id) {
+    for (final a in avatars) {
+      if (a['id'] == id) return (a['image'] ?? '') as String;
+    }
+    return '';
+  }
+
   List<Map<String, dynamic>> get banners =>
       ((content?['banners'] as List?) ?? const []).whereType<Map>().map((b) => b.cast<String, dynamic>()).where((b) => (b['image'] ?? '') != '').toList();
 

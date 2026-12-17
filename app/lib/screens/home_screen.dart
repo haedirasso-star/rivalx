@@ -180,21 +180,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
           const SizedBox(height: RxSpace.xl),
 
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: RxSpace.l),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              SectionLabel(s.t('fair_title')),
-              Panel(
-                child: Column(children: [
-                  _FairRow(n: '1', text: s.t('fair_3')),
-                  const Divider(height: 24),
-                  _FairRow(n: '2', text: s.t('fair_2')),
-                  const Divider(height: 24),
-                  _FairRow(n: '3', text: s.t('fair_1')),
-                ]),
-              ),
-            ]),
-          ),
         ]),
       ),
     );
@@ -279,20 +264,6 @@ class _BannersState extends State<_Banners> {
             ),
         ]),
       ],
-    ]);
-  }
-}
-
-class _FairRow extends StatelessWidget {
-  const _FairRow({required this.n, required this.text});
-  final String n;
-  final String text;
-  @override
-  Widget build(BuildContext context) {
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(n, style: RxText.score(22, color: RxColors.flare)),
-      const SizedBox(width: 14),
-      Expanded(child: Text(text, style: RxText.body(14))),
     ]);
   }
 }

@@ -6,6 +6,7 @@ import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'challenge_screen.dart';
+import 'search_screen.dart';
 
 /// Challenges for games played outside RivalX, judged by reports, evidence and referees.
 class ArenaScreen extends StatefulWidget {
@@ -49,15 +50,12 @@ class _ArenaScreenState extends State<ArenaScreen> {
   }
 
   Future<void> _create() async {
-    final created = await showModalBottomSheet<Map<String, dynamic>>(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _CreateSheet(initialGame: _game ?? AppScope.read(context).games.first.id),
+      builder: (_) => _CreateSheet(initialGame: _game ?? AppScope.read(context).games.first.id, parentContext: context),
     );
-    if (created != null && mounted) {
-      await AppScope.read(context).refreshProfile();
-      _open(created);
-    }
+    if (mounted) _load();
   }
 
   @override
@@ -164,8 +162,9 @@ class ChallengeTile extends StatelessWidget {
 }
 
 class _CreateSheet extends StatefulWidget {
-  const _CreateSheet({required this.initialGame});
+  const _CreateSheet({required this.initialGame, required this.parentContext});
   final String initialGame;
+  final BuildContext parentContext;
   @override
   State<_CreateSheet> createState() => _CreateSheetState();
 }
@@ -174,23 +173,15 @@ class _CreateSheetState extends State<_CreateSheet> {
   late String _game = widget.initialGame;
   int? _stake;
   String? _mode;
-  bool _busy = false;
-
   Future<void> _submit() async {
     final g = AppScope.read(context).game(_game);
     if (g == null) return;
-    setState(() => _busy = true);
+    final parent = widget.parentContext;
+    Navigator.of(context).pop();
     try {
-      final res = await AppScope.read(context).rpc('challenge_create', {
-        'game': _game,
-        'stake': _stake ?? g.stakes.first,
-        if (g.modes.isNotEmpty) 'mode': _mode ?? g.modes.first.id,
-      });
-      if (mounted) Navigator.of(context).pop(res);
+      await startChallenge(parent, game: _game, stake: _stake ?? g.stakes.first, mode: g.modes.isNotEmpty ? (_mode ?? g.modes.first.id) : null);
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _busy = false);
-      showError(context, e);
+      if (parent.mounted) showError(parent, e);
     }
   }
 
@@ -239,7 +230,7 @@ class _CreateSheetState extends State<_CreateSheet> {
         const SizedBox(height: RxSpace.m),
         Text(s.t('warning_false'), style: RxText.body(12, color: RxColors.muted)),
         const SizedBox(height: RxSpace.xl),
-        RxButton(label: s.t('create'), loading: _busy, onPressed: _submit),
+        RxButton(label: s.t('start_challenge'), onPressed: _submit),
       ]),
     );
   }

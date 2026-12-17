@@ -213,7 +213,46 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
     rxRelease(nk, userId, ch.stake, { reason: 'refund_race', ref: 'ch:' + ch.id });
     throw e;
   }
+  try {
+    // tell the waiting player their opponent is here
+    nk.notificationSend(ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game }, 120, null, true);
+  } catch (e) {}
   return JSON.stringify(chView(ch, userId, false));
+}
+
+// "Start a challenge": joins the oldest waiting player with the same game, match type and
+// entry; if nobody is waiting, opens a challenge and the player waits to be found.
+function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  var req = rxParse(payload);
+  var game = String(req.game || '');
+  var stake = parseInt(req.stake, 10);
+  rxRequireVerified(nk, userId);
+  if (!rxStakeAllowed(stake)) throw rxError(ERR.INVALID, 'stake not allowed');
+  var picked = ctCheckChallenge(nk, game, String(req.mode || ''), stake);
+  var mode = picked.mode ? String(picked.mode.id) : '';
+  var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+  var waiting: Challenge[] = [];
+  for (var i = 0; i < objs.length; i++) {
+    var c = objs[i].value as Challenge;
+    if (c.status !== 'open' || c.game !== game || c.stake !== stake || (c.mode || '') !== mode) continue;
+    if (c.creatorId === userId) return JSON.stringify({ matched: false, challenge: chView(c, userId, false) }); // already searching
+    waiting.push(c);
+  }
+  waiting.sort(function (a, b) {
+    return a.createdAt - b.createdAt;
+  });
+  for (var w = 0; w < waiting.length; w++) {
+    try {
+      var accepted = JSON.parse(rpcChallengeAccept(ctx, logger, nk, JSON.stringify({ id: waiting[w].id })));
+      return JSON.stringify({ matched: true, challenge: accepted });
+    } catch (e) {
+      if (String((e as any).message || e).indexOf('not enough coins') !== -1) throw e;
+      // someone else took it a moment earlier: try the next one
+    }
+  }
+  var created = JSON.parse(rpcChallengeCreate(ctx, logger, nk, JSON.stringify({ game: game, mode: mode, stake: stake })));
+  return JSON.stringify({ matched: false, challenge: created });
 }
 
 function rpcChallengeCancel(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {

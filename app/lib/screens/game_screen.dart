@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'arena_screen.dart';
 import 'challenge_screen.dart';
+import 'search_screen.dart';
 
 /// One game: its background, what it is, how to join a challenge, the match types and
 /// entries, and the challenges open for it right now.
@@ -51,14 +52,7 @@ class _GameScreenState extends State<GameScreen> {
     setState(() => _busy = true);
     try {
       final modes = g.modes;
-      final res = await app.rpc('challenge_create', {
-        'game': g.id,
-        'stake': stake,
-        if (modes.isNotEmpty) 'mode': _mode ?? modes.first.id,
-      });
-      await app.refreshProfile();
-      if (!mounted) return;
-      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: res['id'] as String)));
+      await startChallenge(context, game: g.id, stake: stake, mode: modes.isNotEmpty ? (_mode ?? modes.first.id) : null);
       _load();
     } catch (e) {
       if (mounted) showError(context, e);

@@ -8,7 +8,6 @@ import '../core/nakama.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/intro.dart';
-import '../widgets/server_dialog.dart';
 import 'auth/auth_flow.dart';
 import 'auth/welcome_screen.dart';
 
@@ -94,33 +93,14 @@ class _SplashScreenState extends State<SplashScreen> {
           padding: const EdgeInsets.all(RxSpace.xl),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onLongPress: () async {
-                  if (await showServerDialog(context)) _start();
-                },
-                child: RivalXIntro(onDone: () {
-                  if (!_intro.isCompleted && mounted) setState(_intro.complete);
-                }),
-              ),
+              child: RivalXIntro(onDone: () {
+                if (!_intro.isCompleted && mounted) setState(_intro.complete);
+              }),
             ),
             if (_failed) ...[
               Text(s.t('server_down'), textAlign: TextAlign.center, style: RxText.display(20)),
-              const SizedBox(height: 6),
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: Text(AppScope.of(context).serverLabel, textAlign: TextAlign.center, style: RxText.mono(12, color: RxColors.muted)),
-              ),
               const SizedBox(height: RxSpace.l),
               RxButton(label: s.t('retry'), onPressed: _start),
-              const SizedBox(height: RxSpace.m),
-              RxButton(
-                label: s.t('server_title'),
-                secondary: true,
-                onPressed: () async {
-                  if (await showServerDialog(context)) _start();
-                },
-              ),
             ] else
               AnimatedOpacity(
                 opacity: _intro.isCompleted ? 1 : 0,

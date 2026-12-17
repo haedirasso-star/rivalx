@@ -136,6 +136,30 @@ assert.equal(withMode.mode, 'wingman_2v2');
 await rpc(P, 'challenge_cancel', { id: withMode.id });
 ok('games, match types and entries come from the content; ludo is off; each game has its how-to steps');
 
+// Start a challenge = search: the first waits, the next with the same game/type/entry is matched at once.
+const QA = await player(`qa_${tag}@rivalx.test`, 'qa_' + tag);
+const QB = await player(`qb_${tag}@rivalx.test`, 'qb_' + tag);
+await fund(O, QA, 500); await fund(O, QB, 500);
+const qa = await rpc(QA, 'challenge_quick', { game: 'pool8', mode: 'best_of_3', stake: 250 });
+assert.strictEqual(qa.matched, false);
+assert.strictEqual((await rpc(QA, 'challenge_quick', { game: 'pool8', mode: 'best_of_3', stake: 250 })).challenge.id, qa.challenge.id);
+const other = await rpc(QB, 'challenge_quick', { game: 'pool8', mode: 'match_1v1', stake: 250 });
+assert.strictEqual(other.matched, false); // different match type: not paired
+await rpc(QB, 'challenge_cancel', { id: other.challenge.id });
+const qb = await rpc(QB, 'challenge_quick', { game: 'pool8', mode: 'best_of_3', stake: 250 });
+assert.strictEqual(qb.matched, true);
+assert.strictEqual(qb.challenge.id, qa.challenge.id);
+assert.strictEqual((await rpc(QA, 'challenge_get', { id: qa.challenge.id })).status, 'live');
+await balanced('after quick match');
+ok('start challenge searches: same game, match type and entry are paired at once; others wait');
+
+// Drawn avatars only
+await rpc(QA, 'profile_update', { avatar: 'fox' });
+assert.strictEqual((await rpc(QA, 'profile_get')).avatar, 'fox');
+assert.match((await call(QA, 'profile_update', { avatar: 'https://evil.example/me.jpg' })).body.message, /unknown avatar/);
+assert((await rpc(QA, 'content_get')).content.avatars.length >= 12);
+ok('players pick one of our drawn avatars; any other picture is refused');
+
 const audit = await rpc(O, 'treasury_audit');
 const kinds = new Set(audit.entries.map((e) => e.kind));
 for (const k of ['mint', 'gift', 'distributor_gift', 'ban', 'unban', 'staff', 'content']) assert(kinds.has(k), 'audit has ' + k);

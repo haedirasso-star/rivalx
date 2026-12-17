@@ -25,6 +25,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('challenge_get', rpcChallengeGet);
   initializer.registerRpc('challenge_accept', rpcChallengeAccept);
   initializer.registerRpc('challenge_cancel', rpcChallengeCancel);
+  initializer.registerRpc('challenge_quick', rpcChallengeQuick);
   initializer.registerRpc('challenge_report', rpcChallengeReport);
   initializer.registerRpc('admin_disputes', rpcAdminDisputes);
   initializer.registerRpc('admin_resolve', rpcAdminResolve);
@@ -42,6 +43,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('admin_user_ban', rpcAdminUserBan);
   initializer.registerRpc('admin_challenges', rpcAdminChallenges);
   initializer.registerRpc('admin_matches', rpcAdminMatches);
+  initializer.registerRpc('bank_integrity', rpcBankIntegrity);
   initializer.registerRpc('staff_list', rpcStaffList);
   initializer.registerRpc('staff_save', rpcStaffSave);
   initializer.registerRpc('staff_invite', rpcStaffInvite);

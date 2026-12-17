@@ -132,20 +132,27 @@ class Panel extends StatelessWidget {
 }
 
 /// Initials avatar with a colour ring.
+/// Player picture: one of the drawn RivalX avatars, or initials.
 class Avatar extends StatelessWidget {
-  const Avatar({super.key, required this.name, this.size = 44, this.ring = RxColors.line});
+  const Avatar({super.key, required this.name, this.avatar = '', this.size = 44, this.ring = RxColors.line});
   final String name;
+  final String avatar;
   final double size;
   final Color ring;
   @override
   Widget build(BuildContext context) {
     final initials = name.isEmpty ? '?' : name.substring(0, name.length >= 2 ? 2 : 1).toUpperCase();
+    final letters = Center(child: Text(initials, style: RxText.score(size * 0.38)));
+    final url = avatar.isEmpty ? '' : AppScope.of(context).avatarUrl(avatar);
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(color: RxColors.surface2, shape: BoxShape.circle, border: Border.all(color: ring, width: 2)),
-      alignment: Alignment.center,
-      child: Text(initials, style: RxText.score(size * 0.38)),
+      child: ClipOval(
+        child: url.isEmpty
+            ? letters
+            : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => letters, loadingBuilder: (_, child, p) => p == null ? child : letters),
+      ),
     );
   }
 }

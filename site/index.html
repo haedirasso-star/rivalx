@@ -495,11 +495,28 @@ RENDER.bank = async () => {
       <div class="card"><div class="k">رجعت للاحتياطي كرسوم</div><div class="v">${fmt(b.feesTotal)}<small>${esc(S.cur)}</small></div></div>
       <div class="card"><div class="k">رجعت بالتصحيح</div><div class="v">${fmt(b.returnedTotal)}<small>${esc(S.cur)}</small></div></div>
     </div>
-    ${has('owner') ? `<h2>سكّ كمية جديدة (للمالك فقط)</h2>
+    <h2>فحص النزاهة</h2>
+    <div class="card"><p class="muted" style="margin-top:0">يفحص ثلاثة أشياء: معادلة البنك، ورصيد كل حساب مقابل سجل حركاته، وسلسلة سجل العمليات (كل عملية مختومة ببصمة العملية التي قبلها، فأي تعديل أو حذف ولو مباشرة في قاعدة البيانات يكسر السلسلة).</p>
+      <button class="btn sec" id="igo">افحص الآن</button><div id="ires" style="margin-top:12px"></div></div>
+        ${has('owner') ? `<h2>سكّ كمية جديدة (للمالك فقط)</h2>
       <div class="card"><p class="muted" style="margin-top:0">تزيد الكمية الكلية والاحتياطي بنفس المقدار. استخدمها عند بداية موسم أو بطولة كبيرة.</p>
       <div class="grid g2"><div class="field"><label>الكمية (${esc(S.cur)})</label><input id="ma" class="ltr" type="number" step="1"></div>
       <div class="field"><label>السبب</label><input id="mn" placeholder="مثال: رصيد الموسم الأول"></div></div>
       <button class="btn" id="mgo">سكّ</button></div>` : ''}`;
+  $('#igo').onclick = async () => {
+    $('#igo').disabled = true; $('#ires').innerHTML = '<span class="muted">جارٍ الفحص…</span>';
+    try {
+      const r = await call('bank_integrity');
+      const line = (ok, t) => `<div style="margin:6px 0">${ok ? '<span class="badge ok">✓</span>' : '<span class="badge bad">✗</span>'} ${t}</div>`;
+      $('#ires').innerHTML = (r.ok ? '<div class="badge ok" style="font-size:14px">✓ كل شيء سليم</div>' : '<div class="badge bad" style="font-size:14px">✗ يوجد خلل — راجع التفاصيل</div>')
+        + line(r.bank.balanced, `معادلة البنك ${r.bank.balanced ? 'متطابقة' : 'فيها فرق ' + fmt(r.bank.difference)}`)
+        + line(!r.badWallets.length, `${fmt(r.accountsChecked)} حساب: ${r.badWallets.length ? r.badWallets.length + ' لا يطابق سجله' : 'كلها تطابق سجلاتها'}`)
+        + (r.badWallets.length ? `<div class="tbl"><table><tbody>${r.badWallets.map((w) => `<tr><td class="ltr">${esc(w.username)}</td><td class="num">الرصيد ${fmt(w.balance)}</td><td class="num">السجل ${fmt(w.ledger)}</td></tr>`).join('')}</tbody></table></div>` : '')
+        + line(r.chain.intact, r.chain.intact ? `سلسلة السجل سليمة (${fmt(r.chain.entries)} عملية مختومة)` : `السلسلة مكسورة عند: ${esc(r.chain.broken.kind || '')} ${esc(r.chain.broken.note || '')} ${r.chain.broken.at ? when(r.chain.broken.at) : ''}`)
+        + `<div class="muted" style="font-size:12px">استغرق ${r.ms} ms</div>`;
+    } catch (e) { $('#ires').innerHTML = ''; toast(e.message, true); }
+    $('#igo').disabled = false;
+  };
   if (has('owner')) {
     let rid = reqId('mint');
     $('#mgo').onclick = async () => {
@@ -774,6 +791,7 @@ const DEMO = (() => {
       return { bank: recount(), users: { total: users.length, today: 2, banned: users.filter((u) => u.banned).length }, challenges: c, liveMatches: 0, recent: audit.slice(0, 10) };
     },
     bank_status: () => recount(),
+    bank_integrity: () => ({ ok: true, bank: recount(), accountsChecked: users.length + team.length + 1, badWallets: [], chain: { entries: audit.length, legacy: 0, intact: true, broken: null }, ms: 38 }),
     bank_mint: (b) => { bank.supply += b.amount; log({ kind: 'mint', amount: b.amount, note: b.note }); return {}; },
     admin_user_search: (b) => { const q = (b.query || '').toLowerCase(); return { users: users.filter((u) => !q || u.username.includes(q) || u.email.includes(q) || u.userId.includes(q)) }; },
     admin_user_get: (b) => {

@@ -15,8 +15,7 @@ function adAudit(nk: nkruntime.Nakama, ctx: nkruntime.Context, kind: string, fie
     at: at,
   };
   for (var k in fields) entry[k] = fields[k];
-  var key = String(9999999999999 - at) + '-' + String(entry.id).substr(0, 8);
-  nk.storageWrite([{ collection: TR_AUDIT, key: key, userId: RX.SYSTEM_USER, value: entry, version: '*', permissionRead: 0, permissionWrite: 0 }]);
+  auWrite(nk, entry, []);
 }
 
 // Claims a request id once; returns the earlier result if it was already done.

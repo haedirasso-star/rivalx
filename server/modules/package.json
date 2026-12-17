@@ -1,0 +1,16 @@
+{
+  "name": "rivalx-server-modules",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RivalX game server logic for Nakama (TypeScript runtime)",
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && node test/run.js"
+  },
+  "dependencies": {
+    "nakama-runtime": "github:heroiclabs/nakama-common"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0"
+  }
+}

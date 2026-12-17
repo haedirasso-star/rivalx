@@ -1,0 +1,17 @@
+# Nakama settings for RivalX. Secrets are passed by docker-compose from .env, not stored here.
+name: rivalx-1
+logger:
+  level: INFO
+session:
+  token_expiry_sec: 7200          # 2 hours; the app refreshes before expiry
+  refresh_token_expiry_sec: 2592000 # 30 days
+socket:
+  max_message_size_bytes: 4096
+  max_request_size_bytes: 131072
+runtime:
+  js_entrypoint: index.js
+match:
+  max_empty_sec: 60
+matchmaker:
+  interval_sec: 2
+  max_intervals: 30

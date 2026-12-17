@@ -1,0 +1,44 @@
+name: Server tests
+on:
+  push:
+    paths: ["server/**", ".github/workflows/server.yml"]
+  pull_request:
+    paths: ["server/**"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: nakama
+          POSTGRES_USER: nakama
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U nakama" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build and unit-test the game logic
+        working-directory: server/modules
+        run: |
+          npm ci || npm install
+          npm test
+      - name: Check the committed build is up to date
+        run: git diff --exit-code server/modules/build/index.js
+      - name: Start Nakama with the RivalX modules
+        run: |
+          docker run -d --name nakama --network host \
+            -v ${{ github.workspace }}/server/modules/build:/nakama/data/modules \
+            --entrypoint /bin/sh heroiclabs/nakama:3.25.0 -ecx \
+            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --database.address nakama:test@127.0.0.1:5432/nakama --runtime.js_entrypoint index.js --session.token_expiry_sec 7200"
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:7350/healthcheck && break; sleep 2; done
+      - name: End-to-end test (matchmaking, full Ludo game, coins, challenges)
+        working-directory: server/modules
+        run: node test/integration.mjs http://127.0.0.1:7350 defaultkey
+      - if: failure()
+        run: docker logs nakama | tail -100

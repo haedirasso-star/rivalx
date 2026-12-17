@@ -1,0 +1,55 @@
+// RivalX server configuration.
+// Every value here is read by the server only; clients never decide coins or results.
+
+var RX = {
+  SYSTEM_USER: '00000000-0000-0000-0000-000000000000',
+
+  // Economy
+  CURRENCY: 'coins',
+  WELCOME_COINS: 500,
+  DAILY_COINS: 100,
+  RAKE_PERCENT: 10, // platform fee burned from every pot (keeps the coin supply healthy)
+  ALLOWED_STAKES: [0, 50, 100, 250, 500, 1000],
+
+  // Ludo realtime match
+  LUDO_TICK_RATE: 5,
+  LUDO_JOIN_TIMEOUT_MS: 30000,
+  LUDO_TURN_MS: 15000,
+  LUDO_DISCONNECT_GRACE_MS: 30000,
+  LUDO_MAX_TIMEOUTS: 3,
+
+  // External games (played outside RivalX, judged by evidence)
+  REPORT_WINDOW_MS: 2 * 60 * 60 * 1000, // players have 2h after accepting to report
+  VOID_AFTER_MS: 24 * 60 * 60 * 1000, // no reports at all for 24h after the window: refund both
+
+  // Trust score
+  TRUST_START: 100,
+  TRUST_FALSE_REPORT_PENALTY: 15,
+  TRUST_MIN_FOR_CHALLENGES: 40,
+
+  // Ratings
+  RATING_START: 1000,
+};
+
+// Games RivalX supports and how each one is judged.
+//  level 1 = built inside RivalX, server-authoritative
+//  level 2 = official API (none connected yet)
+//  level 3 = played outside, judged by both players' reports + evidence + referee
+var RX_GAMES: { [id: string]: { name: string; level: number; mode: string; players: number } } = {
+  ludo: { name: 'Ludo', level: 1, mode: 'realtime', players: 2 },
+  domino: { name: 'Domino', level: 1, mode: 'coming_soon', players: 2 },
+  cards: { name: 'Cards', level: 1, mode: 'coming_soon', players: 4 },
+  pubgm: { name: 'PUBG Mobile', level: 3, mode: 'challenge', players: 2 },
+  efootball: { name: 'eFootball', level: 3, mode: 'challenge', players: 2 },
+  freefire: { name: 'Free Fire', level: 3, mode: 'challenge', players: 2 },
+};
+
+// Realtime match op codes (the Flutter app uses the same numbers).
+var OP = {
+  STATE: 1,
+  ROLL: 2,
+  MOVE: 3,
+  GAME_OVER: 4,
+  ERROR: 5,
+  ABORTED: 6,
+};

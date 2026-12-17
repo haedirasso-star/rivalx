@@ -1,0 +1,5 @@
+# Caddy gets a free HTTPS certificate for your domain and forwards API + websocket traffic to Nakama.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy nakama:7350
+}

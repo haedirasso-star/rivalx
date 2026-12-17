@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "es5",
+    "lib": ["es5"],
+    "outFile": "./build/index.js",
+    "typeRoots": ["./node_modules"],
+    "types": ["nakama-runtime"],
+    "strict": true,
+    "noImplicitAny": true,
+    "removeComments": false
+  },
+  "include": ["src/**/*.ts"]
+}

@@ -1,0 +1,294 @@
+// RPCs for external-game challenges. Challenges are owned by the system user and are not
+// readable by clients directly, so room passwords and reports stay private.
+
+var CH_COLLECTION = 'challenges';
+
+function chLoad(nk: nkruntime.Nakama, id: string): { ch: Challenge; version: string } {
+  var objs = nk.storageRead([{ collection: CH_COLLECTION, key: id, userId: RX.SYSTEM_USER }]);
+  if (objs.length === 0) throw rxError(ERR.NOT_FOUND, 'challenge not found');
+  return { ch: objs[0].value as Challenge, version: objs[0].version };
+}
+
+// Optimistic write: fails if someone else changed the challenge since we read it.
+function chSave(nk: nkruntime.Nakama, ch: Challenge, version: string): void {
+  try {
+    nk.storageWrite([
+      { collection: CH_COLLECTION, key: ch.id, userId: RX.SYSTEM_USER, value: ch, version: version, permissionRead: 0, permissionWrite: 0 },
+    ]);
+  } catch (e) {
+    throw rxError(ERR.ABORTED, 'challenge changed, try again');
+  }
+}
+
+// Apply any decision that is due (agreement, timeout). Saves first, then moves coins,
+// so a challenge can never be paid twice.
+function chApply(nk: nkruntime.Nakama, logger: nkruntime.Logger, ch: Challenge, version: string): Challenge {
+  var d = challengeEvaluate(ch, Date.now());
+  if (d.action === 'none') return ch;
+  if (d.action === 'dispute') {
+    ch.status = 'disputed';
+    chSave(nk, ch, version);
+    return ch;
+  }
+  if (d.action === 'resolve') {
+    ch.status = 'resolved';
+    ch.winnerId = d.winnerId;
+    ch.resolvedBy = d.by;
+    ch.resolvedAt = Date.now();
+    chSave(nk, ch, version);
+    rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], ch.winnerId);
+    return ch;
+  }
+  if (d.action === 'void') {
+    ch.status = 'void';
+    ch.resolvedBy = d.by;
+    ch.resolvedAt = Date.now();
+    chSave(nk, ch, version);
+    rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_void');
+  }
+  return ch;
+}
+
+// What a given user may see of a challenge.
+function chView(ch: Challenge, viewerId: string, admin: boolean): { [k: string]: any } {
+  var isPlayer = viewerId === ch.creatorId || viewerId === ch.opponentId;
+  var reported: { [k: string]: boolean } = {};
+  reported[ch.creatorId] = !!ch.reports[ch.creatorId];
+  if (ch.opponentId) reported[ch.opponentId] = !!ch.reports[ch.opponentId];
+  var showReports = admin || ch.status === 'disputed' || ch.status === 'resolved';
+  return {
+    id: ch.id,
+    game: ch.game,
+    stake: ch.stake,
+    prize: rxPrize(ch.stake, 2),
+    status: ch.status,
+    creator: { userId: ch.creatorId, username: ch.creatorName },
+    opponent: ch.opponentId ? { userId: ch.opponentId, username: ch.opponentName } : null,
+    room: isPlayer && ch.status === 'live' ? { name: ch.roomName, password: ch.roomPassword } : null,
+    createdAt: ch.createdAt,
+    reportDeadline: ch.reportDeadline,
+    reported: reported,
+    myReport: ch.reports[viewerId] || null,
+    reports: showReports && (isPlayer || admin) ? ch.reports : null,
+    winnerId: ch.winnerId || null,
+    resolvedBy: ch.resolvedBy || null,
+    isMine: isPlayer,
+  };
+}
+
+function rxTrust(nk: nkruntime.Nakama, userId: string): { trust: number; version: string } {
+  var objs = nk.storageRead([{ collection: 'profile', key: 'main', userId: userId }]);
+  if (objs.length === 0) return { trust: RX.TRUST_START, version: '*' };
+  var t = objs[0].value['trust'];
+  return { trust: typeof t === 'number' ? t : RX.TRUST_START, version: objs[0].version };
+}
+
+function rxAdjustTrust(nk: nkruntime.Nakama, userId: string, delta: number): void {
+  for (var attempt = 0; attempt < 3; attempt++) {
+    var cur = rxTrust(nk, userId);
+    var next = Math.max(0, Math.min(100, cur.trust + delta));
+    try {
+      nk.storageWrite([
+        { collection: 'profile', key: 'main', userId: userId, value: { trust: next }, version: cur.version, permissionRead: 2, permissionWrite: 0 },
+      ]);
+      return;
+    } catch (e) {}
+  }
+}
+
+function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  var req = rxParse(payload);
+  var game = String(req.game || '');
+  var stake = parseInt(req.stake, 10);
+  if (!RX_GAMES[game] || RX_GAMES[game].mode !== 'challenge') throw rxError(ERR.INVALID, 'game not available for challenges');
+  if (!rxStakeAllowed(stake)) throw rxError(ERR.INVALID, 'stake not allowed');
+  if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES) throw rxError(ERR.PERMISSION, 'trust score too low');
+
+  var open = 0;
+  var list = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100);
+  var objs = list.objects || [];
+  for (var i = 0; i < objs.length; i++) {
+    var c = objs[i].value as Challenge;
+    if (c.creatorId === userId && (c.status === 'open' || c.status === 'live')) open++;
+  }
+  if (open >= 3) throw rxError(ERR.FAILED_PRECONDITION, 'you already have 3 active challenges');
+
+  var id = nk.uuidv4();
+  try {
+    rxDebit(nk, userId, stake, { reason: 'escrow', ref: 'ch:' + id, game: game });
+  } catch (e) {
+    throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
+  }
+  var ch: Challenge = {
+    id: id,
+    game: game,
+    stake: stake,
+    status: 'open',
+    creatorId: userId,
+    creatorName: ctx.username || rxUsername(nk, userId),
+    opponentId: '',
+    opponentName: '',
+    roomName: '',
+    roomPassword: '',
+    createdAt: Date.now(),
+    acceptedAt: 0,
+    reportDeadline: 0,
+    reports: {},
+    winnerId: '',
+    resolvedBy: '',
+    resolvedAt: 0,
+  };
+  try {
+    chSave(nk, ch, '*');
+  } catch (e) {
+    rxCredit(nk, userId, stake, { reason: 'refund_error', ref: 'ch:' + id });
+    throw e;
+  }
+  return JSON.stringify(chView(ch, userId, false));
+}
+
+function rpcChallengeList(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  var req = rxParse(payload);
+  var filter = String(req.filter || 'open'); // open | mine
+  var game = String(req.game || '');
+  var out: any[] = [];
+  var list = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100);
+  var objs = list.objects || [];
+  for (var i = 0; i < objs.length; i++) {
+    var ch = objs[i].value as Challenge;
+    try {
+      ch = chApply(nk, logger, ch, objs[i].version);
+    } catch (e) {}
+    var mine = ch.creatorId === userId || ch.opponentId === userId;
+    if (game && ch.game !== game) continue;
+    if (filter === 'open' && ch.status !== 'open') continue;
+    if (filter === 'mine' && !mine) continue;
+    out.push(chView(ch, userId, false));
+  }
+  out.sort(function (a, b) {
+    return b.createdAt - a.createdAt;
+  });
+  return JSON.stringify({ challenges: out });
+}
+
+function rpcChallengeGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  var req = rxParse(payload);
+  var loaded = chLoad(nk, String(req.id || ''));
+  var ch = chApply(nk, logger, loaded.ch, loaded.version);
+  return JSON.stringify(chView(ch, userId, rxIsAdmin(ctx, userId)));
+}
+
+function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  var req = rxParse(payload);
+  var loaded = chLoad(nk, String(req.id || ''));
+  var ch = loaded.ch;
+  if (ch.status !== 'open') throw rxError(ERR.FAILED_PRECONDITION, 'challenge is no longer open');
+  if (ch.creatorId === userId) throw rxError(ERR.INVALID, 'you cannot accept your own challenge');
+  if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES) throw rxError(ERR.PERMISSION, 'trust score too low');
+
+  var room = challengeRoomCode(nk);
+  ch.status = 'live';
+  ch.opponentId = userId;
+  ch.opponentName = ctx.username || rxUsername(nk, userId);
+  ch.roomName = room.name;
+  ch.roomPassword = room.password;
+  ch.acceptedAt = Date.now();
+  ch.reportDeadline = ch.acceptedAt + RX.REPORT_WINDOW_MS;
+  try {
+    rxDebit(nk, userId, ch.stake, { reason: 'escrow', ref: 'ch:' + ch.id, game: ch.game });
+  } catch (e) {
+    throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
+  }
+  try {
+    chSave(nk, ch, loaded.version); // fails if two people accept at the same moment
+  } catch (e) {
+    rxCredit(nk, userId, ch.stake, { reason: 'refund_race', ref: 'ch:' + ch.id });
+    throw e;
+  }
+  return JSON.stringify(chView(ch, userId, false));
+}
+
+function rpcChallengeCancel(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  var req = rxParse(payload);
+  var loaded = chLoad(nk, String(req.id || ''));
+  var ch = loaded.ch;
+  if (ch.creatorId !== userId) throw rxError(ERR.PERMISSION, 'only the creator can cancel');
+  if (ch.status !== 'open') throw rxError(ERR.FAILED_PRECONDITION, 'only an open challenge can be cancelled');
+  ch.status = 'cancelled';
+  ch.resolvedAt = Date.now();
+  chSave(nk, ch, loaded.version);
+  rxCredit(nk, userId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id });
+  return JSON.stringify(chView(ch, userId, false));
+}
+
+function rpcChallengeReport(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  var req = rxParse(payload);
+  var loaded = chLoad(nk, String(req.id || ''));
+  var ch = loaded.ch;
+  if (ch.status !== 'live') throw rxError(ERR.FAILED_PRECONDITION, 'challenge is not waiting for results');
+  if (userId !== ch.creatorId && userId !== ch.opponentId) throw rxError(ERR.PERMISSION, 'not a player in this challenge');
+  if (ch.reports[userId]) throw rxError(ERR.ALREADY_EXISTS, 'you already reported');
+  var other = userId === ch.creatorId ? ch.opponentId : ch.creatorId;
+  var who = String(req.winner || '');
+  if (who !== 'me' && who !== 'opponent') throw rxError(ERR.INVALID, "winner must be 'me' or 'opponent'");
+  var evidence = String(req.evidenceUrl || '').substr(0, 500);
+  if (evidence && evidence.indexOf('https://') !== 0) throw rxError(ERR.INVALID, 'evidence must be an https link');
+  ch.reports[userId] = {
+    winnerId: who === 'me' ? userId : other,
+    note: String(req.note || '').substr(0, 280),
+    evidenceUrl: evidence,
+    at: Date.now(),
+  };
+  chSave(nk, ch, loaded.version);
+  var fresh = chLoad(nk, ch.id);
+  ch = chApply(nk, logger, fresh.ch, fresh.version);
+  return JSON.stringify(chView(ch, userId, false));
+}
+
+// Referee tools. Referees are the user ids listed in the RIVALX_ADMINS runtime variable.
+function rpcAdminDisputes(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  if (!rxIsAdmin(ctx, userId)) throw rxError(ERR.PERMISSION, 'referees only');
+  var out: any[] = [];
+  var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+  for (var i = 0; i < objs.length; i++) {
+    var ch = objs[i].value as Challenge;
+    if (ch.status === 'disputed') out.push(chView(ch, userId, true));
+  }
+  return JSON.stringify({ challenges: out });
+}
+
+function rpcAdminResolve(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  if (!rxIsAdmin(ctx, userId)) throw rxError(ERR.PERMISSION, 'referees only');
+  var req = rxParse(payload);
+  var loaded = chLoad(nk, String(req.id || ''));
+  var ch = loaded.ch;
+  if (ch.status !== 'disputed' && ch.status !== 'live') throw rxError(ERR.FAILED_PRECONDITION, 'nothing to resolve');
+  var winner = String(req.winnerId || '');
+  if (winner === 'void') {
+    ch.status = 'void';
+    ch.resolvedBy = 'referee_void';
+    ch.resolvedAt = Date.now();
+    chSave(nk, ch, loaded.version);
+    rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_referee');
+  } else {
+    if (winner !== ch.creatorId && winner !== ch.opponentId) throw rxError(ERR.INVALID, 'winnerId must be a player or void');
+    ch.status = 'resolved';
+    ch.winnerId = winner;
+    ch.resolvedBy = 'referee';
+    ch.resolvedAt = Date.now();
+    chSave(nk, ch, loaded.version);
+    rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winner);
+    var liars = challengeFalseReporters(ch, winner);
+    for (var i = 0; i < liars.length; i++) rxAdjustTrust(nk, liars[i], -RX.TRUST_FALSE_REPORT_PENALTY);
+  }
+  logger.info('referee %s resolved %s -> %s', userId, ch.id, winner);
+  return JSON.stringify(chView(ch, userId, true));
+}

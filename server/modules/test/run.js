@@ -1,0 +1,183 @@
+// Unit tests for the pure game logic. Run: npm test
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+
+const code = fs.readFileSync(path.join(__dirname, '..', 'build', 'index.js'), 'utf8');
+const sandbox = {};
+vm.createContext(sandbox);
+vm.runInContext(code, sandbox);
+const S = sandbox;
+
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed++;
+  console.log('  ok  ' + name);
+}
+
+console.log('Ludo rules');
+test('a token needs a 6 to leave the yard', () => {
+  const st = S.ludoNew(2);
+  S.ludoApplyRoll(st, 3);
+  assert.strictEqual(st.turn, 1, 'no move possible, turn passes');
+  assert.strictEqual(st.lastEvent, 'no_moves');
+  S.ludoApplyRoll(st, 6);
+  assert.strictEqual(st.phase, 'move');
+  S.ludoApplyMove(st, 0);
+  assert.strictEqual(st.tokens[1][0], 0);
+  assert.strictEqual(st.phase, 'roll', 'a six gives another roll');
+  assert.strictEqual(st.turn, 1);
+});
+
+test('two-player game uses opposite colours red and yellow', () => {
+  const st = S.ludoNew(2);
+  assert.deepStrictEqual(Array.from(st.colors), [0, 2]);
+  assert.strictEqual(S.ludoAbs(0, 0), 0);
+  assert.strictEqual(S.ludoAbs(2, 0), 26);
+  assert.strictEqual(S.ludoAbs(2, 30), 4);
+  assert.strictEqual(S.ludoAbs(0, 51), -1, 'home column is off the shared track');
+});
+
+test('landing on an opponent captures it and earns a bonus roll', () => {
+  const st = S.ludoNew(2);
+  st.tokens[0][0] = 2; // red at square 2
+  st.tokens[1][0] = 30; // yellow at square (26 + 30) % 52 = 4, not a safe square
+  S.ludoApplyRoll(st, 2);
+  S.ludoApplyMove(st, 0); // red 2 -> 4
+  assert.strictEqual(st.tokens[1][0], -1, 'yellow token sent back to the yard');
+  assert.strictEqual(st.turn, 0, 'capturer rolls again');
+  assert.strictEqual(st.lastEvent, 'captured');
+});
+
+test('no capture on a safe star square', () => {
+  const st = S.ludoNew(2);
+  st.tokens[0][0] = 5; // red square 5
+  st.tokens[1][0] = 34; // yellow square (26+34)%52 = 8, a star
+  S.ludoApplyRoll(st, 3);
+  S.ludoApplyMove(st, 0); // red 5 -> 8
+  assert.strictEqual(st.tokens[1][0], 34, 'yellow is safe');
+  assert.strictEqual(st.turn, 1);
+});
+
+test('home must be reached with an exact roll', () => {
+  const st = S.ludoNew(2);
+  st.tokens[0] = [54, 56, 56, 56];
+  S.ludoApplyRoll(st, 4);
+  assert.strictEqual(st.turn, 1, '54 + 4 overshoots, no legal move');
+  st.turn = 0;
+  st.phase = 'roll';
+  S.ludoApplyRoll(st, 2);
+  S.ludoApplyMove(st, 0);
+  assert.strictEqual(st.winner, 0);
+  assert.strictEqual(st.phase, 'over');
+});
+
+test('three sixes in a row lose the turn', () => {
+  const st = S.ludoNew(2);
+  st.tokens[0][0] = 10;
+  S.ludoApplyRoll(st, 6);
+  S.ludoApplyMove(st, 0);
+  S.ludoApplyRoll(st, 6);
+  S.ludoApplyMove(st, 0);
+  S.ludoApplyRoll(st, 6);
+  assert.strictEqual(st.turn, 1);
+  assert.strictEqual(st.lastEvent, 'three_sixes');
+  assert.strictEqual(st.tokens[0][0], 22, 'the third six is not played');
+});
+
+test('illegal moves are refused', () => {
+  const st = S.ludoNew(2);
+  S.ludoApplyRoll(st, 6);
+  assert.throws(() => S.ludoApplyRoll(st, 4), /not roll phase/);
+  st.tokens[0][0] = -1;
+  st.dice = 5;
+  assert.throws(() => S.ludoApplyMove(st, 0), /illegal/);
+});
+
+test('auto-move prefers a capture', () => {
+  const st = S.ludoNew(2);
+  st.tokens[0] = [10, 40, -1, -1];
+  st.tokens[1][0] = 38; // yellow square (26+38)%52 = 12
+  S.ludoApplyRoll(st, 2);
+  assert.strictEqual(S.ludoAutoMove(st), 0, 'token 0 moves 10 -> 12 and captures');
+});
+
+test('10,000 random games always finish with one winner and valid tokens', () => {
+  let seed = 42;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) % 6) + 1;
+  for (let g = 0; g < 10000; g++) {
+    const players = g % 3 === 0 ? 4 : 2;
+    const st = S.ludoNew(players);
+    let steps = 0;
+    while (st.winner < 0) {
+      if (st.phase === 'roll') S.ludoApplyRoll(st, rnd());
+      if (st.phase === 'move') {
+        const legal = S.ludoLegalMoves(st, st.turn, st.dice);
+        S.ludoApplyMove(st, g % 2 ? S.ludoAutoMove(st) : legal[steps % legal.length]);
+      }
+      for (const toks of st.tokens) for (const t of toks) assert(t >= -1 && t <= 56);
+      if (++steps > 20000) throw new Error('game did not end');
+    }
+  }
+});
+
+console.log('Ratings and coins');
+test('equal players: winner +20, loser -20 for new accounts', () => {
+  const r = S.eloUpdate(1000, 0, 1000, 0, 1);
+  assert.strictEqual(r.a, 1020);
+  assert.strictEqual(r.b, 980);
+});
+test('beating a stronger player is worth more', () => {
+  const upset = S.eloUpdate(1000, 50, 1400, 50, 1);
+  const expected = S.eloUpdate(1400, 50, 1000, 50, 1);
+  assert(upset.a - 1000 > expected.a - 1400);
+});
+test('tiers', () => {
+  assert.strictEqual(S.eloTier(1000), 'bronze');
+  assert.strictEqual(S.eloTier(1500), 'platinum');
+  assert.strictEqual(S.eloTier(2100), 'legend');
+});
+test('prize is the pot minus 10%', () => {
+  assert.strictEqual(S.rxPrize(100, 2), 180);
+  assert.strictEqual(S.rxPrize(50, 4), 180);
+  assert.strictEqual(S.rxPrize(0, 2), 0);
+});
+
+console.log('External-game judging');
+function live(extra) {
+  return Object.assign(
+    { status: 'live', creatorId: 'A', opponentId: 'B', reports: {}, reportDeadline: 1000 },
+    extra || {}
+  );
+}
+test('both players agree: resolved by agreement', () => {
+  const d = S.challengeEvaluate(live({ reports: { A: { winnerId: 'B' }, B: { winnerId: 'B' } } }), 10);
+  assert.strictEqual(d.action, 'resolve');
+  assert.strictEqual(d.winnerId, 'B');
+  assert.strictEqual(d.by, 'agreement');
+});
+test('both claim the win: dispute for a referee', () => {
+  const d = S.challengeEvaluate(live({ reports: { A: { winnerId: 'A' }, B: { winnerId: 'B' } } }), 10);
+  assert.strictEqual(d.action, 'dispute');
+});
+test('one report before the deadline: wait', () => {
+  const d = S.challengeEvaluate(live({ reports: { A: { winnerId: 'A' } } }), 500);
+  assert.strictEqual(d.action, 'none');
+});
+test('one report after the deadline: the report stands', () => {
+  const d = S.challengeEvaluate(live({ reports: { B: { winnerId: 'B' } } }), 1001);
+  assert.strictEqual(d.action, 'resolve');
+  assert.strictEqual(d.by, 'single_report');
+});
+test('no reports at all for a day after the window: void and refund', () => {
+  assert.strictEqual(S.challengeEvaluate(live(), 1001).action, 'none');
+  assert.strictEqual(S.challengeEvaluate(live(), 1000 + 24 * 3600 * 1000 + 1).action, 'void');
+});
+test('false reporter is identified after a referee decision', () => {
+  const ch = live({ reports: { A: { winnerId: 'A' }, B: { winnerId: 'B' } } });
+  assert.deepStrictEqual(Array.from(S.challengeFalseReporters(ch, 'B')), ['A']);
+});
+
+console.log('\n' + passed + ' tests passed');

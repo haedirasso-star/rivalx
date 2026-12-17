@@ -20,6 +20,9 @@ Future<void> startChallenge(BuildContext context, {required String game, String?
   if (!context.mounted) return;
   final ch = (res['challenge'] as Map).cast<String, dynamic>();
   final id = ch['id'] as String;
+  if (res['adjusted'] == true) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${context.s.t('stake_adjusted')} ${res['stake']} ${app.currency}')));
+  }
   if (res['matched'] == true) {
     HapticFeedback.heavyImpact();
     final matchId = (ch['matchId'] ?? '') as String;
@@ -30,6 +33,30 @@ Future<void> startChallenge(BuildContext context, {required String game, String?
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: id)));
   } else {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => SearchScreen(id: id, game: game, stake: stake)));
+  }
+}
+
+/// Accepts someone's open challenge from a list and goes straight to the game.
+Future<void> acceptChallenge(BuildContext context, Map<String, dynamic> c) async {
+  final app = AppScope.read(context);
+  final stake = (c['stake'] ?? 0) as int;
+  if (app.coins < stake) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('not_enough'))));
+    return;
+  }
+  try {
+    HapticFeedback.mediumImpact();
+    final res = await app.rpc('challenge_accept', {'id': c['id']});
+    await app.refreshProfile();
+    if (!context.mounted) return;
+    final matchId = (res['matchId'] ?? '') as String;
+    if (matchId.isNotEmpty) {
+      await openDominoMatch(context, matchId);
+    } else {
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: c['id'] as String)));
+    }
+  } catch (e) {
+    if (context.mounted) showError(context, e);
   }
 }
 

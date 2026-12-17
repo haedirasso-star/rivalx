@@ -17,8 +17,36 @@ class DominoResult {
   final int stake;
 }
 
+/// A reaction thrown on the table (no text, only animated smileys).
+class Emote {
+  const Emote(this.seat, this.id);
+  final int seat;
+  final String id;
+}
+
+/// The reactions a player can send, in order on the picker.
+const emoteIds = ['laugh', 'cool', 'fire', 'clap', 'think', 'shock', 'angry', 'cry', 'pray', 'strong', 'sleep', 'love'];
+const emoteGlyph = {
+  'laugh': '😂', 'cool': '😎', 'fire': '🔥', 'clap': '👏', 'think': '🤔', 'shock': '😱',
+  'angry': '😡', 'cry': '😭', 'pray': '🙏', 'strong': '💪', 'sleep': '😴', 'love': '😍',
+};
+
 /// The table talks to this: the local game against the computer or a server match.
 abstract class DominoController extends ChangeNotifier {
+  final _emotes = StreamController<Emote>.broadcast();
+  Stream<Emote> get emotes => _emotes.stream;
+  void showEmote(Emote e) {
+    if (!_emotes.isClosed) _emotes.add(e);
+  }
+
+  void sendEmote(String id);
+
+  @override
+  void dispose() {
+    _emotes.close();
+    super.dispose();
+  }
+
   DominoView? get view;
   List<String> get names;
   List<String> get avatars;
@@ -40,7 +68,7 @@ abstract class DominoController extends ChangeNotifier {
 
 /// You against the computer: free, no UT, three levels.
 class LocalDomino extends DominoController {
-  LocalDomino({required this.level, required this.target, required String myName, required String myAvatar})
+  LocalDomino({required this.level, required this.target, this.need = 1, required String myName, required String myAvatar})
       : names = [myName, _botNames[level]],
         avatars = [myAvatar, _botAvatars[level]] {
     _start();
@@ -51,6 +79,7 @@ class LocalDomino extends DominoController {
 
   final int level;
   final int target;
+  final int need;
   @override
   final List<String> names;
   @override
@@ -63,7 +92,7 @@ class LocalDomino extends DominoController {
   bool _disposed = false;
 
   void _start() {
-    _e = DominoEngine(target, _rnd);
+    _e = DominoEngine(target, _rnd, need: need);
     _bot = DominoBot(level, _rnd);
     _result = null;
     _schedule();
@@ -117,8 +146,32 @@ class LocalDomino extends DominoController {
     _after();
   }
 
+  DateTime _lastBotEmote = DateTime(2000);
+
+  /// The computer reacts now and then, like a person at the table.
+  void _botReact(String id, {double chance = 1}) {
+    if (_rnd.nextDouble() > chance) return;
+    if (DateTime.now().difference(_lastBotEmote).inSeconds < 6) return;
+    _lastBotEmote = DateTime.now();
+    Timer(Duration(milliseconds: 500 + _rnd.nextInt(700)), () {
+      if (!_disposed) showEmote(Emote(1, id));
+    });
+  }
+
+  @override
+  void sendEmote(String id) {
+    showEmote(Emote(0, id));
+    if (id == 'laugh' || id == 'cool') _botReact(_rnd.nextBool() ? 'angry' : 'think', chance: 0.5);
+    if (id == 'clap' || id == 'love') _botReact('cool', chance: 0.5);
+  }
+
   void _after() {
     if (_disposed) return;
+    final last = _e.last;
+    if (_e.phase != 'play' && _e.roundWinner == 1) _botReact(_e.phase == 'game_over' ? 'cool' : 'laugh', chance: 0.7);
+    if (_e.phase != 'play' && _e.roundWinner == 0) _botReact(_e.phase == 'game_over' ? 'cry' : 'shock', chance: 0.6);
+    if (_e.phase == 'play' && last != null && last.kind == 'play' && last.seat == 0 && last.tile?.isDouble == true) _botReact('shock', chance: 0.25);
+    if (_e.phase == 'play' && last != null && last.kind == 'pass' && last.seat == 0) _botReact('laugh', chance: 0.4);
     if (_e.phase == 'game_over' && _result == null) {
       _result = DominoResult(won: _e.winner == 0, reason: 'finished', scores: List.of(_e.scores));
     }
@@ -244,6 +297,10 @@ class OnlineDomino extends DominoController {
         _error = (d.data['code'] ?? 'error') as String;
         _notify();
         break;
+      case 26:
+        final seat = (d.data['seat'] as num?)?.toInt() ?? 0;
+        showEmote(Emote(seat, (d.data['id'] ?? '') as String));
+        break;
     }
   }
 
@@ -280,6 +337,9 @@ class OnlineDomino extends DominoController {
   DominoResult? get result => _result;
   @override
   String? get error => _error;
+
+  @override
+  void sendEmote(String id) => _sock?.sendMatchData(matchId, 26, {'id': id});
 
   @override
   void play(Move m) => _sock?.sendMatchData(matchId, 22, m.toJson());

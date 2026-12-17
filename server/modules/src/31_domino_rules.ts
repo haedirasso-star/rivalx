@@ -6,7 +6,8 @@
 // with no move draws from the boneyard until they can play; with the boneyard empty
 // they pass. The round ends when a hand is empty (that player scores the pips left in
 // the other hand) or the game is blocked (lower hand wins and scores the other's pips).
-// The match is won by reaching the target (1 = a single round).
+// A game is won by reaching the target (1 = a single round, or 101 points). A match is one
+// game, or the best of three games (first to win two: 2-0 or 2-1).
 
 interface DominoMove {
   a: number;
@@ -31,6 +32,10 @@ interface DominoState {
   roundPoints: number;
   blocked: boolean;
   winner: number; // match winner seat, -1 until game_over
+  wins: number[]; // games won in this match
+  need: number; // games needed to win the match (1, or 2 for best of three)
+  gameNo: number;
+  gameEnded: boolean; // the last round finished a game (scores reset next round)
   last: { seat: number; kind: string; a: number; b: number; side: string } | null;
   moves: number;
 }
@@ -51,7 +56,7 @@ function domSame(t: number[], a: number, b: number): boolean {
   return (t[0] === a && t[1] === b) || (t[0] === b && t[1] === a);
 }
 
-function domNew(rand: (n: number) => number, target: number): DominoState {
+function domNew(rand: (n: number) => number, target: number, need?: number): DominoState {
   var st: DominoState = {
     hands: [[], []],
     boneyard: [],
@@ -69,6 +74,10 @@ function domNew(rand: (n: number) => number, target: number): DominoState {
     roundPoints: 0,
     blocked: false,
     winner: -1,
+    wins: [0, 0],
+    need: need && need > 1 ? need : 1,
+    gameNo: 1,
+    gameEnded: false,
     last: null,
     moves: 0,
   };
@@ -211,14 +220,24 @@ function domEndRound(st: DominoState, winner: number, blocked: boolean): void {
   st.roundPoints = winner < 0 ? 0 : domPips(st.hands[1 - winner]);
   if (winner >= 0) st.scores[winner] += Math.max(1, st.roundPoints);
   if (winner >= 0 && st.scores[winner] >= st.target) {
-    st.phase = 'game_over';
-    st.winner = winner;
+    st.wins[winner]++;
+    st.gameEnded = true;
+    if (st.wins[winner] >= st.need) {
+      st.phase = 'game_over';
+      st.winner = winner;
+    }
   }
 }
 
 // After a round: deal the next one (the round winner starts; on a tie the same starter).
 function domNextRound(st: DominoState, rand: (n: number) => number): void {
   if (st.phase !== 'round_over') return;
+  if (st.gameEnded) {
+    // a new game of the match: scores start again from zero
+    st.scores = [0, 0];
+    st.gameNo++;
+    st.gameEnded = false;
+  }
   domDeal(st, rand, st.roundWinner >= 0 ? st.roundWinner : st.starter);
 }
 
@@ -254,6 +273,10 @@ function domView(st: DominoState, seat: number): { [k: string]: any } {
     roundPoints: st.roundPoints,
     blocked: st.blocked,
     winner: st.winner,
+    wins: st.wins,
+    need: st.need,
+    gameNo: st.gameNo,
+    gameEnded: st.gameEnded,
     last: st.last,
     moveNo: st.moves, // clients act once per state
     legal: domLegal(st, seat),

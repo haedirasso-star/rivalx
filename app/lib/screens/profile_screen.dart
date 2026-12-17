@@ -84,18 +84,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final email = (p['email'] ?? '') as String;
     final phone = (p['phone'] ?? '') as String;
 
-    Widget row(String title, String value, IconData icon, VoidCallback? onTap, {Widget? badge}) => ListTile(
-          title: Text(title, style: RxText.body(14, weight: FontWeight.w600)),
+    // grouped settings rows: a coloured icon tile, the title, the value, a chevron
+    Widget row(String title, String value, IconData icon, VoidCallback? onTap, {Widget? badge, Color tint = RxColors.flare}) => ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+          leading: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(color: tint.withAlpha(34), borderRadius: BorderRadius.circular(11)),
+            child: Icon(icon, size: 19, color: tint),
+          ),
+          title: Text(title, style: RxText.body(14.5, weight: FontWeight.w700)),
           subtitle: value.isEmpty
               ? null
               : Directionality(
                   textDirection: TextDirection.ltr,
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: Text(value, style: RxText.body(13, color: RxColors.muted), overflow: TextOverflow.ellipsis),
+                    child: Text(value, style: RxText.body(12.5, color: RxColors.muted), overflow: TextOverflow.ellipsis),
                   ),
                 ),
-          trailing: badge ?? Icon(icon, size: 18, color: RxColors.muted),
+          trailing: badge ?? (onTap == null ? null : const Icon(Icons.chevron_right_rounded, color: RxColors.muted, matchTextDirection: true)),
           onTap: onTap,
         );
 
@@ -104,72 +112,78 @@ class _ProfileScreenState extends State<ProfileScreen> {
         color: RxColors.flare,
         backgroundColor: RxColors.surface,
         onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.l, RxSpace.l, RxSpace.xxl), children: [
-          // Header
-          Row(children: [
-            GestureDetector(
-              onTap: _pickAvatar,
-              child: Stack(clipBehavior: Clip.none, children: [
-                Avatar(name: app.username, avatar: app.avatar, size: 76, ring: RxColors.flare),
-                PositionedDirectional(
-                  end: -2,
-                  bottom: -2,
-                  child: Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(color: RxColors.flare, shape: BoxShape.circle, border: Border.all(color: RxColors.ink, width: 2)),
-                    child: const Icon(Icons.edit, size: 13, color: RxColors.ink),
-                  ),
-                ),
-              ]),
+        child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.l, RxSpace.l, 130), children: [
+          // Header card: picture, name, balance and match record
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF26160F), Color(0xFF15171D)]),
+              border: Border.all(color: const Color(0x14FFFFFF)),
+              boxShadow: rxCardShadow,
             ),
-            const SizedBox(width: RxSpace.l),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: Text(app.username, style: RxText.score(26), overflow: TextOverflow.ellipsis),
-                ),
-                const SizedBox(height: 6),
-                CoinAmount(app.coins, size: 16),
-              ]),
-            ),
-          ]),
-          const SizedBox(height: RxSpace.l),
-          Panel(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            padding: const EdgeInsets.all(18),
+            child: Column(children: [
               Row(children: [
-                Text(s.t('trust'), style: RxText.label(color: RxColors.bone)),
-                const Spacer(),
-                Text('$trust / 100', style: RxText.mono(14)),
-              ]),
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: LinearProgressIndicator(
-                  value: trust / 100,
-                  minHeight: 4,
-                  backgroundColor: RxColors.line,
-                  color: trust >= 70 ? RxColors.win : trust >= 40 ? RxColors.gold : RxColors.flare,
+                GestureDetector(
+                  onTap: _pickAvatar,
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    Avatar(name: app.username, avatar: app.avatar, size: 78, ring: RxColors.flare),
+                    PositionedDirectional(
+                      end: -2,
+                      bottom: -2,
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(gradient: RxColors.playGradient, shape: BoxShape.circle, border: Border.all(color: RxColors.ink, width: 2)),
+                        child: const Icon(Icons.edit_rounded, size: 13, color: Colors.white),
+                      ),
+                    ),
+                  ]),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(s.t('trust_hint'), style: RxText.body(12, color: RxColors.muted)),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(app.username, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(26)),
+                    ),
+                    const SizedBox(height: 4),
+                    CoinAmount(app.coins, size: 16),
+                  ]),
+                ),
+              ]),
+              const SizedBox(height: 18),
+              Builder(builder: (context) {
+                var games = 0, wins = 0;
+                final ratings = (p['ratings'] as Map?) ?? const {};
+                for (final r in ratings.values) {
+                  if (r is Map) {
+                    games += ((r['games'] ?? 0) as num).toInt();
+                    wins += ((r['wins'] ?? 0) as num).toInt();
+                  }
+                }
+                final rate = games == 0 ? 0 : (wins * 100 / games).round();
+                return Row(children: [
+                  _Fig(value: '$games', label: s.t('st_games')),
+                  _Fig(value: '$wins', label: s.t('st_wins')),
+                  _Fig(value: '$rate%', label: s.t('st_rate')),
+                  _Fig(value: '$trust', label: s.t('trust'), color: trust >= 70 ? RxColors.win : trust >= 40 ? RxColors.gold : RxColors.flare),
+                ]);
+              }),
             ]),
           ),
-
           const SizedBox(height: RxSpace.xl),
           SectionLabel(s.t('personal_info')),
           Panel(
             padding: EdgeInsets.zero,
             child: Column(children: [
-              row(s.t('avatar'), '', Icons.face_retouching_natural, _pickAvatar),
+              row(s.t('avatar'), '', Icons.face_retouching_natural, _pickAvatar, tint: RxColors.gold),
               const Divider(),
-              row(s.t('username'), app.username, Icons.edit_outlined, () async {
+              row(s.t('username'), app.username, Icons.alternate_email_rounded, () async {
                 final v = await _ask(s.t('edit_name'), app.username, TextInputType.text);
                 if (v != null && v.isNotEmpty && v != app.username) _update({'username': v});
               }),
               const Divider(),
-              row(s.t('phone_optional'), phone, Icons.edit_outlined, () async {
+              row(s.t('phone_optional'), phone, Icons.phone_iphone_rounded, () async {
                 final v = await _ask(s.t('phone_optional'), phone, TextInputType.phone);
                 if (v != null && v != phone) _update({'phone': v});
               }),
@@ -184,14 +198,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               row(
                 s.t('email'),
                 email,
-                Icons.mail_outline,
+                Icons.mail_rounded,
                 null,
                 badge: _Badge(ok: app.emailVerified, label: s.t(app.emailVerified ? 'email_verified' : 'email_not_verified')),
               ),
               const Divider(),
-              row(s.t('change_password'), s.t('change_password_sub'), Icons.lock_outline, _changePassword),
+              row(s.t('change_password'), s.t('change_password_sub'), Icons.lock_rounded, _changePassword, tint: RxColors.sky),
               const Divider(),
-              row(s.t('security_tips'), s.t('security_tips_sub'), Icons.shield_outlined, () {
+              row(s.t('security_tips'), s.t('security_tips_sub'), Icons.shield_rounded, tint: RxColors.win, () {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _InfoScreen(kind: 'security')));
               }),
             ]),
@@ -202,7 +216,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Panel(
             padding: EdgeInsets.zero,
             child: Column(children: [
-              row(s.t('fair_title'), s.t('fair_sub'), Icons.balance_outlined, () {
+              row(s.t('fair_title'), s.t('fair_sub'), Icons.balance_rounded, tint: RxColors.gold, () {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _InfoScreen(kind: 'fair')));
               }),
               const Divider(),
@@ -242,6 +256,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ]),
       ),
+    );
+  }
+}
+
+class _Fig extends StatelessWidget {
+  const _Fig({required this.value, required this.label, this.color = RxColors.bone});
+  final String value;
+  final String label;
+  final Color color;
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(children: [
+        Text(value, style: RxText.score(22, color: color)),
+        const SizedBox(height: 4),
+        Text(label, style: RxText.body(11.5, color: RxColors.muted, weight: FontWeight.w700)),
+      ]),
     );
   }
 }

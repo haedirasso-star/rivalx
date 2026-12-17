@@ -9,7 +9,10 @@ var RX = {
   WELCOME_COINS: 0, // coins come only from the treasury (no free coins)
   DAILY_COINS: 0,
   RAKE_PERCENT: 10, // platform fee burned from every pot (keeps the coin supply healthy)
-  ALLOWED_STAKES: [0, 50, 100, 250, 500, 1000],
+  ALLOWED_STAKES: [0, 50, 100, 250, 500, 1000], // suggested amounts shown as buttons
+  STAKE_MIN: 1, // a player may enter any whole amount in this range
+  STAKE_MAX: 1000,
+  NEAR_STAKE_PERCENT: 25, // the server pairs stakes this close (and at least 5 UT apart)
 
   // Ludo realtime match
   LUDO_TICK_RATE: 5,

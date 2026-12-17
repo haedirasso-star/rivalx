@@ -49,7 +49,7 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
     {
       id: 'domino', name_ar: 'دومينو', name_en: 'Domino', type: 'realtime', enabled: true,
       icon: CT_IMG + 'domino/icon.png', poster: CT_IMG + 'domino/poster.jpg', banner: CT_IMG + 'domino/background.jpg',
-      modes: [ctMode('round_1', 'جولة واحدة', 'One round', 2), ctMode('to_51', 'إلى 51 نقطة', 'First to 51', 2), ctMode('to_101', 'إلى 101 نقطة', 'First to 101', 2)],
+      modes: [ctMode('round_1', 'جولة سريعة', 'Quick round', 2), ctMode('to_101', 'مباراة إلى 101', 'Game to 101', 2), ctMode('bo3_101', 'أفضل من 3 (101)', 'Best of 3 (101)', 2)],
       stakes: [50, 100, 250, 500, 1000],
       description_ar: 'دومينو داخل RivalX: الخادم يخلط ويوزّع ويتحقق من كل حجر، فلا غش ولا تقارير ولا انتظار حكم. العب مجاناً ضد الكمبيوتر، أو تحدَّ لاعباً حقيقياً على UT.',
       description_en: 'Dominoes inside RivalX: the server shuffles, deals and checks every tile, so there is no cheating, no reports and no waiting for a referee. Play the computer for free, or challenge a real player for UT.',
@@ -100,8 +100,13 @@ var CT_ENGINES = ['domino'];
 
 // Rounds or points a match of this mode is played to (domino): round_1 = one round, to_101 = 101 points.
 function ctTarget(modeId: string): number {
-  var m = /^to_(\d{1,3})$/.exec(String(modeId || ''));
+  var m = /^(?:to|bo3)_(\d{1,3})$/.exec(String(modeId || ''));
   return m ? parseInt(m[1], 10) : 1;
+}
+
+// Games needed to win: bo3_* = best of three (first to two).
+function ctNeed(modeId: string): number {
+  return /^bo3_/.test(String(modeId || '')) ? 2 : 1;
 }
 
 // The game, mode and entry a player picked must exist and be switched on.
@@ -112,7 +117,9 @@ function ctCheckChallenge(nk: nkruntime.Nakama, gameId: string, modeId: string, 
     if (g.id !== gameId) continue;
     if (!g.enabled) break;
     if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1)) break;
-    if (g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1) throw rxError(ERR.INVALID, 'stake not allowed');
+    // the game's amounts are suggestions; any whole amount 1-1000 is fine unless the game fixes them
+    if (g.fixedStakes && g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1) throw rxError(ERR.INVALID, 'stake not allowed');
+    if (stake < RX.STAKE_MIN) throw rxError(ERR.INVALID, 'stake not allowed');
     var modes = g.modes || [];
     if (!modeId) return { game: g, mode: modes.length ? modes[0] : null };
     for (var m = 0; m < modes.length; m++) if (modes[m].id === modeId) return { game: g, mode: modes[m] };

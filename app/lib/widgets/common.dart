@@ -6,8 +6,8 @@ import '../core/i18n.dart';
 import '../core/nakama.dart';
 import '../core/theme.dart';
 
-/// Primary action button: flat, sharp, one colour. Pressing gives a light haptic tick.
-class RxButton extends StatelessWidget {
+/// Main action button: a warm gradient that presses in under the finger.
+class RxButton extends StatefulWidget {
   const RxButton({super.key, required this.label, this.onPressed, this.loading = false, this.secondary = false, this.icon});
 
   final String label;
@@ -17,31 +17,46 @@ class RxButton extends StatelessWidget {
   final IconData? icon;
 
   @override
+  State<RxButton> createState() => _RxButtonState();
+}
+
+class _RxButtonState extends State<RxButton> {
+  bool _down = false;
+
+  @override
   Widget build(BuildContext context) {
-    final enabled = onPressed != null && !loading;
-    final bg = secondary ? RxColors.surface2 : RxColors.flare;
-    final fg = secondary ? RxColors.bone : RxColors.ink;
+    final enabled = widget.onPressed != null && !widget.loading;
+    final fg = widget.secondary ? RxColors.bone : Colors.white;
     return Opacity(
       opacity: enabled ? 1 : 0.5,
-      child: Material(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(6),
-          onTap: enabled
-              ? () {
-                  HapticFeedback.lightImpact();
-                  onPressed!();
-                }
-              : null,
-          child: SizedBox(
-            height: 54,
+      child: GestureDetector(
+        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+        onTapCancel: () => setState(() => _down = false),
+        onTapUp: enabled ? (_) => setState(() => _down = false) : null,
+        onTap: enabled
+            ? () {
+                HapticFeedback.lightImpact();
+                widget.onPressed!();
+              }
+            : null,
+        child: AnimatedScale(
+          scale: _down ? 0.97 : 1,
+          duration: const Duration(milliseconds: 90),
+          child: Container(
+            height: 56,
+            decoration: BoxDecoration(
+              gradient: widget.secondary ? null : RxColors.playGradient,
+              color: widget.secondary ? RxColors.surface2 : null,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: widget.secondary ? const Color(0x14FFFFFF) : const Color(0x33FFFFFF)),
+              boxShadow: widget.secondary ? null : [BoxShadow(color: RxColors.flare.withAlpha(_down ? 40 : 90), blurRadius: 18, offset: const Offset(0, 8))],
+            ),
             child: Center(
-              child: loading
+              child: widget.loading
                   ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: fg))
                   : Row(mainAxisSize: MainAxisSize.min, children: [
-                      if (icon != null) ...[Icon(icon, color: fg, size: 20), const SizedBox(width: 8)],
-                      Text(label, style: RxText.display(16, color: fg, weight: FontWeight.w800)),
+                      if (widget.icon != null) ...[Icon(widget.icon, color: fg, size: 20), const SizedBox(width: 8)],
+                      Flexible(child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(16, color: fg, weight: FontWeight.w800))),
                     ]),
             ),
           ),
@@ -51,7 +66,7 @@ class RxButton extends StatelessWidget {
   }
 }
 
-/// Coin amount with the RivalX coin mark.
+/// UT amount with the gold coin.
 class CoinAmount extends StatelessWidget {
   const CoinAmount(this.amount, {super.key, this.size = 15, this.color = RxColors.bone, this.signed = false});
   final int amount;
@@ -63,16 +78,20 @@ class CoinAmount extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = signed && amount > 0 ? '+$amount' : '$amount';
     final code = AppScope.of(context).currency;
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      CoinMark(size: size * 0.95),
-      SizedBox(width: size * 0.35),
-      Text(text, style: RxText.mono(size, color: color)),
-      SizedBox(width: size * 0.3),
-      Text(code, style: RxText.mono(size * 0.62, color: color.withAlpha(153))),
-    ]);
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        CoinMark(size: size * 1.05),
+        SizedBox(width: size * 0.3),
+        Text(text, style: RxText.mono(size, color: color)),
+        SizedBox(width: size * 0.25),
+        Text(code, style: RxText.body(size * 0.62, color: color.withAlpha(150), weight: FontWeight.w800)),
+      ]),
+    );
   }
 }
 
+/// The UT coin: a minted gold disc with a rim and a shine.
 class CoinMark extends StatelessWidget {
   const CoinMark({super.key, this.size = 14});
   final double size;
@@ -81,14 +100,24 @@ class CoinMark extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: RxColors.gold, width: size * 0.14)),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const RadialGradient(center: Alignment(-0.35, -0.4), colors: [Color(0xFFFFF1B8), Color(0xFFF2B93B), Color(0xFFB9781A)], stops: [0, .55, 1]),
+        boxShadow: [BoxShadow(color: const Color(0x66E9A92C), blurRadius: size * 0.4)],
+      ),
       alignment: Alignment.center,
-      child: Container(width: size * 0.32, height: size * 0.32, color: RxColors.gold),
+      child: Container(
+        width: size * 0.62,
+        height: size * 0.62,
+        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0x99FFF6D5), width: size * 0.07)),
+        alignment: Alignment.center,
+        child: Text('U', style: TextStyle(fontSize: size * 0.36, fontWeight: FontWeight.w900, color: const Color(0xFF8A5A10), height: 1)),
+      ),
     );
   }
 }
 
-/// Small uppercase-style label above a section.
+/// Section title with an optional action on the side.
 class SectionLabel extends StatelessWidget {
   const SectionLabel(this.text, {super.key, this.trailing});
   final String text;
@@ -96,18 +125,16 @@ class SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: RxSpace.m),
+      padding: const EdgeInsets.only(bottom: RxSpace.m, top: 2),
       child: Row(children: [
-        Container(width: 3, height: 14, color: RxColors.flare),
-        const SizedBox(width: 8),
-        Expanded(child: Text(text, style: RxText.label(color: RxColors.bone))),
+        Expanded(child: Text(text, style: RxText.display(19))),
         if (trailing != null) trailing!,
       ]),
     );
   }
 }
 
-/// Flat panel used for cards. Hairline border, no shadow, no blur.
+/// Card surface: rounded, lifted with a soft shadow, a faint light on the top edge.
 class Panel extends StatelessWidget {
   const Panel({super.key, required this.child, this.padding = const EdgeInsets.all(RxSpace.l), this.onTap, this.accent});
   final Widget child;
@@ -120,14 +147,42 @@ class Panel extends StatelessWidget {
     final box = Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: RxColors.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: accent != null ? fade(accent!, 0.6) : RxColors.line),
+        gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF1A1D25), RxColors.surface]),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accent != null ? fade(accent!, 0.7) : const Color(0x0FFFFFFF)),
+        boxShadow: rxCardShadow,
       ),
       child: child,
     );
     if (onTap == null) return box;
-    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: box);
+    return _Pressable(onTap: onTap!, child: box);
+  }
+}
+
+/// Shrinks a little under the finger, like a physical card.
+class _Pressable extends StatefulWidget {
+  const _Pressable({required this.onTap, required this.child});
+  final VoidCallback onTap;
+  final Widget child;
+  @override
+  State<_Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<_Pressable> {
+  bool _down = false;
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) => setState(() => _down = false),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        widget.onTap();
+      },
+      child: AnimatedScale(scale: _down ? 0.98 : 1, duration: const Duration(milliseconds: 90), child: widget.child),
+    );
   }
 }
 

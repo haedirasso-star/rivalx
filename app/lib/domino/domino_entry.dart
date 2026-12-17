@@ -21,9 +21,9 @@ Future<void> openDominoMatch(BuildContext context, String matchId, {bool replace
 }
 
 /// A free game against the computer.
-Future<void> openDominoPractice(BuildContext context, {required int level, required int target}) async {
+Future<void> openDominoPractice(BuildContext context, {required int level, required int target, int need = 1}) async {
   final app = AppScope.read(context);
-  final ctrl = LocalDomino(level: level, target: target, myName: app.username, myAvatar: app.avatar);
+  final ctrl = LocalDomino(level: level, target: target, need: need, myName: app.username, myAvatar: app.avatar);
   await Navigator.of(context).push(MaterialPageRoute<void>(
     builder: (_) => DominoTableScreen(controller: ctrl, onPlayAgain: ctrl.restart),
   ));

@@ -20,6 +20,8 @@ interface DominoMatchState {
   avatars: string[];
   stake: number;
   target: number;
+  need: number;
+  lastEmote: number[];
   presences: { [userId: string]: nkruntime.Presence };
   joined: { [userId: string]: boolean };
   leftAt: { [userId: string]: number };
@@ -47,6 +49,8 @@ function dominoMatchInit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     avatars: [],
     stake: parseInt(params['stake'] || '0', 10),
     target: parseInt(params['target'] || '1', 10),
+    need: parseInt(params['need'] || '1', 10),
+    lastEmote: [0, 0],
     presences: {},
     joined: {},
     leftAt: {},
@@ -91,7 +95,7 @@ function dominoMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
   var all = true;
   for (var k = 0; k < state.players.length; k++) if (!state.joined[state.players[k]]) all = false;
   if (!state.engine && all) {
-    state.engine = domNew(domRand(nk), state.target);
+    state.engine = domNew(domRand(nk), state.target, state.need);
     state.deadline = Date.now() + DOM.TURN_MS;
     logger.info('domino %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
   }
@@ -142,7 +146,11 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     if (m.opCode === DOP.EMOTE) {
       var em = rxParse(nk.binaryToString(m.data));
       var id = String(em.id || '');
-      if (/^[a-z_]{2,16}$/.test(id)) dispatcher.broadcastMessage(DOP.EMOTE, JSON.stringify({ seat: seat, id: id }));
+      // reactions only (no text), at most one every 2 seconds per player
+      if (/^[a-z_]{2,16}$/.test(id) && now - state.lastEmote[seat] > 2000) {
+        state.lastEmote[seat] = now;
+        dispatcher.broadcastMessage(DOP.EMOTE, JSON.stringify({ seat: seat, id: id }));
+      }
       continue;
     }
     if (eng.phase !== 'play') continue;
@@ -250,6 +258,7 @@ function domFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, dispatcher: n
     prize: rxPrize(state.stake, 2),
     stake: state.stake,
     scores: eng ? eng.scores : [0, 0],
+    wins: eng ? eng.wins : [0, 0],
     rounds: eng ? eng.round : 0,
   };
   dispatcher.broadcastMessage(DOP.OVER, JSON.stringify(state.result));

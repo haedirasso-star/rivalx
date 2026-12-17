@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -61,12 +62,17 @@ class _ShellState extends State<Shell> {
   @override
   void dispose() {
     _notes?.cancel();
+    _pages.dispose();
     super.dispose();
   }
 
+  final _pages = PageController();
+
+  /// Tap a tab or swipe between pages: both land here.
   void go(int i) {
     HapticFeedback.selectionClick();
     setState(() => _index = i);
+    _pages.animateToPage(i, duration: const Duration(milliseconds: 360), curve: Curves.easeOutCubic);
   }
 
   @override
@@ -80,38 +86,103 @@ class _ShellState extends State<Shell> {
       const ProfileScreen(),
     ];
     return Scaffold(
-      body: IndexedStack(index: _index, children: pages),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(color: RxColors.ink, border: Border(top: BorderSide(color: RxColors.line))),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 64,
-            child: Row(children: [
-              _Tab(icon: Icons.home_outlined, label: s.t('nav_home'), active: _index == 0, onTap: () => go(0)),
-              _Tab(icon: Icons.sports_kabaddi_outlined, label: s.t('nav_arena'), active: _index == 1, onTap: () => go(1)),
-              Expanded(
-                child: Center(
-                  child: GestureDetector(
-                    onTap: () => go(2),
-                    child: Container(
-                      width: 58,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _index == 2 ? RxColors.bone : RxColors.flare,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(s.t('nav_play'), style: RxText.display(14, color: RxColors.ink, weight: FontWeight.w900)),
-                    ),
+      extendBody: true,
+      body: PageView(
+        controller: _pages,
+        physics: const BouncingScrollPhysics(),
+        onPageChanged: (i) {
+          HapticFeedback.selectionClick();
+          setState(() => _index = i);
+        },
+        children: [for (final p in pages) _KeepAlive(child: p)],
+      ),
+      bottomNavigationBar: _NavBar(
+        index: _index,
+        onTap: go,
+        labels: [s.t('nav_home'), s.t('nav_arena'), s.t('nav_play'), s.t('nav_wallet'), s.t('nav_me')],
+      ),
+    );
+  }
+}
+
+/// Keeps a tab's scroll position and data while the user swipes to another.
+class _KeepAlive extends StatefulWidget {
+  const _KeepAlive({required this.child});
+  final Widget child;
+  @override
+  State<_KeepAlive> createState() => _KeepAliveState();
+}
+
+class _KeepAliveState extends State<_KeepAlive> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
+/// Floating glass bar; the centre Play button sits raised above it.
+class _NavBar extends StatelessWidget {
+  const _NavBar({required this.index, required this.onTap, required this.labels});
+  final int index;
+  final void Function(int) onTap;
+  final List<String> labels;
+
+  static const _icons = [Icons.home_rounded, Icons.local_fire_department_rounded, Icons.sports_esports_rounded, Icons.account_balance_wallet_rounded, Icons.person_rounded];
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).padding.bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 0, 12, bottom > 0 ? bottom : 10),
+      child: SizedBox(
+        height: 74,
+        child: Stack(clipBehavior: Clip.none, alignment: Alignment.bottomCenter, children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: Container(
+                height: 64,
+                decoration: BoxDecoration(
+                  color: const Color(0xCC15171D),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: const Color(0x14FFFFFF)),
+                ),
+                child: Row(children: [
+                  for (var i = 0; i < 5; i++)
+                    if (i == 2)
+                      const Expanded(child: SizedBox())
+                    else
+                      Expanded(child: _Tab(icon: _icons[i], label: labels[i], active: index == i, onTap: () => onTap(i))),
+                ]),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 14,
+            child: GestureDetector(
+              onTap: () => onTap(2),
+              child: AnimatedScale(
+                scale: index == 2 ? 1.06 : 1,
+                duration: const Duration(milliseconds: 200),
+                child: Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RxColors.playGradient,
+                    border: Border.all(color: RxColors.ink, width: 4),
+                    boxShadow: [BoxShadow(color: RxColors.flare.withAlpha(110), blurRadius: 20, offset: const Offset(0, 6))],
                   ),
+                  child: const Icon(Icons.sports_esports_rounded, color: Colors.white, size: 28),
                 ),
               ),
-              _Tab(icon: Icons.account_balance_wallet_outlined, label: s.t('nav_wallet'), active: _index == 3, onTap: () => go(3)),
-              _Tab(icon: Icons.person_outline, label: s.t('nav_me'), active: _index == 4, onTap: () => go(4)),
-            ]),
+            ),
           ),
-        ),
+        ]),
       ),
     );
   }
@@ -127,22 +198,20 @@ class _Tab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = active ? RxColors.bone : RxColors.muted;
-    return Expanded(
-      child: InkResponse(
-        onTap: onTap,
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icon, color: c, size: 22),
-          const SizedBox(height: 3),
-          Text(label, style: RxText.body(11, color: c, weight: active ? FontWeight.w700 : FontWeight.w500)),
-          const SizedBox(height: 3),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            width: active ? 16 : 0,
-            height: 2,
-            color: RxColors.flare,
-          ),
-        ]),
-      ),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          decoration: BoxDecoration(color: active ? RxColors.flare.withAlpha(40) : Colors.transparent, borderRadius: BorderRadius.circular(12)),
+          child: Icon(icon, color: active ? RxColors.flare : c, size: 23),
+        ),
+        const SizedBox(height: 2),
+        Text(label, maxLines: 1, style: RxText.body(10.5, color: c, weight: active ? FontWeight.w800 : FontWeight.w600)),
+      ]),
     );
   }
 }

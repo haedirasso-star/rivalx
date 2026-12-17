@@ -211,6 +211,7 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
       players: JSON.stringify([ch.creatorId, userId]),
       stake: String(ch.stake),
       target: String(ctTarget(ch.mode || '')),
+      need: String(ctNeed(ch.mode || '')),
     });
     ch.reportDeadline = ch.acceptedAt + 6 * 3600 * 1000;
   }
@@ -227,37 +228,71 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   }
   try {
     // tell the waiting player their opponent is here
-    nk.notificationSend(ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game }, 120, null, true);
+    nk.notificationSend(ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game, stake: ch.stake, matchId: ch.matchId || '' }, 120, null, true);
   } catch (e) {}
   return JSON.stringify(chView(ch, userId, false));
 }
 
+// Are two stakes close enough for the server to pair them (at the lower one)?
+function chNearStake(a: number, b: number): boolean {
+  var tol = Math.max(5, Math.round((Math.max(a, b) * RX.NEAR_STAKE_PERCENT) / 100));
+  return Math.abs(a - b) <= tol;
+}
+
+// Lowers an open challenge to a stake the creator agreed was close enough; the difference
+// goes back to the creator at once. Saved first, so it can only happen once.
+function chLowerStake(nk: nkruntime.Nakama, id: string, stake: number): void {
+  var loaded = chLoad(nk, id);
+  var ch = loaded.ch;
+  if (ch.status !== 'open') throw rxError(ERR.FAILED_PRECONDITION, 'challenge is no longer open');
+  if (stake >= ch.stake) return;
+  var diff = ch.stake - stake;
+  ch.stake = stake;
+  chSave(nk, ch, loaded.version);
+  rxRelease(nk, ch.creatorId, diff, { reason: 'stake_adjust', ref: 'ch:' + ch.id, game: ch.game });
+}
+
 // "Start a challenge": joins the oldest waiting player with the same game, match type and
-// entry; if nobody is waiting, opens a challenge and the player waits to be found.
+// entry; if nobody waits on that exact entry, a close one (within 25%) at the lower amount;
+// otherwise opens a challenge and the player waits to be found.
 function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
   var req = rxParse(payload);
   var game = String(req.game || '');
   var stake = parseInt(req.stake, 10);
   rxRequireVerified(nk, userId);
-  if (!rxStakeAllowed(stake)) throw rxError(ERR.INVALID, 'stake not allowed');
+  if (!rxStakeAllowed(stake) || stake < RX.STAKE_MIN) throw rxError(ERR.INVALID, 'stake not allowed');
   var picked = ctCheckChallenge(nk, game, String(req.mode || ''), stake);
   var mode = picked.mode ? String(picked.mode.id) : '';
+  var exactOnly = req.exact === true;
   var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
-  var waiting: Challenge[] = [];
+  var exact: Challenge[] = [];
+  var near: Challenge[] = [];
   for (var i = 0; i < objs.length; i++) {
     var c = objs[i].value as Challenge;
-    if (c.status !== 'open' || c.game !== game || c.stake !== stake || (c.mode || '') !== mode) continue;
-    if (c.creatorId === userId) return JSON.stringify({ matched: false, challenge: chView(c, userId, false) }); // already searching
-    waiting.push(c);
+    if (c.status !== 'open' || c.game !== game || (c.mode || '') !== mode) continue;
+    if (c.creatorId === userId) {
+      if (c.stake === stake) return JSON.stringify({ matched: false, challenge: chView(c, userId, false) }); // already searching
+      continue;
+    }
+    if (c.stake === stake) exact.push(c);
+    else if (!exactOnly && chNearStake(c.stake, stake)) near.push(c);
   }
-  waiting.sort(function (a, b) {
+  exact.sort(function (a, b) {
     return a.createdAt - b.createdAt;
   });
-  for (var w = 0; w < waiting.length; w++) {
+  near.sort(function (a, b) {
+    var d = Math.abs(a.stake - stake) - Math.abs(b.stake - stake);
+    return d !== 0 ? d : a.createdAt - b.createdAt;
+  });
+  var candidates = exact.concat(near);
+  for (var w = 0; w < candidates.length; w++) {
+    var cand = candidates[w];
+    var agreed = Math.min(cand.stake, stake);
     try {
-      var accepted = JSON.parse(rpcChallengeAccept(ctx, logger, nk, JSON.stringify({ id: waiting[w].id })));
-      return JSON.stringify({ matched: true, challenge: accepted });
+      if (cand.stake > agreed) chLowerStake(nk, cand.id, agreed);
+      var accepted = JSON.parse(rpcChallengeAccept(ctx, logger, nk, JSON.stringify({ id: cand.id })));
+      return JSON.stringify({ matched: true, challenge: accepted, stake: agreed, adjusted: agreed !== stake || cand.stake !== stake });
     } catch (e) {
       if (String((e as any).message || e).indexOf('not enough coins') !== -1) throw e;
       // someone else took it a moment earlier: try the next one

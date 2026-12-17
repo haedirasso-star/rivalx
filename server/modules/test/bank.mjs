@@ -153,6 +153,27 @@ assert.strictEqual((await rpc(QA, 'challenge_get', { id: qa.challenge.id })).sta
 await balanced('after quick match');
 ok('start challenge searches: same game, match type and entry are paired at once; others wait');
 
+// Any amount 1-1000; close amounts are paired at the lower one and the difference comes back.
+const QC = await player(`qc_${tag}@rivalx.test`, 'qc_' + tag);
+const QD = await player(`qd_${tag}@rivalx.test`, 'qd_' + tag);
+await fund(O, QC, 300); await fund(O, QD, 300);
+assert.match((await call(QC, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 1001 })).body.message, /stake not allowed/);
+assert.match((await call(QC, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 0 })).body.message, /stake not allowed/);
+const qc = await rpc(QC, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 44 });
+assert.strictEqual(qc.matched, false);
+assert.strictEqual((await rpc(QC, 'profile_get')).coins, 256);
+const far = await rpc(QD, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 90, exact: false });
+assert.strictEqual(far.matched, false, '90 is not close to 44');
+await rpc(QD, 'challenge_cancel', { id: far.challenge.id });
+const qd = await rpc(QD, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 40 });
+assert.strictEqual(qd.matched, true);
+assert.strictEqual(qd.stake, 40);
+assert.strictEqual((await rpc(QC, 'profile_get')).coins, 260, 'the creator got the 4 UT difference back');
+assert.strictEqual((await rpc(QD, 'profile_get')).coins, 260);
+assert.strictEqual((await rpc(QC, 'challenge_get', { id: qc.challenge.id })).stake, 40);
+await balanced('after close-stake pairing');
+ok('any whole amount 1-1000; 44 and 40 were paired at 40 and the 4 UT came back; 44 and 90 were not');
+
 // Drawn avatars only
 await rpc(QA, 'profile_update', { avatar: 'fox' });
 assert.strictEqual((await rpc(QA, 'profile_get')).avatar, 'fox');

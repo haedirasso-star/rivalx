@@ -234,6 +234,26 @@ test('a blocked round goes to the lower hand, which scores the other hand', () =
   assert.strictEqual(st.roundWinner, 0); assert.strictEqual(st.roundPoints, 22); assert.strictEqual(st.phase, 'game_over');
 });
 
+test('best of three to 101: the match ends 2-0 or 2-1 and scores restart for each game', () => {
+  for (let g = 0; g < 200; g++) {
+    const st = S.domNew(rnd(g + 77), 101, 2);
+    let guard = 0, games = 1;
+    while (st.phase !== 'game_over' && guard++ < 20000) {
+      if (st.phase === 'round_over') {
+        const ended = st.gameEnded;
+        S.domNextRound(st, rnd(g * 13 + guard));
+        if (ended) { games++; assert.deepStrictEqual(Array.from(st.scores), [0, 0]); }
+        continue;
+      }
+      S.domAutoStep(st, st.turn);
+    }
+    assert.strictEqual(st.wins[st.winner], 2);
+    assert(st.wins[1 - st.winner] <= 1);
+    assert.strictEqual(games, st.wins[0] + st.wins[1]);
+    assert(st.scores[st.winner] >= 101);
+  }
+});
+
 test('a player sees their own hand and only the size of the other', () => {
   const st = S.domNew(rnd(9), 1);
   const v = S.domView(st, 0);

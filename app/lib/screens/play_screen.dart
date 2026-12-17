@@ -21,7 +21,7 @@ class PlayScreen extends StatelessWidget {
         color: RxColors.flare,
         backgroundColor: RxColors.surface,
         onRefresh: app.refreshContent,
-        child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.l, RxSpace.l, RxSpace.xxl), children: [
+        child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.l, RxSpace.l, 130), children: [
           Text(s.t('games_title_all'), style: RxText.display(30)),
           const SizedBox(height: 6),
           Text(s.t('games_sub'), style: RxText.body(13, color: RxColors.muted)),

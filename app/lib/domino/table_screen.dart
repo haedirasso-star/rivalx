@@ -33,6 +33,11 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
   int _lastTickSecond = -1;
   bool _shuffled = false;
   String _shake = '';
+  Tile? _dragging;
+  StreamSubscription<Emote>? _emoteSub;
+  final List<_BubbleData> _bubbles = [];
+  DateTime _lastEmote = DateTime(2000);
+  int _bubbleSeq = 0;
 
   DominoController get c => widget.controller;
 
@@ -40,6 +45,7 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
   void initState() {
     super.initState();
     c.addListener(_onChange);
+    _emoteSub = c.emotes.listen(_onEmote);
     _clock = Timer.periodic(const Duration(milliseconds: 200), (_) => _tick());
     WidgetsBinding.instance.addPostFrameCallback((_) => _onChange());
   }
@@ -47,6 +53,7 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
   @override
   void dispose() {
     c.removeListener(_onChange);
+    _emoteSub?.cancel();
     _clock?.cancel();
     _bannerTimer?.cancel();
     _sfx.dispose();
@@ -149,6 +156,62 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
     setState(() => _selected = _selected == t ? null : t);
   }
 
+  void _onEmote(Emote e) {
+    if (!mounted) return;
+    final b = _BubbleData(++_bubbleSeq, e.seat, e.id);
+    setState(() => _bubbles.add(b));
+    _sfx.play('tick', volume: 0.35);
+    Timer(const Duration(milliseconds: 2600), () {
+      if (mounted) setState(() => _bubbles.remove(b));
+    });
+  }
+
+  Future<void> _pickEmote() async {
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: RxColors.surface,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: GridView.count(
+            crossAxisCount: 6,
+            shrinkWrap: true,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            children: [
+              for (final id in emoteIds)
+                GestureDetector(
+                  onTap: () => Navigator.pop(ctx, id),
+                  child: Container(
+                    decoration: BoxDecoration(color: RxColors.surface2, borderRadius: BorderRadius.circular(16)),
+                    alignment: Alignment.center,
+                    child: Text(emoteGlyph[id]!, style: const TextStyle(fontSize: 30)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (id == null) return;
+    if (DateTime.now().difference(_lastEmote).inMilliseconds < 2000) return;
+    _lastEmote = DateTime.now();
+    HapticFeedback.selectionClick();
+    c.sendEmote(id);
+  }
+
+  /// A tile dropped on one end of the line (or anywhere for the first tile).
+  void _drop(Tile t, String side) {
+    final v = c.view;
+    if (v == null) return;
+    final m = v.legal.where((x) => x.tile == t && (x.side == side || x.side == 'C'));
+    setState(() {
+      _dragging = null;
+      _selected = null;
+    });
+    if (m.isNotEmpty) c.play(m.first);
+  }
+
   void _bump(Tile t) {
     HapticFeedback.lightImpact();
     setState(() => _shake = '${t.id}${DateTime.now().millisecondsSinceEpoch}');
@@ -211,13 +274,36 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
               Expanded(
                 child: v == null
                     ? Center(child: _Waiting(text: c.error == 'connection' ? s.t('dom_reconnecting') : s.t('dom_waiting')))
-                    : _Board(view: v, selected: _selected, onSide: _playSide, onDraw: c.draw),
+                    : _Board(view: v, selected: _dragging ?? _selected, dragging: _dragging != null, onSide: _playSide, onDrop: _drop, onDraw: c.draw),
               ),
-              if (v != null) _PlayerStrip(c: c, seat: v.seat, top: false),
-              if (v != null) _Hand(view: v, selected: _selected, shake: _shake, onTap: _tapTile, onDraw: c.draw),
+              if (v != null) _PlayerStrip(c: c, seat: v.seat, top: false, onEmote: _pickEmote),
+              if (v != null)
+                _Hand(
+                  view: v,
+                  selected: _selected,
+                  shake: _shake,
+                  onTap: _tapTile,
+                  onDraw: c.draw,
+                  onDragStart: (t) => setState(() {
+                    _dragging = t;
+                    _selected = null;
+                  }),
+                  onDragEnd: () => setState(() => _dragging = null),
+                ),
             ]),
           ),
           if (_banner != null) Positioned.fill(child: IgnorePointer(child: Center(child: _Banner(text: _banner!)))),
+          // reactions float up from the player who sent them
+          for (final b in _bubbles)
+            if (v != null)
+              Positioned(
+                key: ValueKey('bubble${b.n}'),
+                left: 0,
+                right: 0,
+                top: b.seat == v.seat ? null : 130,
+                bottom: b.seat == v.seat ? 210 : null,
+                child: IgnorePointer(child: Center(child: _EmoteBubble(id: b.id, up: b.seat == v.seat))),
+              ),
           if (v != null && v.phase == 'round_over' && c.result == null) Positioned.fill(child: _RoundSummary(c: c, view: v)),
           if (c.result != null) Positioned.fill(child: _ResultView(c: c, onPlayAgain: widget.onPlayAgain)),
           if (v != null && c.online && !c.opponentConnected && c.result == null)
@@ -309,7 +395,13 @@ class _TopBar extends StatelessWidget {
         IconButton(onPressed: onBack, icon: const BackButtonIcon(), color: RxColors.bone),
         Text(s.t('game_domino'), style: RxText.display(18)),
         const Spacer(),
-        if (v != null) _Pill(text: v.target <= 1 ? s.t('dom_one_round') : '${s.t('dom_to')} ${v.target}', color: RxColors.bone),
+        if (v != null)
+          _Pill(
+            text: v.need > 1
+                ? '${s.t('dom_game')} ${v.gameNo} · ${v.wins[v.seat]}-${v.wins[v.other]}'
+                : (v.target <= 1 ? s.t('dom_one_round') : '${s.t('dom_to')} ${v.target}'),
+            color: RxColors.bone,
+          ),
         if (c.online) ...[
           const SizedBox(width: 6),
           _Pill(text: '${s.t('prize')} ${c.prize}', color: RxColors.flare),
@@ -342,10 +434,11 @@ class _Pill extends StatelessWidget {
 
 /// Avatar with the turn clock around it, name, score and (for the opponent) the tiles in hand.
 class _PlayerStrip extends StatelessWidget {
-  const _PlayerStrip({required this.c, required this.seat, required this.top});
+  const _PlayerStrip({required this.c, required this.seat, required this.top, this.onEmote});
   final DominoController c;
   final int seat;
   final bool top;
+  final VoidCallback? onEmote;
 
   @override
   Widget build(BuildContext context) {
@@ -404,7 +497,36 @@ class _PlayerStrip extends StatelessWidget {
           ]),
         ),
         if (top && seat != v.seat) _BackFan(count: v.otherCount),
-        const SizedBox(width: 10),
+        if (onEmote != null)
+          GestureDetector(
+            onTap: onEmote,
+            child: Container(
+              width: 42,
+              height: 42,
+              margin: const EdgeInsetsDirectional.only(end: 8),
+              decoration: BoxDecoration(color: const Color(0x55000000), shape: BoxShape.circle, border: Border.all(color: const Color(0x22FFFFFF))),
+              alignment: Alignment.center,
+              child: const Text('😀', style: TextStyle(fontSize: 22)),
+            ),
+          ),
+        if (v.need > 1)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (var g = 0; g < v.need; g++)
+                Container(
+                  width: 10,
+                  height: 10,
+                  margin: const EdgeInsets.symmetric(vertical: 2),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: g < v.wins[seat] ? RxColors.gold : Colors.transparent,
+                    border: Border.all(color: RxColors.gold, width: 1.5),
+                  ),
+                ),
+            ]),
+          ),
+        const SizedBox(width: 2),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(color: const Color(0x55000000), borderRadius: BorderRadius.circular(8)),
@@ -449,10 +571,12 @@ class _BackFan extends StatelessWidget {
 
 /// The line of tiles, the drop targets and the boneyard.
 class _Board extends StatelessWidget {
-  const _Board({required this.view, required this.selected, required this.onSide, required this.onDraw});
+  const _Board({required this.view, required this.selected, required this.dragging, required this.onSide, required this.onDrop, required this.onDraw});
   final DominoView view;
   final Tile? selected;
+  final bool dragging;
   final void Function(String side) onSide;
+  final void Function(Tile tile, String side) onDrop;
   final VoidCallback onDraw;
 
   @override
@@ -471,6 +595,12 @@ class _Board extends StatelessWidget {
       final fromBottom = last != null && last.seat == view.seat;
 
       final legalSides = selected == null ? const <String>{} : view.legal.where((m) => m.tile == selected).map((m) => m.side).toSet();
+      // the tile that was just played gets a short golden glow
+      String lastKey = '';
+      final la = view.last;
+      if (la != null && la.kind == 'play') {
+        lastKey = la.side == 'C' ? 'C' : (la.side == 'L' ? 'L${view.armL.length - 1}' : 'R${view.armR.length - 1}');
+      }
 
       return Stack(clipBehavior: Clip.none, children: [
         for (final t in lay.tiles)
@@ -485,26 +615,58 @@ class _Board extends StatelessWidget {
             child: _Arrive(
               fromBottom: fromBottom,
               distance: h * 0.55,
-              child: DominoFace(v1: t.v1, v2: t.v2, vertical: t.vertical),
+              child: t.key == lastKey
+                  ? _LastGlow(key: ValueKey('glow${view.moveNo}'), child: DominoFace(v1: t.v1, v2: t.v2, vertical: t.vertical))
+                  : DominoFace(v1: t.v1, v2: t.v2, vertical: t.vertical),
             ),
           ),
         if (view.first == null)
-          Center(
-            child: Text(
-              view.myTurn ? context.s.t('dom_start_hint') : '',
-              style: RxText.body(14, color: const Color(0xB3F2EEE6), weight: FontWeight.w600),
+          Positioned.fill(
+            child: DragTarget<Tile>(
+              onAcceptWithDetails: (d) => onDrop(d.data, 'C'),
+              builder: (_, cand, __) => Center(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: cand.isNotEmpty ? RxColors.flare.withAlpha(60) : const Color(0x33000000),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: (dragging || cand.isNotEmpty) ? RxColors.flare : Colors.transparent, width: 2),
+                  ),
+                  child: Text(
+                    view.myTurn ? context.s.t('dom_start_hint') : context.s.t('dom_thinking'),
+                    style: RxText.body(14, color: const Color(0xDDF2EEE6), weight: FontWeight.w700),
+                  ),
+                ),
+              ),
             ),
           ),
         for (final side in ['L', 'R'])
           if (legalSides.contains(side) && (side == 'L' ? lay.leftTarget : lay.rightTarget) != null)
             Positioned.fromRect(
-              rect: toScreen((side == 'L' ? lay.leftTarget : lay.rightTarget)!).inflate(unit * 0.15),
-              child: _DropTarget(onTap: () => onSide(side), label: side == 'L' ? view.ends[0] : view.ends[1]),
+              rect: toScreen((side == 'L' ? lay.leftTarget : lay.rightTarget)!).inflate(unit * 0.25),
+              child: DragTarget<Tile>(
+                onWillAcceptWithDetails: (d) => view.legal.any((m) => m.tile == d.data && m.side == side),
+                onAcceptWithDetails: (d) => onDrop(d.data, side),
+                builder: (_, cand, __) => _DropTarget(onTap: () => onSide(side), label: side == 'L' ? view.ends[0] : view.ends[1], hot: cand.isNotEmpty),
+              ),
             ),
+        if (view.myTurn && view.canDraw)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 8,
+            child: Center(
+              child: GestureDetector(
+                onTap: onDraw,
+                child: _DrawPrompt(text: context.s.t('dom_must_draw')),
+              ),
+            ),
+          ),
         PositionedDirectional(
           start: 14,
           bottom: 10,
-          child: _Boneyard(count: view.boneyard, active: view.canDraw, onTap: onDraw),
+          child: _Boneyard(count: view.boneyard, active: view.myTurn && view.canDraw, onTap: onDraw),
         ),
       ]);
     });
@@ -537,9 +699,10 @@ class _Arrive extends StatelessWidget {
 }
 
 class _DropTarget extends StatefulWidget {
-  const _DropTarget({required this.onTap, required this.label});
+  const _DropTarget({required this.onTap, required this.label, this.hot = false});
   final VoidCallback onTap;
   final int label;
+  final bool hot;
   @override
   State<_DropTarget> createState() => _DropTargetState();
 }
@@ -560,7 +723,7 @@ class _DropTargetState extends State<_DropTarget> with SingleTickerProviderState
         animation: _a,
         builder: (_, __) => Container(
           decoration: BoxDecoration(
-            color: RxColors.flare.withAlpha((40 + 50 * _a.value).round()),
+            color: RxColors.flare.withAlpha(widget.hot ? 150 : (40 + 50 * _a.value).round()),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: RxColors.flare, width: 2),
             boxShadow: [BoxShadow(color: RxColors.flare.withAlpha((90 * _a.value).round()), blurRadius: 16)],
@@ -630,12 +793,22 @@ class _BoneyardState extends State<_Boneyard> with SingleTickerProviderStateMixi
 
 /// The player's hand: playable tiles stand up bright, others sink and dim.
 class _Hand extends StatelessWidget {
-  const _Hand({required this.view, required this.selected, required this.shake, required this.onTap, required this.onDraw});
+  const _Hand({
+    required this.view,
+    required this.selected,
+    required this.shake,
+    required this.onTap,
+    required this.onDraw,
+    required this.onDragStart,
+    required this.onDragEnd,
+  });
   final DominoView view;
   final Tile? selected;
   final String shake;
   final void Function(Tile) onTap;
   final VoidCallback onDraw;
+  final void Function(Tile) onDragStart;
+  final VoidCallback onDragEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -670,15 +843,21 @@ class _Hand extends StatelessWidget {
                 for (final t in view.hand)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: _HandTile(
-                      key: ValueKey('${view.round}-${t.id}'),
-                      tile: t,
-                      width: tileW,
-                      playable: playable.contains(t),
-                      myTurn: view.myTurn,
-                      selected: selected == t,
-                      shake: shake.startsWith(t.id) ? shake : '',
-                      onTap: () => onTap(t),
+                    child: _dragWrap(
+                      this,
+                      t,
+                      tileW,
+                      playable.contains(t),
+                      _HandTile(
+                        key: ValueKey('${view.round}-${t.id}'),
+                        tile: t,
+                        width: tileW,
+                        playable: playable.contains(t),
+                        myTurn: view.myTurn,
+                        selected: selected == t,
+                        shake: shake.startsWith(t.id) ? shake : '',
+                        onTap: () => onTap(t),
+                      ),
                     ),
                   ),
               ]),
@@ -688,6 +867,26 @@ class _Hand extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Playable tiles can also be dragged onto an end of the line.
+Widget _dragWrap(_Hand hand, Tile t, double w, bool playable, Widget child) {
+    if (!playable) return child;
+    return Draggable<Tile>(
+      data: t,
+      onDragStarted: () {
+        HapticFeedback.selectionClick();
+        hand.onDragStart(t);
+      },
+      onDragEnd: (_) => hand.onDragEnd(),
+      onDraggableCanceled: (_, __) => hand.onDragEnd(),
+      feedback: Material(
+        color: Colors.transparent,
+        child: Transform.rotate(angle: -0.08, child: SizedBox(width: w * 1.25, height: w * 2.5, child: DominoFace(v1: t.a, v2: t.b, glow: true))),
+      ),
+      childWhenDragging: Opacity(opacity: 0.25, child: child),
+      child: child,
+    );
 }
 
 class _HandTile extends StatelessWidget {
@@ -799,6 +998,13 @@ class _RoundSummary extends StatelessWidget {
           ),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(title, style: RxText.display(24, color: iWon ? RxColors.win : RxColors.bone)),
+            if (view.gameEnded && view.need > 1) ...[
+              const SizedBox(height: 6),
+              Text(
+                '${iWon ? s.t('dom_game_won') : s.t('dom_game_lost')} ${view.gameNo} · ${view.wins[view.seat]}-${view.wins[view.other]}',
+                style: RxText.body(15, color: RxColors.gold, weight: FontWeight.w800),
+              ),
+            ],
             if (view.blocked) ...[
               const SizedBox(height: 4),
               Text(s.t('dom_blocked'), style: RxText.body(13, color: RxColors.muted)),
@@ -923,4 +1129,113 @@ class _ConfettiPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ConfettiPainter o) => o.t != t;
+}
+
+
+class _BubbleData {
+  _BubbleData(this.n, this.seat, this.id);
+  final int n;
+  final int seat;
+  final String id;
+}
+
+/// A reaction pops out big, wobbles, drifts and fades.
+class _EmoteBubble extends StatelessWidget {
+  const _EmoteBubble({required this.id, required this.up});
+  final String id;
+  final bool up;
+  @override
+  Widget build(BuildContext context) {
+    final glyph = emoteGlyph[id] ?? '🙂';
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 2500),
+      builder: (_, t, __) {
+        final pop = t < 0.15 ? Curves.easeOutBack.transform(t / 0.15) : 1.0;
+        final fade = t > 0.75 ? 1 - (t - 0.75) / 0.25 : 1.0;
+        final wobble = math.sin(t * math.pi * 6) * 0.12 * (1 - t);
+        final drift = (up ? -1 : 1) * 60 * Curves.easeOut.transform(t);
+        return Opacity(
+          opacity: fade.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, drift),
+            child: Transform.rotate(
+              angle: wobble,
+              child: Transform.scale(
+                scale: 0.3 + 0.9 * pop,
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xCC0E0F11),
+                    border: Border.all(color: const Color(0x33FFFFFF)),
+                    boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 18)],
+                  ),
+                  child: Text(glyph, style: const TextStyle(fontSize: 46)),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Golden ring that fades on the tile just played.
+class _LastGlow extends StatelessWidget {
+  const _LastGlow({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 1, end: 0),
+      duration: const Duration(milliseconds: 2200),
+      child: child,
+      builder: (_, t, ch) => Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          boxShadow: [BoxShadow(color: RxColors.gold.withAlpha((200 * t).round()), blurRadius: 14 * t, spreadRadius: 2 * t)],
+        ),
+        child: ch,
+      ),
+    );
+  }
+}
+
+/// "No tile fits: draw" pill with a bouncing arrow toward the boneyard.
+class _DrawPrompt extends StatefulWidget {
+  const _DrawPrompt({required this.text});
+  final String text;
+  @override
+  State<_DrawPrompt> createState() => _DrawPromptState();
+}
+
+class _DrawPromptState extends State<_DrawPrompt> with SingleTickerProviderStateMixin {
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 700))..repeat(reverse: true);
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _a,
+      builder: (_, __) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          gradient: RxColors.playGradient,
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: [BoxShadow(color: RxColors.flare.withAlpha((80 + 80 * _a.value).round()), blurRadius: 18)],
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Transform.translate(offset: Offset(0, 3 * _a.value), child: const Icon(Icons.south_rounded, color: Colors.white, size: 18)),
+          const SizedBox(width: 6),
+          Text(widget.text, style: RxText.body(13.5, color: Colors.white, weight: FontWeight.w800)),
+        ]),
+      ),
+    );
+  }
 }

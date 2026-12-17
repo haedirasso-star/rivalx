@@ -4,11 +4,11 @@ import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
-import '../widgets/wordmark.dart';
 import 'arena_screen.dart';
 import 'challenge_screen.dart';
 import 'game_screen.dart';
 import 'play_screen.dart';
+import 'search_screen.dart';
 
 /// Home: balance, the main call to action, the games, my live challenges and open ones.
 class HomeScreen extends StatefulWidget {
@@ -42,7 +42,7 @@ class _HomeScreenState extends State<HomeScreen> {
             .cast<Map<String, dynamic>>()
             .where((c) => c['status'] == 'open' || c['status'] == 'live' || c['status'] == 'disputed')
             .toList();
-        _open = (open['challenges'] as List).cast<Map<String, dynamic>>().where((c) => c['isMine'] != true).take(5).toList();
+        _open = (open['challenges'] as List).cast<Map<String, dynamic>>().where((c) => c['isMine'] != true).take(8).toList();
       });
     } catch (e) {
       if (mounted) showError(context, e);
@@ -62,20 +62,35 @@ class _HomeScreenState extends State<HomeScreen> {
         color: RxColors.flare,
         backgroundColor: RxColors.surface,
         onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(0, RxSpace.m, 0, RxSpace.xxl), children: [
+        child: ListView(padding: const EdgeInsets.fromLTRB(0, RxSpace.m, 0, 130), children: [
+          // Header: who I am, and my UT (tap for the wallet)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: RxSpace.l),
             child: Row(children: [
-              ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.asset('assets/brand/icon.png', width: 34, height: 34)),
-              const SizedBox(width: 10),
-              const Wordmark(size: 22),
-              const Spacer(),
+              GestureDetector(
+                onTap: () => widget.onNavigate(4),
+                child: Avatar(name: app.username, avatar: app.avatar, size: 46, ring: RxColors.flare),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(s.t('hello'), style: RxText.body(13, color: RxColors.muted)),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(app.username, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(20)),
+                  ),
+                ]),
+              ),
               GestureDetector(
                 onTap: () => widget.onNavigate(3),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(6), border: Border.all(color: RxColors.line)),
-                  child: CoinAmount(app.coins),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 14, 8),
+                  decoration: BoxDecoration(
+                    color: RxColors.surface2,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: RxColors.gold.withAlpha(70)),
+                  ),
+                  child: CoinAmount(app.coins, size: 16),
                 ),
               ),
             ]),
@@ -84,45 +99,31 @@ class _HomeScreenState extends State<HomeScreen> {
 
           if (app.banners.isNotEmpty) ...[
             _Banners(banners: app.banners, onGame: _openGame),
-            const SizedBox(height: RxSpace.l),
-          ],
-
-          // Hero
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: RxSpace.l),
-            child: Container(
-              padding: const EdgeInsets.all(RxSpace.xl),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                gradient: const LinearGradient(
-                  begin: AlignmentDirectional.topStart,
-                  end: AlignmentDirectional.bottomEnd,
-                  colors: [Color(0xFFFF4A1C), Color(0xFFB8300F)],
-                ),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${s.t('hello')} ${app.username}', style: RxText.body(14, color: fade(RxColors.ink, 0.75))),
-                const SizedBox(height: 6),
-                Text(s.t('hero_title'), style: RxText.display(28, color: RxColors.ink, weight: FontWeight.w900)),
-                const SizedBox(height: 6),
-                Text(s.t('hero_body'), style: RxText.body(13, color: fade(RxColors.ink, 0.8))),
-                const SizedBox(height: RxSpace.l),
-                Material(
-                  color: RxColors.ink,
-                  borderRadius: BorderRadius.circular(6),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(6),
+            const SizedBox(height: RxSpace.xl),
+          ] else ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: RxSpace.l),
+              child: Container(
+                padding: const EdgeInsets.all(RxSpace.xl),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), gradient: RxColors.playGradient, boxShadow: rxCardShadow),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(s.t('hero_title'), style: RxText.display(30, color: Colors.white)),
+                  const SizedBox(height: 4),
+                  Text(s.t('hero_body'), style: RxText.body(13, color: const Color(0xE6FFFFFF))),
+                  const SizedBox(height: RxSpace.l),
+                  GestureDetector(
                     onTap: () => widget.onNavigate(2),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                      child: Text(s.t('start_challenge'), style: RxText.display(14, color: RxColors.bone)),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                      decoration: BoxDecoration(color: RxColors.ink, borderRadius: BorderRadius.circular(14)),
+                      child: Text(s.t('start_challenge'), style: RxText.body(14, weight: FontWeight.w800)),
                     ),
                   ),
-                ),
-              ]),
+                ]),
+              ),
             ),
-          ),
-          const SizedBox(height: RxSpace.xl),
+            const SizedBox(height: RxSpace.xl),
+          ],
 
           // Games
           Padding(padding: const EdgeInsets.symmetric(horizontal: RxSpace.l), child: SectionLabel(s.t('games_title'))),
@@ -174,6 +175,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   challenge: c,
                   onTap: () async {
                     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: c['id'] as String)));
+                    _load();
+                  },
+                  onAccept: () async {
+                    await acceptChallenge(context, c);
                     _load();
                   },
                 ),

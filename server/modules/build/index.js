@@ -8,7 +8,10 @@ var RX = {
     WELCOME_COINS: 0, // coins come only from the treasury (no free coins)
     DAILY_COINS: 0,
     RAKE_PERCENT: 10, // platform fee burned from every pot (keeps the coin supply healthy)
-    ALLOWED_STAKES: [0, 50, 100, 250, 500, 1000],
+    ALLOWED_STAKES: [0, 50, 100, 250, 500, 1000], // suggested amounts shown as buttons
+    STAKE_MIN: 1, // a player may enter any whole amount in this range
+    STAKE_MAX: 1000,
+    NEAR_STAKE_PERCENT: 25, // the server pairs stakes this close (and at least 5 UT apart)
     // Ludo realtime match
     LUDO_TICK_RATE: 5,
     LUDO_JOIN_TIMEOUT_MS: 30000,
@@ -398,7 +401,8 @@ function ludoAutoMove(state) {
 // with no move draws from the boneyard until they can play; with the boneyard empty
 // they pass. The round ends when a hand is empty (that player scores the pips left in
 // the other hand) or the game is blocked (lower hand wins and scores the other's pips).
-// The match is won by reaching the target (1 = a single round).
+// A game is won by reaching the target (1 = a single round, or 101 points). A match is one
+// game, or the best of three games (first to win two: 2-0 or 2-1).
 function domAllTiles() {
     var out = [];
     for (var a = 0; a <= 6; a++)
@@ -415,7 +419,7 @@ function domPips(hand) {
 function domSame(t, a, b) {
     return (t[0] === a && t[1] === b) || (t[0] === b && t[1] === a);
 }
-function domNew(rand, target) {
+function domNew(rand, target, need) {
     var st = {
         hands: [[], []],
         boneyard: [],
@@ -433,6 +437,10 @@ function domNew(rand, target) {
         roundPoints: 0,
         blocked: false,
         winner: -1,
+        wins: [0, 0],
+        need: need && need > 1 ? need : 1,
+        gameNo: 1,
+        gameEnded: false,
         last: null,
         moves: 0,
     };
@@ -582,14 +590,24 @@ function domEndRound(st, winner, blocked) {
     if (winner >= 0)
         st.scores[winner] += Math.max(1, st.roundPoints);
     if (winner >= 0 && st.scores[winner] >= st.target) {
-        st.phase = 'game_over';
-        st.winner = winner;
+        st.wins[winner]++;
+        st.gameEnded = true;
+        if (st.wins[winner] >= st.need) {
+            st.phase = 'game_over';
+            st.winner = winner;
+        }
     }
 }
 // After a round: deal the next one (the round winner starts; on a tie the same starter).
 function domNextRound(st, rand) {
     if (st.phase !== 'round_over')
         return;
+    if (st.gameEnded) {
+        // a new game of the match: scores start again from zero
+        st.scores = [0, 0];
+        st.gameNo++;
+        st.gameEnded = false;
+    }
     domDeal(st, rand, st.roundWinner >= 0 ? st.roundWinner : st.starter);
 }
 // The move a timed-out player makes: the heaviest playable tile, else draw, else pass.
@@ -626,6 +644,10 @@ function domView(st, seat) {
         roundPoints: st.roundPoints,
         blocked: st.blocked,
         winner: st.winner,
+        wins: st.wins,
+        need: st.need,
+        gameNo: st.gameNo,
+        gameEnded: st.gameEnded,
         last: st.last,
         moveNo: st.moves, // clients act once per state
         legal: domLegal(st, seat),
@@ -735,7 +757,9 @@ function rxRelease(nk, userId, amount, meta) {
     bankMove(nk, [{ from: BANK_ESCROW, to: userId, amount: amount }], meta);
 }
 function rxStakeAllowed(stake) {
-    return rxIndexOf(RX.ALLOWED_STAKES, stake) !== -1;
+    if (stake !== Math.floor(stake))
+        return false;
+    return stake === 0 || (stake >= RX.STAKE_MIN && stake <= RX.STAKE_MAX);
 }
 // Prize for the winner: the pot minus the platform fee.
 function rxPrize(stake, players) {
@@ -1083,6 +1107,8 @@ function dominoMatchInit(ctx, logger, nk, params) {
         avatars: [],
         stake: parseInt(params['stake'] || '0', 10),
         target: parseInt(params['target'] || '1', 10),
+        need: parseInt(params['need'] || '1', 10),
+        lastEmote: [0, 0],
         presences: {},
         joined: {},
         leftAt: {},
@@ -1129,7 +1155,7 @@ function dominoMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
         if (!state.joined[state.players[k]])
             all = false;
     if (!state.engine && all) {
-        state.engine = domNew(domRand(nk), state.target);
+        state.engine = domNew(domRand(nk), state.target, state.need);
         state.deadline = Date.now() + DOM.TURN_MS;
         logger.info('domino %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
     }
@@ -1184,8 +1210,11 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         if (m.opCode === DOP.EMOTE) {
             var em = rxParse(nk.binaryToString(m.data));
             var id = String(em.id || '');
-            if (/^[a-z_]{2,16}$/.test(id))
+            // reactions only (no text), at most one every 2 seconds per player
+            if (/^[a-z_]{2,16}$/.test(id) && now - state.lastEmote[seat] > 2000) {
+                state.lastEmote[seat] = now;
                 dispatcher.broadcastMessage(DOP.EMOTE, JSON.stringify({ seat: seat, id: id }));
+            }
             continue;
         }
         if (eng.phase !== 'play')
@@ -1307,6 +1336,7 @@ function domFinish(nk, logger, dispatcher, state, winnerId, reason) {
         prize: rxPrize(state.stake, 2),
         stake: state.stake,
         scores: eng ? eng.scores : [0, 0],
+        wins: eng ? eng.wins : [0, 0],
         rounds: eng ? eng.round : 0,
     };
     dispatcher.broadcastMessage(DOP.OVER, JSON.stringify(state.result));
@@ -1589,6 +1619,7 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
             players: JSON.stringify([ch.creatorId, userId]),
             stake: String(ch.stake),
             target: String(ctTarget(ch.mode || '')),
+            need: String(ctNeed(ch.mode || '')),
         });
         ch.reportDeadline = ch.acceptedAt + 6 * 3600 * 1000;
     }
@@ -1607,40 +1638,77 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
     }
     try {
         // tell the waiting player their opponent is here
-        nk.notificationSend(ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game }, 120, null, true);
+        nk.notificationSend(ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game, stake: ch.stake, matchId: ch.matchId || '' }, 120, null, true);
     }
     catch (e) { }
     return JSON.stringify(chView(ch, userId, false));
 }
+// Are two stakes close enough for the server to pair them (at the lower one)?
+function chNearStake(a, b) {
+    var tol = Math.max(5, Math.round((Math.max(a, b) * RX.NEAR_STAKE_PERCENT) / 100));
+    return Math.abs(a - b) <= tol;
+}
+// Lowers an open challenge to a stake the creator agreed was close enough; the difference
+// goes back to the creator at once. Saved first, so it can only happen once.
+function chLowerStake(nk, id, stake) {
+    var loaded = chLoad(nk, id);
+    var ch = loaded.ch;
+    if (ch.status !== 'open')
+        throw rxError(ERR.FAILED_PRECONDITION, 'challenge is no longer open');
+    if (stake >= ch.stake)
+        return;
+    var diff = ch.stake - stake;
+    ch.stake = stake;
+    chSave(nk, ch, loaded.version);
+    rxRelease(nk, ch.creatorId, diff, { reason: 'stake_adjust', ref: 'ch:' + ch.id, game: ch.game });
+}
 // "Start a challenge": joins the oldest waiting player with the same game, match type and
-// entry; if nobody is waiting, opens a challenge and the player waits to be found.
+// entry; if nobody waits on that exact entry, a close one (within 25%) at the lower amount;
+// otherwise opens a challenge and the player waits to be found.
 function rpcChallengeQuick(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
     var req = rxParse(payload);
     var game = String(req.game || '');
     var stake = parseInt(req.stake, 10);
     rxRequireVerified(nk, userId);
-    if (!rxStakeAllowed(stake))
+    if (!rxStakeAllowed(stake) || stake < RX.STAKE_MIN)
         throw rxError(ERR.INVALID, 'stake not allowed');
     var picked = ctCheckChallenge(nk, game, String(req.mode || ''), stake);
     var mode = picked.mode ? String(picked.mode.id) : '';
+    var exactOnly = req.exact === true;
     var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
-    var waiting = [];
+    var exact = [];
+    var near = [];
     for (var i = 0; i < objs.length; i++) {
         var c = objs[i].value;
-        if (c.status !== 'open' || c.game !== game || c.stake !== stake || (c.mode || '') !== mode)
+        if (c.status !== 'open' || c.game !== game || (c.mode || '') !== mode)
             continue;
-        if (c.creatorId === userId)
-            return JSON.stringify({ matched: false, challenge: chView(c, userId, false) }); // already searching
-        waiting.push(c);
+        if (c.creatorId === userId) {
+            if (c.stake === stake)
+                return JSON.stringify({ matched: false, challenge: chView(c, userId, false) }); // already searching
+            continue;
+        }
+        if (c.stake === stake)
+            exact.push(c);
+        else if (!exactOnly && chNearStake(c.stake, stake))
+            near.push(c);
     }
-    waiting.sort(function (a, b) {
+    exact.sort(function (a, b) {
         return a.createdAt - b.createdAt;
     });
-    for (var w = 0; w < waiting.length; w++) {
+    near.sort(function (a, b) {
+        var d = Math.abs(a.stake - stake) - Math.abs(b.stake - stake);
+        return d !== 0 ? d : a.createdAt - b.createdAt;
+    });
+    var candidates = exact.concat(near);
+    for (var w = 0; w < candidates.length; w++) {
+        var cand = candidates[w];
+        var agreed = Math.min(cand.stake, stake);
         try {
-            var accepted = JSON.parse(rpcChallengeAccept(ctx, logger, nk, JSON.stringify({ id: waiting[w].id })));
-            return JSON.stringify({ matched: true, challenge: accepted });
+            if (cand.stake > agreed)
+                chLowerStake(nk, cand.id, agreed);
+            var accepted = JSON.parse(rpcChallengeAccept(ctx, logger, nk, JSON.stringify({ id: cand.id })));
+            return JSON.stringify({ matched: true, challenge: accepted, stake: agreed, adjusted: agreed !== stake || cand.stake !== stake });
         }
         catch (e) {
             if (String(e.message || e).indexOf('not enough coins') !== -1)
@@ -2791,7 +2859,7 @@ var CONTENT_DEFAULT = {
         {
             id: 'domino', name_ar: 'دومينو', name_en: 'Domino', type: 'realtime', enabled: true,
             icon: CT_IMG + 'domino/icon.png', poster: CT_IMG + 'domino/poster.jpg', banner: CT_IMG + 'domino/background.jpg',
-            modes: [ctMode('round_1', 'جولة واحدة', 'One round', 2), ctMode('to_51', 'إلى 51 نقطة', 'First to 51', 2), ctMode('to_101', 'إلى 101 نقطة', 'First to 101', 2)],
+            modes: [ctMode('round_1', 'جولة سريعة', 'Quick round', 2), ctMode('to_101', 'مباراة إلى 101', 'Game to 101', 2), ctMode('bo3_101', 'أفضل من 3 (101)', 'Best of 3 (101)', 2)],
             stakes: [50, 100, 250, 500, 1000],
             description_ar: 'دومينو داخل RivalX: الخادم يخلط ويوزّع ويتحقق من كل حجر، فلا غش ولا تقارير ولا انتظار حكم. العب مجاناً ضد الكمبيوتر، أو تحدَّ لاعباً حقيقياً على UT.',
             description_en: 'Dominoes inside RivalX: the server shuffles, deals and checks every tile, so there is no cheating, no reports and no waiting for a referee. Play the computer for free, or challenge a real player for UT.',
@@ -2820,8 +2888,12 @@ var CONTENT_DEFAULT = {
 var CT_ENGINES = ['domino'];
 // Rounds or points a match of this mode is played to (domino): round_1 = one round, to_101 = 101 points.
 function ctTarget(modeId) {
-    var m = /^to_(\d{1,3})$/.exec(String(modeId || ''));
+    var m = /^(?:to|bo3)_(\d{1,3})$/.exec(String(modeId || ''));
     return m ? parseInt(m[1], 10) : 1;
+}
+// Games needed to win: bo3_* = best of three (first to two).
+function ctNeed(modeId) {
+    return /^bo3_/.test(String(modeId || '')) ? 2 : 1;
 }
 // The game, mode and entry a player picked must exist and be switched on.
 function ctCheckChallenge(nk, gameId, modeId, stake) {
@@ -2834,7 +2906,10 @@ function ctCheckChallenge(nk, gameId, modeId, stake) {
             break;
         if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1))
             break;
-        if (g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1)
+        // the game's amounts are suggestions; any whole amount 1-1000 is fine unless the game fixes them
+        if (g.fixedStakes && g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1)
+            throw rxError(ERR.INVALID, 'stake not allowed');
+        if (stake < RX.STAKE_MIN)
             throw rxError(ERR.INVALID, 'stake not allowed');
         var modes = g.modes || [];
         if (!modeId)

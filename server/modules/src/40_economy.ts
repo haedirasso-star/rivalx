@@ -104,7 +104,8 @@ function rxRelease(nk: nkruntime.Nakama, userId: string, amount: number, meta: {
 }
 
 function rxStakeAllowed(stake: number): boolean {
-  return rxIndexOf(RX.ALLOWED_STAKES, stake) !== -1;
+  if (stake !== Math.floor(stake)) return false;
+  return stake === 0 || (stake >= RX.STAKE_MIN && stake <= RX.STAKE_MAX);
 }
 
 // Prize for the winner: the pot minus the platform fee.

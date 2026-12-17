@@ -65,7 +65,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
       color: RxColors.flare,
       backgroundColor: RxColors.surface,
       onRefresh: _load,
-      child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.l, RxSpace.l, 100), children: [
+      child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.l, RxSpace.l, 200), children: [
         if (!widget.standalone) ...[
           Text(s.t('arena_title'), style: RxText.display(30)),
           const SizedBox(height: RxSpace.l),
@@ -106,55 +106,92 @@ class _ArenaScreenState extends State<ArenaScreen> {
           Panel(child: Text(s.t('no_open'), style: RxText.body(14, color: RxColors.muted)))
         else
           for (final c in _items)
-            Padding(padding: const EdgeInsets.only(bottom: RxSpace.s), child: ChallengeTile(challenge: c, onTap: () => _open(c))),
+            Padding(
+              padding: const EdgeInsets.only(bottom: RxSpace.s),
+              child: ChallengeTile(
+                challenge: c,
+                onTap: () => _open(c),
+                onAccept: () async {
+                  await acceptChallenge(context, c);
+                  _load();
+                },
+              ),
+            ),
       ]),
     );
     return Scaffold(
       appBar: widget.standalone ? AppBar(title: Text(s.t('arena_title'))) : null,
       body: widget.standalone ? body : SafeArea(child: body),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: RxColors.flare,
-        foregroundColor: RxColors.ink,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        onPressed: _create,
-        icon: const Icon(Icons.add),
-        label: Text(s.t('new_challenge'), style: RxText.display(14, color: RxColors.ink)),
+      floatingActionButton: Padding(
+        padding: EdgeInsets.only(bottom: widget.standalone ? 0 : 92),
+        child: FloatingActionButton.extended(
+          backgroundColor: RxColors.flare,
+          foregroundColor: Colors.white,
+          elevation: 6,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          onPressed: _create,
+          icon: const Icon(Icons.add_rounded),
+          label: Text(s.t('new_challenge'), style: RxText.body(14, color: Colors.white, weight: FontWeight.w800)),
+        ),
       ),
     );
   }
 }
 
+/// A challenge in a list: game, who put it up, the entry and the prize. Open challenges
+/// from other players get an Accept button right on the card.
 class ChallengeTile extends StatelessWidget {
-  const ChallengeTile({super.key, required this.challenge, required this.onTap});
+  const ChallengeTile({super.key, required this.challenge, required this.onTap, this.onAccept});
   final Map<String, dynamic> challenge;
   final VoidCallback onTap;
+  final VoidCallback? onAccept;
 
   @override
   Widget build(BuildContext context) {
     final s = context.s;
     final c = challenge;
     final creator = (c['creator'] as Map)['username'] as String;
+    final game = AppScope.of(context).game(c['game'] as String);
+    final modeId = (c['mode'] ?? '') as String;
+    final modes = game?.modes.where((m) => m.id == modeId) ?? const [];
+    final mode = modes.isEmpty ? '' : modes.first.name(s.isAr);
+    final canAccept = onAccept != null && c['status'] == 'open' && c['isMine'] != true;
     return Panel(
       onTap: onTap,
+      padding: const EdgeInsets.all(14),
       accent: c['status'] == 'live' && c['isMine'] == true ? RxColors.flare : null,
       child: Row(children: [
-        GameGlyph(c['game'] as String),
-        const SizedBox(width: 14),
+        GameGlyph(c['game'] as String, size: 54),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(gameLabel(context, c['game'] as String), style: RxText.display(15)),
-            const SizedBox(height: 3),
-            Text('${s.t('by')} $creator', style: RxText.body(12, color: RxColors.muted), overflow: TextOverflow.ellipsis),
+            Text(gameLabel(context, c['game'] as String), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(15, weight: FontWeight.w800)),
+            if (mode.isNotEmpty) Text(mode, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12, color: RxColors.muted)),
             const SizedBox(height: 6),
-            StatusChip(c['status'] as String),
+            Row(children: [
+              Avatar(name: creator, size: 20, ring: Colors.transparent),
+              const SizedBox(width: 6),
+              Flexible(child: Directionality(textDirection: TextDirection.ltr, child: Text(creator, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12, color: const Color(0xCCF4F1EA), weight: FontWeight.w700)))),
+              if (!canAccept) ...[const SizedBox(width: 8), StatusChip(c['status'] as String)],
+            ]),
           ]),
         ),
-        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(s.t('prize'), style: RxText.label()),
-          const SizedBox(height: 4),
-          CoinAmount((c['prize'] ?? 0) as int, size: 17),
-          const SizedBox(height: 4),
-          Text('${s.t('entry')} ${c['stake']}', style: RxText.body(12, color: RxColors.muted)),
+        const SizedBox(width: 8),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+          CoinAmount((c['stake'] ?? 0) as int, size: 18),
+          const SizedBox(height: 2),
+          Text('${s.t('prize')} ${c['prize']}', style: RxText.body(11, color: RxColors.muted, weight: FontWeight.w700)),
+          if (canAccept) ...[
+            const SizedBox(height: 8),
+            GestureDetector(
+              onTap: onAccept,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                decoration: BoxDecoration(gradient: RxColors.playGradient, borderRadius: BorderRadius.circular(12)),
+                child: Text(s.t('accept'), style: RxText.body(13, color: Colors.white, weight: FontWeight.w800)),
+              ),
+            ),
+          ],
         ]),
       ]),
     );

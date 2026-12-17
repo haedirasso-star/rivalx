@@ -36,9 +36,12 @@ class GameMode {
 
   /// Points a domino match of this mode is played to (to_101 = 101, otherwise one round).
   int get target {
-    final m = RegExp(r'^to_(\d{1,3})$').firstMatch(id);
+    final m = RegExp(r'^(?:to|bo3)_(\d{1,3})$').firstMatch(id);
     return m == null ? 1 : int.parse(m.group(1)!);
   }
+
+  /// Games needed to win the match: 2 for best of three.
+  int get need => id.startsWith('bo3_') ? 2 : 1;
   String name(bool ar) => (ar ? raw['name_ar'] : raw['name_en']) as String? ?? id;
   int get players => (raw['players'] as num?)?.toInt() ?? 2;
 }
@@ -59,9 +62,9 @@ Map<String, dynamic> _builtin(String id, String ar, String en) => {
 
 final builtinGames = [
   GameInfo({..._builtin('domino', 'دومينو', 'Domino'), 'type': 'realtime', 'modes': [
-    {'id': 'round_1', 'name_ar': 'جولة واحدة', 'name_en': 'One round', 'players': 2},
-    {'id': 'to_51', 'name_ar': 'إلى 51 نقطة', 'name_en': 'First to 51', 'players': 2},
-    {'id': 'to_101', 'name_ar': 'إلى 101 نقطة', 'name_en': 'First to 101', 'players': 2},
+    {'id': 'round_1', 'name_ar': 'جولة سريعة', 'name_en': 'Quick round', 'players': 2},
+    {'id': 'to_101', 'name_ar': 'مباراة إلى 101', 'name_en': 'Game to 101', 'players': 2},
+    {'id': 'bo3_101', 'name_ar': 'أفضل من 3 (101)', 'name_en': 'Best of 3 (101)', 'players': 2},
   ]}),
   GameInfo(_builtin('pubgm', 'PUBG MOBILE', 'PUBG MOBILE')),
   GameInfo(_builtin('cs2', 'Counter-Strike 2', 'Counter-Strike 2')),

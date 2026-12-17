@@ -60,6 +60,10 @@ class DominoView {
     required this.roundPoints,
     required this.blocked,
     required this.winner,
+    required this.wins,
+    required this.need,
+    required this.gameNo,
+    required this.gameEnded,
     required this.last,
     required this.legal,
     required this.canDraw,
@@ -85,6 +89,10 @@ class DominoView {
   final int roundPoints;
   final bool blocked;
   final int winner;
+  final List<int> wins; // games won in the match
+  final int need; // games needed (2 = best of three)
+  final int gameNo;
+  final bool gameEnded;
   final LastAction? last;
   final List<Move> legal;
   final bool canDraw;
@@ -117,6 +125,10 @@ class DominoView {
       roundPoints: (j['roundPoints'] as num?)?.toInt() ?? 0,
       blocked: j['blocked'] == true,
       winner: (j['winner'] as num?)?.toInt() ?? -1,
+      wins: [for (final e in (j['wins'] as List? ?? const [0, 0])) (e as num).toInt()],
+      need: (j['need'] as num?)?.toInt() ?? 1,
+      gameNo: (j['gameNo'] as num?)?.toInt() ?? 1,
+      gameEnded: j['gameEnded'] == true,
       last: last == null
           ? null
           : LastAction(
@@ -141,11 +153,15 @@ int pipsOf(List<Tile> hand) => hand.fold(0, (s, t) => s + t.pips);
 /// The local game (against the computer). Same rules as the server
 /// (server/modules/src/31_domino_rules.ts), so practice feels exactly like a challenge.
 class DominoEngine {
-  DominoEngine(this.target, this._rnd) {
+  DominoEngine(this.target, this._rnd, {this.need = 1}) {
     _deal(-1);
   }
 
   final int target;
+  final int need;
+  List<int> wins = [0, 0];
+  int gameNo = 1;
+  bool gameEnded = false;
   final Random _rnd;
   List<List<Tile>> hands = [[], []];
   List<Tile> boneyard = [];
@@ -281,13 +297,22 @@ class DominoEngine {
     roundPoints = w < 0 ? 0 : pipsOf(hands[1 - w]);
     if (w >= 0) scores[w] += max(1, roundPoints);
     if (w >= 0 && scores[w] >= target) {
-      phase = 'game_over';
-      winner = w;
+      wins[w]++;
+      gameEnded = true;
+      if (wins[w] >= need) {
+        phase = 'game_over';
+        winner = w;
+      }
     }
   }
 
   void nextRound() {
     if (phase != 'round_over') return;
+    if (gameEnded) {
+      scores = [0, 0];
+      gameNo++;
+      gameEnded = false;
+    }
     _deal(roundWinner >= 0 ? roundWinner : starter);
   }
 
@@ -310,6 +335,10 @@ class DominoEngine {
         roundPoints: roundPoints,
         blocked: blocked,
         winner: winner,
+        wins: List.of(wins),
+        need: need,
+        gameNo: gameNo,
+        gameEnded: gameEnded,
         last: last,
         legal: legal(seat),
         canDraw: canDraw(seat),

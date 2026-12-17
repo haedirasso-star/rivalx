@@ -43,6 +43,42 @@ class _GameScreenState extends State<GameScreen> {
     } catch (_) {}
   }
 
+  /// Any whole amount from 1 to 1000.
+  Future<void> _askAmount() async {
+    final s = context.s;
+    final ctrl = TextEditingController(text: _stake?.toString() ?? '');
+    final v = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: RxColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Text(s.t('other_amount'), style: RxText.display(20)),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TextField(
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
+            textAlign: TextAlign.center,
+            style: RxText.score(34),
+            decoration: const InputDecoration(hintText: '1 – 1000'),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(s.t('cancel'), style: RxText.body(14))),
+          TextButton(
+            onPressed: () {
+              final n = int.tryParse(ctrl.text) ?? 0;
+              if (n >= 1 && n <= 1000) Navigator.pop(ctx, n);
+            },
+            child: Text(s.t('save'), style: RxText.body(14, color: RxColors.flare, weight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+    if (v != null) setState(() => _stake = v);
+  }
+
   Future<void> _create(GameInfo g) async {
     final app = AppScope.read(context);
     final stake = _stake ?? g.stakes.first;
@@ -142,7 +178,7 @@ class _GameScreenState extends State<GameScreen> {
                         icon: Icons.smart_toy_outlined,
                         onPressed: () {
                           final m = modes.where((x) => x.id == mode);
-                          openDominoPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target);
+                          openDominoPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target, need: m.isEmpty ? 1 : m.first.need);
                         },
                       ),
                     ]),
@@ -167,7 +203,16 @@ class _GameScreenState extends State<GameScreen> {
                 SectionLabel(s.t('entry')),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   for (final v in g.stakes) _Pick(label: '$v', active: stake == v, mono: true, onTap: () => setState(() => _stake = v)),
+                  _Pick(
+                    label: g.stakes.contains(stake) ? s.t('other_amount') : '$stake',
+                    sub: g.stakes.contains(stake) ? '1 – 1000' : s.t('other_amount'),
+                    active: !g.stakes.contains(stake),
+                    mono: !g.stakes.contains(stake),
+                    onTap: _askAmount,
+                  ),
                 ]),
+                const SizedBox(height: 6),
+                Text(s.t('near_stake_hint'), style: RxText.body(12, color: RxColors.muted)),
                 const SizedBox(height: RxSpace.m),
                 Row(children: [
                   Text('${s.t('prize')}  ', style: RxText.body(13, color: RxColors.muted)),

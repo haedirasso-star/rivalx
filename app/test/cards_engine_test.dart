@@ -38,7 +38,7 @@ void main() {
       ..turnNo = 7;
     e.hands[0] = ids('10H JH QH KH 9S 9D 9C 2D');
     e.hands[1] = ids('KS 5D');
-    expect(e.open(0, [ids('10H JH QH'), ids('4S 4D 4C')]), 'bad_meld');
+    expect(e.open(0, [ids('10H JH QH'), ids('4S 4D 4C')]), 'need_51');
     expect(e.open(0, [ids('10H JH QH KH'), ids('9S 9D 9C')]), '');
     expect(e.discardCard(0, c('2D')), '');
     expect(e.roundPts[1], 200);

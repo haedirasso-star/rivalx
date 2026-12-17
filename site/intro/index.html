@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>RivalX — Intro</title>
+<meta name="claude:search" content="Animated RivalX app intro with sound: an orange slash, the R lands, the letters slide out and the X hits with sparks. Tap to play.">
 <link rel="icon" href="data:,">
 <style>
   @font-face{font-family:Anton;src:url(Anton-Regular.ttf) format('truetype');font-display:block}
@@ -44,7 +45,8 @@
 </div>
 <button id="play"><div><b></b>اضغط لتشغيل المقدمة مع الصوت</div></button>
 <button id="again">إعادة</button>
-<audio id="snd" src="intro.m4a" preload="auto"></audio>
+<a href="../index.html" style="position:fixed;top:14px;right:14px;color:#8A8F98;font:600 14px system-ui;text-decoration:none;z-index:6">لوحة التحكم ←</a>
+<audio id="snd" preload="auto"><source src="intro.mp3" type="audio/mpeg"><source src="intro.m4a" type="audio/mp4"></audio>
 <script>
 // One timeline, in seconds. The Flutter intro (app/lib/screens/intro_screen.dart) and the
 // sound (tools/intro/make_sound.py) use the same moments.

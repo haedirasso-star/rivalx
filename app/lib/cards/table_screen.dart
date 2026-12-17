@@ -1040,11 +1040,10 @@ class _FeltPainter extends CustomPainter {
 }
 
 class _Strip extends StatelessWidget {
-  const _Strip({required this.c, required this.seat, required this.view, this.onEmote});
+  const _Strip({required this.c, required this.seat, required this.view});
   final CardsController c;
   final int seat;
   final CardView view;
-  final VoidCallback? onEmote;
   @override
   Widget build(BuildContext context) {
     final s = context.s;
@@ -1090,17 +1089,6 @@ class _Strip extends StatelessWidget {
             child: _Fan(ids: List.filled(math.min(v.oppCount, 8), 0), width: 20, step: 6, faceDown: true),
           ),
         if (!me) Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Text('${v.oppCount}', style: RxText.score(14))),
-        if (onEmote != null)
-          GestureDetector(
-            onTap: onEmote,
-            child: Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(color: const Color(0x44000000), shape: BoxShape.circle, border: Border.all(color: const Color(0x22FFFFFF))),
-              alignment: Alignment.center,
-              child: const Text('😀', style: TextStyle(fontSize: 20)),
-            ),
-          ),
         const SizedBox(width: 8),
         _ScoreBox(score: v.scores[idx]),
       ]),

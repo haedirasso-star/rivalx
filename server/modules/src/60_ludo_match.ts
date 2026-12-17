@@ -57,6 +57,7 @@ function ludoMatchJoinAttempt(
 ) {
   if (state.ended) return { state: state, accept: false, rejectMessage: 'match ended' };
   if (rxIndexOf(state.players, presence.userId) === -1) return { state: state, accept: false, rejectMessage: 'not a player in this match' };
+  if (!axIsVerified(nk, presence.userId)) return { state: state, accept: false, rejectMessage: 'verify your email first' };
   if (rxIndexOf(state.paid, presence.userId) === -1 && rxBalance(nk, presence.userId) < state.stake) {
     return { state: state, accept: false, rejectMessage: 'not enough coins' };
   }

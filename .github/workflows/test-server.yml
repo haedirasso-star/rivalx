@@ -9,7 +9,7 @@ on:
         description: "How many hours to keep it running (max 5)"
         default: "4"
       treasurers:
-        description: "Comma-separated user IDs who can send coins and judge disputes"
+        description: "Comma-separated emails (or user IDs) who can send coins and judge disputes"
         default: ""
   push:
     branches: [main]
@@ -56,7 +56,7 @@ jobs:
           docker run -d --name nakama --network host \
             -v "$PWD/server/modules/build:/nakama/data/modules" -v "$PWD/server/rivalx.yml:/nakama/data/rivalx.yml" \
             --entrypoint /bin/sh heroiclabs/nakama:3.25.0 -ecx \
-            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --config /nakama/data/rivalx.yml --database.address nakama:test@127.0.0.1:5432/nakama --socket.server_key $SERVER_KEY --runtime.env RIVALX_ADMINS=$ADMINS --runtime.env RIVALX_TREASURERS=$ADMINS"
+            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --config /nakama/data/rivalx.yml --database.address nakama:test@127.0.0.1:5432/nakama --socket.server_key $SERVER_KEY --runtime.env RIVALX_DEV=1 --runtime.env RIVALX_ADMINS=$ADMINS --runtime.env RIVALX_TREASURERS=$ADMINS"
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:7350/healthcheck && break; sleep 2; done
           docker logs nakama 2>&1 | grep "RivalX modules loaded"
 
@@ -78,7 +78,8 @@ jobs:
           HOST=${URL#https://}
           UNTIL=$(date -u -d "+$HOURS hours" '+%Y-%m-%d %H:%M UTC')
           NOTES="Server: $URL
-          Running until about $UNTIL. Data is temporary."
+          Running until about $UNTIL. Data is temporary.
+          Test mode: email codes are shown in the app instead of being emailed."
           gh release view test-server -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create test-server -R "$GITHUB_REPOSITORY" --title "RivalX test server" --notes "$NOTES" --prerelease
           gh release edit test-server -R "$GITHUB_REPOSITORY" --notes "$NOTES"

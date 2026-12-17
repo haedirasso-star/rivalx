@@ -6,8 +6,8 @@ var RX = {
 
   // Economy
   CURRENCY: 'coins',
-  WELCOME_COINS: 500,
-  DAILY_COINS: 100,
+  WELCOME_COINS: 0, // coins come only from the treasury (no free coins)
+  DAILY_COINS: 0,
   RAKE_PERCENT: 10, // platform fee burned from every pot (keeps the coin supply healthy)
   ALLOWED_STAKES: [0, 50, 100, 250, 500, 1000],
 

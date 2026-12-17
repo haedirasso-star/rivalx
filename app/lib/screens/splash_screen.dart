@@ -7,9 +7,10 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/server_dialog.dart';
 import '../widgets/wordmark.dart';
-import 'shell.dart';
+import 'auth/auth_flow.dart';
+import 'auth/welcome_screen.dart';
 
-/// First screen: restores the saved session, or asks for an arena name.
+/// First screen: restores the saved session (account screens if there is none).
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
   @override
@@ -17,11 +18,8 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
-  bool _needsName = false;
-  bool _busy = true;
   bool _failed = false;
   bool _waking = false;
-  final _name = TextEditingController();
 
   @override
   void initState() {
@@ -34,30 +32,29 @@ class _SplashScreenState extends State<SplashScreen> {
   Future<void> _start() async {
     final app = AppScope.read(context);
     setState(() {
-      _busy = true;
       _failed = false;
+      _waking = false;
     });
     try {
       if (!app.ready) await app.init();
-      if (app.hasSavedSession) {
-        await _withWakeUp(app.resume);
-        _goHome();
+      if (!app.hasSavedSession) {
+        _go(const WelcomeScreen());
         return;
       }
-      setState(() {
-        _needsName = true;
-        _busy = false;
-      });
+      await _withWakeUp(app.resume);
+      if (mounted) goAfterAuth(context);
+    } on NakamaException catch (e) {
+      if (e.code == 16) {
+        _go(const WelcomeScreen()); // session ended: sign in again
+      } else if (mounted) {
+        setState(() => _failed = true);
+      }
     } catch (_) {
-      setState(() {
-        _failed = true;
-        _busy = false;
-      });
+      if (mounted) setState(() => _failed = true);
     }
   }
 
-  /// A free server sleeps when idle and takes about a minute to wake.
-  /// Keep trying for up to ~2 minutes, telling the player what is happening.
+  /// A free or sleeping server can take a minute to wake; keep trying for ~2 minutes.
   Future<void> _withWakeUp(Future<void> Function() action) async {
     for (var attempt = 0;; attempt++) {
       try {
@@ -72,29 +69,11 @@ class _SplashScreenState extends State<SplashScreen> {
     }
   }
 
-  Future<void> _enter() async {
-    final name = _name.text.trim();
-    if (!RegExp(r'^[A-Za-z0-9_\.]{3,20}$').hasMatch(name)) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('name_rule'))));
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      final app = AppScope.read(context);
-      await _withWakeUp(() => app.signIn(name));
-      _goHome();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _busy = false);
-      showError(context, e);
-    }
-  }
-
-  void _goHome() {
+  void _go(Widget page) {
     if (!mounted) return;
     Navigator.of(context).pushReplacement(PageRouteBuilder(
       transitionDuration: const Duration(milliseconds: 250),
-      pageBuilder: (_, __, ___) => const Shell(),
+      pageBuilder: (_, __, ___) => page,
       transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
     ));
   }
@@ -105,56 +84,29 @@ class _SplashScreenState extends State<SplashScreen> {
     return Scaffold(
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: RxSpace.xl),
+          padding: const EdgeInsets.all(RxSpace.xl),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const SizedBox(height: 40),
-            // Long-press the brand to change the server (development).
+            const Spacer(),
             GestureDetector(
               onLongPress: () async {
                 if (await showServerDialog(context)) _start();
               },
-              child: Row(children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: Image.asset('assets/brand/icon.png', width: 64, height: 64),
-                ),
-                const SizedBox(width: 14),
-                const Wordmark(size: 34),
-              ]),
-            ),
-            const SizedBox(height: 10),
-            Text(s.t('tagline'), style: RxText.body(16, color: RxColors.muted)),
-            const Spacer(),
-            if (_needsName) ...[
-              Text(s.t('welcome_title'), style: RxText.display(30)),
-              const SizedBox(height: 8),
-              Text(s.t('welcome_body'), style: RxText.body(15, color: RxColors.muted)),
-              const SizedBox(height: RxSpace.xl),
-              Text(s.t('pick_name'), style: RxText.label(color: RxColors.bone)),
-              const SizedBox(height: 8),
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: TextField(
-                  controller: _name,
-                  autocorrect: false,
-                  maxLength: 20,
-                  style: RxText.mono(17),
-                  decoration: InputDecoration(hintText: s.t('name_hint'), counterText: ''),
-                  onSubmitted: (_) => _enter(),
+              child: Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(28),
+                  child: Image.asset('assets/brand/icon.png', width: 112, height: 112),
                 ),
               ),
-              const SizedBox(height: 6),
-              Text(s.t(_waking && _busy ? 'waking' : 'name_rule'), style: RxText.body(12, color: RxColors.muted)),
-              const SizedBox(height: RxSpace.xl),
-              RxButton(label: s.t('enter_arena'), loading: _busy, onPressed: _enter),
-              const SizedBox(height: RxSpace.m),
-              _LangSwitch(),
-            ] else if (_failed) ...[
-              Text(s.t('server_down'), style: RxText.display(22)),
+            ),
+            const SizedBox(height: RxSpace.l),
+            const Center(child: Wordmark(size: 32)),
+            const Spacer(),
+            if (_failed) ...[
+              Text(s.t('server_down'), textAlign: TextAlign.center, style: RxText.display(20)),
               const SizedBox(height: 6),
               Directionality(
                 textDirection: TextDirection.ltr,
-                child: Text(AppScope.of(context).serverLabel, style: RxText.mono(13, color: RxColors.muted)),
+                child: Text(AppScope.of(context).serverLabel, textAlign: TextAlign.center, style: RxText.mono(12, color: RxColors.muted)),
               ),
               const SizedBox(height: RxSpace.l),
               RxButton(label: s.t('retry'), onPressed: _start),
@@ -166,29 +118,15 @@ class _SplashScreenState extends State<SplashScreen> {
                   if (await showServerDialog(context)) _start();
                 },
               ),
-            ] else ...[
-              Row(children: [
-                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: RxColors.flare)),
+            ] else
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: RxColors.flare)),
                 const SizedBox(width: 12),
-                Expanded(child: Text(s.t(_waking ? 'waking' : 'connecting'), style: RxText.body(15, color: RxColors.muted))),
+                Flexible(child: Text(s.t(_waking ? 'waking' : 'connecting'), style: RxText.body(14, color: RxColors.muted))),
               ]),
-            ],
-            const SizedBox(height: 40),
+            const SizedBox(height: RxSpace.xl),
           ]),
         ),
-      ),
-    );
-  }
-}
-
-class _LangSwitch extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    return Center(
-      child: TextButton(
-        onPressed: () => app.setLang(app.lang == 'ar' ? 'en' : 'ar'),
-        child: Text(app.lang == 'ar' ? 'English' : 'العربية', style: RxText.body(14, color: RxColors.muted)),
       ),
     );
   }

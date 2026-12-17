@@ -1,31 +1,10 @@
-// Treasury test against a running server whose RIVALX_TREASURERS contains the user of device
-// `treasurer-device-0001`. Usage:
-//   node test/treasury.mjs id   [url] [key]   -> prints that device's user id (to put in RIVALX_TREASURERS)
-//   node test/treasury.mjs test [url] [key]   -> runs the checks
+// Treasury test. Needs a server started with RIVALX_DEV=1 and RIVALX_TREASURERS=treasurer@rivalx.test.
+// Usage: node test/treasury.mjs [url]
 import assert from 'node:assert';
 
-const [mode = 'test', BASE = 'http://127.0.0.1:7350', KEY = 'defaultkey'] = process.argv.slice(2);
+if (process.argv[2]) process.env.RX_URL = process.argv[2];
+const { BASE, call, player, treasurer } = await import('./lib.mjs');
 const tag = Date.now().toString(36);
-
-async function auth(device, username) {
-  const q = username ? `&username=${username}` : '';
-  const r = await fetch(`${BASE}/v2/account/authenticate/device?create=true${q}`, {
-    method: 'POST',
-    headers: { Authorization: 'Basic ' + Buffer.from(KEY + ':').toString('base64') },
-    body: JSON.stringify({ id: device }),
-  });
-  const s = await r.json();
-  return { token: s.token, userId: JSON.parse(Buffer.from(s.token.split('.')[1], 'base64url').toString()).uid, username };
-}
-async function call(session, id, body) {
-  const r = await fetch(`${BASE}/v2/rpc/${id}?unwrap`, {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + session.token },
-    body: JSON.stringify(body || {}),
-  });
-  const text = await r.text();
-  return { status: r.status, body: text ? JSON.parse(text) : {} };
-}
 async function ok(session, id, body) {
   const r = await call(session, id, body);
   assert.strictEqual(r.status, 200, `${id}: ${JSON.stringify(r.body)}`);
@@ -39,14 +18,9 @@ async function fails(session, id, body, re) {
 let n = 0;
 const pass = (t) => console.log('  ok  ' + t, ++n && '');
 
-if (mode === 'id') {
-  console.log((await auth('treasurer-device-0001', 'treasurer1')).userId);
-  process.exit(0);
-}
-
-const T = await auth('treasurer-device-0001', 'treasurer1');
-const P = await auth('player-' + tag + '-xxxxxx', 'pl_' + tag);
-const X = await auth('other-' + tag + '-xxxxxxx', 'ot_' + tag);
+const T = await treasurer();
+const P = await player(`pl_${tag}@rivalx.test`, 'pl_' + tag);
+const X = await player(`ot_${tag}@rivalx.test`, 'ot_' + tag);
 
 assert.strictEqual((await ok(T, 'profile_get')).isTreasurer, true, 'treasurer flag (is RIVALX_TREASURERS set?)');
 await fails(X, 'treasury_lookup', { query: P.username }, /treasurers only/);
@@ -55,9 +29,10 @@ pass('players cannot look up accounts or create coins');
 
 const look = await ok(T, 'treasury_lookup', { query: P.username });
 assert.strictEqual(look.userId, P.userId);
-assert.strictEqual(look.coins, 500);
+assert.strictEqual(look.coins, 0);
 assert.strictEqual(look.verified, true);
-pass('lookup by username: 500 coins on our server, balance matches ledger');
+await ok(T, 'treasury_grant', { userId: P.userId, amount: 500, kind: 'gift', note: 'starting balance', requestId: 'start-' + tag });
+pass('lookup by username: a new account has 0 coins on our server until the treasury sends some');
 
 const req = 'gift-' + tag;
 const g1 = await ok(T, 'treasury_grant', { userId: P.userId, amount: 250, kind: 'gift', note: 'Eid gift', requestId: req });
@@ -89,10 +64,10 @@ pass('corrections cannot push a balance below zero; a failed request id can be r
 
 const audit = await ok(T, 'treasury_audit');
 const mine = audit.entries.filter((e) => e.userId === P.userId);
-assert.strictEqual(mine.length, 4);
+assert.strictEqual(mine.length, 5);
 assert(mine.every((e) => e.by === T.userId && e.note.length >= 3));
-assert(audit.myGrantedToday >= 1250);
-pass('audit log: 4 entries for this player, each with who, why and balance after');
+assert(audit.myGrantedToday >= 1750);
+pass('audit log: 5 entries for this player, each with who, why and balance after');
 
 const after = await ok(T, 'treasury_lookup', { query: P.userId });
 assert.strictEqual(after.coins, 1250);

@@ -101,6 +101,7 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   var req = rxParse(payload);
   var game = String(req.game || '');
   var stake = parseInt(req.stake, 10);
+  rxRequireVerified(nk, userId);
   if (!RX_GAMES[game] || RX_GAMES[game].mode !== 'challenge') throw rxError(ERR.INVALID, 'game not available for challenges');
   if (!rxStakeAllowed(stake)) throw rxError(ERR.INVALID, 'stake not allowed');
   if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES) throw rxError(ERR.PERMISSION, 'trust score too low');
@@ -178,7 +179,7 @@ function rpcChallengeGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
   var req = rxParse(payload);
   var loaded = chLoad(nk, String(req.id || ''));
   var ch = chApply(nk, logger, loaded.ch, loaded.version);
-  return JSON.stringify(chView(ch, userId, rxIsAdmin(ctx, userId)));
+  return JSON.stringify(chView(ch, userId, rxIsAdmin(ctx, nk, userId)));
 }
 
 function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
@@ -188,6 +189,7 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   var ch = loaded.ch;
   if (ch.status !== 'open') throw rxError(ERR.FAILED_PRECONDITION, 'challenge is no longer open');
   if (ch.creatorId === userId) throw rxError(ERR.INVALID, 'you cannot accept your own challenge');
+  rxRequireVerified(nk, userId);
   if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES) throw rxError(ERR.PERMISSION, 'trust score too low');
 
   var room = challengeRoomCode(nk);
@@ -254,7 +256,7 @@ function rpcChallengeReport(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
 // Referee tools. Referees are the user ids listed in the RIVALX_ADMINS runtime variable.
 function rpcAdminDisputes(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
-  if (!rxIsAdmin(ctx, userId)) throw rxError(ERR.PERMISSION, 'referees only');
+  if (!rxIsAdmin(ctx, nk, userId)) throw rxError(ERR.PERMISSION, 'referees only');
   var out: any[] = [];
   var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
   for (var i = 0; i < objs.length; i++) {
@@ -266,7 +268,7 @@ function rpcAdminDisputes(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
 
 function rpcAdminResolve(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
-  if (!rxIsAdmin(ctx, userId)) throw rxError(ERR.PERMISSION, 'referees only');
+  if (!rxIsAdmin(ctx, nk, userId)) throw rxError(ERR.PERMISSION, 'referees only');
   var req = rxParse(payload);
   var loaded = chLoad(nk, String(req.id || ''));
   var ch = loaded.ch;

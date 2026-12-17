@@ -37,19 +37,33 @@ function rxIndexOf(list: any[], value: any): number {
   return -1;
 }
 
-function rxIsAdmin(ctx: nkruntime.Context, userId: string): boolean {
-  return rxInEnvList(ctx, 'RIVALX_ADMINS', userId);
+function rxIsAdmin(ctx: nkruntime.Context, nk: nkruntime.Nakama, userId: string): boolean {
+  return rxInEnvList(ctx, nk, 'RIVALX_ADMINS', userId);
 }
 
-function rxIsTreasurer(ctx: nkruntime.Context, userId: string): boolean {
-  return rxInEnvList(ctx, 'RIVALX_TREASURERS', userId);
+function rxIsTreasurer(ctx: nkruntime.Context, nk: nkruntime.Nakama, userId: string): boolean {
+  return rxInEnvList(ctx, nk, 'RIVALX_TREASURERS', userId);
 }
 
-function rxInEnvList(ctx: nkruntime.Context, name: string, userId: string): boolean {
+// Entries are user IDs or emails. An email counts only once that account has verified it.
+function rxInEnvList(ctx: nkruntime.Context, nk: nkruntime.Nakama, name: string, userId: string): boolean {
   var raw = (ctx.env && ctx.env[name]) || '';
   var ids = raw.split(',');
+  var email: string | null = null;
   for (var i = 0; i < ids.length; i++) {
-    if (ids[i].replace(/\s/g, '') === userId) return true;
+    var entry = ids[i].replace(/\s/g, '').toLowerCase();
+    if (!entry) continue;
+    if (entry === userId) return true;
+    if (entry.indexOf('@') > 0) {
+      if (email === null) {
+        try {
+          email = String(nk.accountGetId(userId).email || '').toLowerCase();
+        } catch (e) {
+          email = '';
+        }
+      }
+      if (email && entry === email && axIsVerified(nk, userId)) return true;
+    }
   }
   return false;
 }

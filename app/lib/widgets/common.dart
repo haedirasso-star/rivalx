@@ -190,12 +190,32 @@ void showError(BuildContext context, Object error) {
   final s = context.s;
   String text = s.t('error');
   if (error is NakamaException) {
-    if (error.message == 'network' || error.message == 'timeout') {
-      text = s.t('server_down');
-    } else if (error.message.contains('not enough coins')) {
-      text = s.t('not_enough');
-    } else {
-      text = error.message;
+    final m = error.message;
+    const known = {
+      'weak_password': 'e_weak_password',
+      'enter a valid email': 'e_bad_email',
+      'bad_username': 'e_bad_username',
+      'email_taken': 'e_email_taken',
+      'captcha_failed': 'e_captcha_failed',
+      'wrong email/username or password': 'e_wrong_login',
+      'Invalid credentials.': 'e_wrong_login',
+      'wrong code': 'e_wrong_code',
+      'code expired': 'e_code_expired',
+      'wait a minute': 'e_wait',
+      'verify your email': 'e_verify_first',
+      'Username is already in use.': 'e_username_taken',
+      'username taken': 'e_username_taken',
+      'bad_phone': 'e_bad_phone',
+      'not enough coins': 'not_enough',
+      'network': 'server_down',
+      'timeout': 'server_down',
+    };
+    text = m;
+    for (final e in known.entries) {
+      if (m.contains(e.key)) {
+        text = s.t(e.value);
+        break;
+      }
     }
   }
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));

@@ -7,6 +7,10 @@ class RxConfig {
   static const ssl = bool.fromEnvironment('RX_SSL', defaultValue: false);
   static const serverKey = String.fromEnvironment('RX_KEY', defaultValue: 'defaultkey');
 
+  /// Cloudflare Turnstile site key for the "not a robot" check. The default is Cloudflare's
+  /// public test key (always passes); set the real one with --dart-define=RX_TURNSTILE=...
+  static const turnstileSiteKey = String.fromEnvironment('RX_TURNSTILE', defaultValue: '1x00000000000000000000AA');
+
   /// Turns "https://abc.trycloudflare.com", "http://192.168.1.5:7350" or "api.rivalx.app"
   /// into host/port/ssl. Returns null when it is not a usable address.
   static ({String host, int port, bool ssl})? parseServer(String input) {

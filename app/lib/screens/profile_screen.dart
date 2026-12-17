@@ -17,36 +17,25 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  List<Map<String, dynamic>> _ledger = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
   Future<void> _load() async {
-    final app = AppScope.read(context);
     try {
-      await app.refreshProfile();
-      final res = await app.rpc('wallet_ledger');
-      if (mounted) setState(() => _ledger = (res['items'] as List).cast<Map<String, dynamic>>());
+      await AppScope.read(context).refreshProfile();
     } catch (e) {
       if (mounted) showError(context, e);
     }
   }
 
-  Future<void> _rename() async {
+  Future<String?> _ask(String title, String initial, TextInputType keyboard) {
     final s = context.s;
-    final ctrl = TextEditingController(text: AppScope.read(context).username);
-    final name = await showDialog<String>(
+    final ctrl = TextEditingController(text: initial);
+    return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: RxColors.surface,
-        title: Text(s.t('edit_name'), style: RxText.display(18)),
+        title: Text(title, style: RxText.display(18)),
         content: Directionality(
           textDirection: TextDirection.ltr,
-          child: TextField(controller: ctrl, autofocus: true, maxLength: 20, style: RxText.mono(16)),
+          child: TextField(controller: ctrl, autofocus: true, keyboardType: keyboard, style: RxText.mono(16)),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: Text(s.t('cancel'), style: RxText.body(14))),
@@ -54,14 +43,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
-    if (name == null || name.isEmpty || !mounted) return;
+  }
+
+  Future<void> _update(Map<String, dynamic> change) async {
     final app = AppScope.read(context);
     try {
-      await app.rpc('profile_update', {'username': name});
+      await app.rpc('profile_update', change);
       await app.refreshProfile();
     } catch (e) {
       if (mounted) showError(context, e);
     }
+  }
+
+  void _copy(String text) {
+    Clipboard.setData(ClipboardData(text: text));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('copied'))));
   }
 
   @override
@@ -70,7 +66,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final app = AppScope.of(context);
     final p = app.profile ?? {};
     final trust = (p['trust'] ?? 100) as int;
-    final ratings = (p['ratings'] ?? {}) as Map;
+    final email = (p['email'] ?? '') as String;
+    final phone = (p['phone'] ?? '') as String;
+
+    Widget row(String title, String value, IconData icon, VoidCallback onTap, {bool ltr = true}) => ListTile(
+          title: Text(title, style: RxText.body(14, weight: FontWeight.w600)),
+          subtitle: Directionality(
+            textDirection: ltr ? TextDirection.ltr : Directionality.of(context),
+            child: Text(value.isEmpty ? '—' : value, style: RxText.mono(12, color: RxColors.muted), overflow: TextOverflow.ellipsis),
+          ),
+          trailing: Icon(icon, size: 18, color: RxColors.muted),
+          onTap: onTap,
+        );
 
     return SafeArea(
       child: RefreshIndicator(
@@ -83,18 +90,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(width: RxSpace.l),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                GestureDetector(
-                  onTap: _rename,
-                  child: Row(children: [
-                    Flexible(
-                      child: Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: Text(app.username, style: RxText.score(28), overflow: TextOverflow.ellipsis),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Icon(Icons.edit_outlined, size: 16, color: RxColors.muted),
-                  ]),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(app.username, style: RxText.score(28), overflow: TextOverflow.ellipsis),
                 ),
                 const SizedBox(height: 6),
                 CoinAmount(app.coins, size: 17),
@@ -122,34 +120,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ]),
           ),
           const SizedBox(height: RxSpace.xl),
-          SectionLabel(s.t('ratings')),
-          Panel(
-            padding: EdgeInsets.zero,
-            child: Column(children: [
-              for (final g in const ['ludo', 'pubgm', 'efootball', 'freefire'])
-                if (ratings[g] != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: RxSpace.l, vertical: RxSpace.m),
-                    child: Row(children: [
-                      GameGlyph(g, size: 36),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(s.gameName(g), style: RxText.display(14)),
-                          Text(
-                            '${ratings[g]['games']} ${s.t('games')} · ${ratings[g]['wins']} ${s.t('wins')}',
-                            style: RxText.body(12, color: RxColors.muted),
-                          ),
-                        ]),
-                      ),
-                      TierBadge(ratings[g]['tier'] as String),
-                      const SizedBox(width: 10),
-                      Text('${ratings[g]['rating']}', style: RxText.mono(16)),
-                    ]),
-                  ),
-            ]),
-          ),
-          const SizedBox(height: RxSpace.xl),
           if (app.isTreasurer) ...[
             RxButton(
               label: s.t('treasury'),
@@ -167,47 +137,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SizedBox(height: RxSpace.xl),
           ],
-          SectionLabel(s.t('wallet')),
-          Panel(
-            padding: EdgeInsets.zero,
-            child: Column(children: [
-              for (var i = 0; i < _ledger.length; i++) ...[
-                if (i > 0) const Divider(),
-                _LedgerRow(item: _ledger[i]),
-              ],
-            ]),
-          ),
-          const SizedBox(height: RxSpace.xl),
           SectionLabel(s.t('account')),
           Panel(
             padding: EdgeInsets.zero,
             child: Column(children: [
-              ListTile(
-                title: Text(s.t('my_id'), style: RxText.body(14, weight: FontWeight.w600)),
-                subtitle: Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: Text(app.userId, style: RxText.mono(11, color: RxColors.muted)),
-                ),
-                trailing: const Icon(Icons.copy_rounded, size: 18, color: RxColors.muted),
-                onTap: () {
-                  Clipboard.setData(ClipboardData(text: app.userId));
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t('copied'))));
-                },
-              ),
+              row(s.t('username'), app.username, Icons.edit_outlined, () async {
+                final v = await _ask(s.t('edit_name'), app.username, TextInputType.text);
+                if (v != null && v.isNotEmpty && v != app.username) _update({'username': v});
+              }),
               const Divider(),
-              ListTile(
-                title: Text(s.t('server_title'), style: RxText.body(14, weight: FontWeight.w600)),
-                subtitle: Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: Text(app.serverLabel, style: RxText.mono(11, color: RxColors.muted)),
-                ),
-                trailing: const Icon(Icons.dns_outlined, size: 18, color: RxColors.muted),
-                onTap: () async {
-                  if (await showServerDialog(context) && context.mounted) {
-                    Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const SplashScreen()), (_) => false);
-                  }
-                },
-              ),
+              row(s.t('email'), email, Icons.verified_outlined, () => _copy(email)),
+              const Divider(),
+              row(s.t('phone_optional'), phone, Icons.edit_outlined, () async {
+                final v = await _ask(s.t('phone_optional'), phone, TextInputType.phone);
+                if (v != null && v != phone) _update({'phone': v});
+              }),
+              const Divider(),
+              row(s.t('my_id'), app.userId, Icons.copy_rounded, () => _copy(app.userId)),
+              const Divider(),
+              row(s.t('server_title'), app.serverLabel, Icons.dns_outlined, () async {
+                if (await showServerDialog(context) && context.mounted) {
+                  Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const SplashScreen()), (_) => false);
+                }
+              }),
             ]),
           ),
           const SizedBox(height: RxSpace.xl),
@@ -230,37 +182,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
           ]),
+          const SizedBox(height: RxSpace.xxl),
+          RxButton(
+            label: s.t('sign_out'),
+            secondary: true,
+            icon: Icons.logout,
+            onPressed: () async {
+              await app.signOut();
+              if (context.mounted) {
+                Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const SplashScreen()), (_) => false);
+              }
+            },
+          ),
         ]),
       ),
-    );
-  }
-}
-
-class _LedgerRow extends StatelessWidget {
-  const _LedgerRow({required this.item});
-  final Map<String, dynamic> item;
-  @override
-  Widget build(BuildContext context) {
-    final s = context.s;
-    final amount = (item['amount'] ?? 0) as int;
-    final reason = (item['reason'] ?? '') as String;
-    final game = (item['game'] ?? '') as String;
-    final at = DateTime.fromMillisecondsSinceEpoch(((item['at'] ?? 0) as int) * 1000).toLocal();
-    final date = '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}';
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: RxSpace.l, vertical: RxSpace.m),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(s.t('r_$reason'), style: RxText.body(14, weight: FontWeight.w600)),
-            Text(game.isEmpty ? date : '${s.gameName(game)} · $date', style: RxText.body(12, color: RxColors.muted)),
-          ]),
-        ),
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: CoinAmount(amount, size: 15, signed: true, color: amount > 0 ? RxColors.win : RxColors.bone),
-        ),
-      ]),
     );
   }
 }

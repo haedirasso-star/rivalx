@@ -4,16 +4,19 @@
 function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, initializer: nkruntime.Initializer) {
   rxEnsureLeaderboards(nk, logger);
 
-  initializer.registerAfterAuthenticateDevice(rxAfterAuthDevice);
-  initializer.registerAfterAuthenticateCustom(rxAfterAuthCustom);
+  initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
   initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);
+  initializer.registerBeforeAuthenticateDevice(axBlockOtherAuth);
+  initializer.registerBeforeAuthenticateCustom(axBlockOtherAuth);
+  initializer.registerRpc('account_status', rpcAccountStatus);
+  initializer.registerRpc('email_resend', rpcEmailResend);
+  initializer.registerRpc('email_verify', rpcEmailVerify);
   initializer.registerBeforeWriteStorageObjects(rxBlockClientStorageWrite);
   initializer.registerBeforeDeleteStorageObjects(rxBlockClientStorageDelete);
 
   initializer.registerRpc('games', rpcGames);
   initializer.registerRpc('profile_get', rpcProfileGet);
   initializer.registerRpc('profile_update', rpcProfileUpdate);
-  initializer.registerRpc('daily_claim', rpcDailyClaim);
   initializer.registerRpc('wallet_ledger', rpcWalletLedger);
   initializer.registerRpc('leaderboard', rpcLeaderboard);
 

@@ -37,6 +37,10 @@ services:
         --console.password "${CONSOLE_PASSWORD}"
         --runtime.env "RIVALX_ADMINS=${RIVALX_ADMINS}"
         --runtime.env "RIVALX_TREASURERS=${RIVALX_TREASURERS}"
+        --runtime.env "RIVALX_DEV=${RIVALX_DEV:-0}"
+        --runtime.env "TURNSTILE_SECRET=${TURNSTILE_SECRET:-}"
+        --runtime.env "RESEND_API_KEY=${RESEND_API_KEY:-}"
+        --runtime.env "EMAIL_FROM=${EMAIL_FROM:-}"
     volumes:
       - ../rivalx.yml:/nakama/data/rivalx.yml:ro
       - ../modules/build:/nakama/data/modules:ro

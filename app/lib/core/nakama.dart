@@ -69,10 +69,22 @@ class NakamaClient {
     }
   }
 
-  Future<NakamaSession> authenticateDevice(String deviceId, {String? username}) async {
-    final q = <String, String>{'create': 'true'};
+  /// Email sign-in / sign-up. `email` may also be the username when signing in.
+  /// `vars` carries the robot-check token, or a password-reset request, to the server's hook.
+  Future<NakamaSession> authenticateEmail({
+    required String email,
+    required String password,
+    bool create = false,
+    String? username,
+    Map<String, String>? vars,
+  }) async {
+    final q = <String, String>{'create': '$create'};
     if (username != null && username.isNotEmpty) q['username'] = username;
-    final res = await _post(_uri('/v2/account/authenticate/device', q), _basic, {'id': deviceId});
+    final res = await _post(_uri('/v2/account/authenticate/email', q), _basic, {
+      'email': email,
+      'password': password,
+      'vars': vars ?? <String, String>{},
+    });
     return NakamaSession(res['token'] as String, (res['refresh_token'] ?? '') as String);
   }
 

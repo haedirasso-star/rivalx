@@ -33,3 +33,11 @@ services:
         value: ""
       - key: RIVALX_TREASURERS
         value: ""
+      - key: TURNSTILE_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        value: "RivalX <onboarding@resend.dev>"
+      - key: RIVALX_DEV
+        value: "1"

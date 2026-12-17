@@ -38,6 +38,10 @@ if [ ! -f .env ]; then
     echo "CONSOLE_PASSWORD=$(gen)"
     echo "RIVALX_ADMINS="
     echo "RIVALX_TREASURERS="
+    echo "RIVALX_DEV=1"
+    echo "TURNSTILE_SECRET="
+    echo "RESEND_API_KEY="
+    echo "EMAIL_FROM="
   } > .env
 fi
 chmod 600 .env

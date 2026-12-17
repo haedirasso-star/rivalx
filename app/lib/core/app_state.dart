@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,20 +40,74 @@ class AppState extends ChangeNotifier {
 
   bool get hasSavedSession => session != null;
 
-  String _deviceId() {
-    var id = _prefs!.getString('device_id');
-    if (id == null) {
-      final r = Random.secure();
-      id = 'rx-${List.generate(24, (_) => r.nextInt(16).toRadixString(16)).join()}';
-      _prefs!.setString('device_id', id);
+  /// New account. The server checks the password strength, the username and the robot check,
+  /// then emails a 6-digit code.
+  Future<void> signUp({required String email, required String username, required String password, required String captcha, String phone = ''}) async {
+    session = await client.authenticateEmail(
+      email: email.trim(),
+      password: password,
+      create: true,
+      username: username.trim(),
+      vars: {'captcha': captcha},
+    );
+    await _saveSession();
+    if (phone.trim().isNotEmpty) {
+      try {
+        await rpc('profile_update', {'phone': phone.trim()});
+      } catch (_) {}
     }
-    return id;
+    await refreshProfile();
   }
 
-  Future<void> signIn(String username) async {
-    session = await client.authenticateDevice(_deviceId(), username: username);
+  /// Sign in with email or username.
+  Future<void> signIn(String emailOrUsername, String password) async {
+    session = await client.authenticateEmail(email: emailOrUsername.trim(), password: password);
     await _saveSession();
     await refreshProfile();
+  }
+
+  bool get emailVerified => (profile?['emailVerified'] ?? false) == true;
+
+  /// Emails a new code. In test mode the server returns the code, which is passed back.
+  Future<String?> resendCode() async {
+    final res = await rpc('email_resend');
+    return res['devCode'] as String?;
+  }
+
+  Future<void> verifyEmail(String code) async {
+    await rpc('email_verify', {'code': code.trim()});
+    await refreshProfile();
+  }
+
+  /// Forgot password, step 1. Returns the code only in test mode.
+  Future<String?> requestPasswordReset(String email) async {
+    try {
+      await client.authenticateEmail(email: email.trim(), password: 'x', vars: {'reset': 'request'});
+    } on NakamaException catch (e) {
+      if (e.message.startsWith('reset_code_sent')) {
+        final parts = e.message.split(':');
+        return parts.length > 1 ? parts[1] : null;
+      }
+      rethrow;
+    }
+    return null;
+  }
+
+  /// Forgot password, step 2: sets the new password and signs in.
+  Future<void> confirmPasswordReset(String email, String code, String newPassword) async {
+    session = await client.authenticateEmail(email: email.trim(), password: newPassword, vars: {'reset': 'confirm', 'code': code.trim()});
+    await _saveSession();
+    await refreshProfile();
+  }
+
+  Future<void> signOut() async {
+    await _socket?.close();
+    _socket = null;
+    session = null;
+    profile = null;
+    await _prefs?.remove('token');
+    await _prefs?.remove('refresh');
+    notifyListeners();
   }
 
   /// Signs back in with the saved session (refreshing it when needed).
@@ -76,11 +129,10 @@ class AppState extends ChangeNotifier {
         session = await client.refresh(s);
       } on NakamaException catch (e) {
         if (e.code == 16 || e.code == 401) {
-          // Refresh token expired too: sign in again silently with this device.
-          session = await client.authenticateDevice(_deviceId());
-        } else {
-          rethrow;
+          await signOut(); // refresh token expired: the player signs in again
+          throw NakamaException(16, 'signed out');
         }
+        rethrow;
       }
       await _saveSession();
     }
@@ -91,10 +143,8 @@ class AppState extends ChangeNotifier {
     try {
       return await client.rpc(session!, id, payload);
     } on NakamaException catch (e) {
-      if (e.code != 16) rethrow;
-      session = await client.authenticateDevice(_deviceId());
-      await _saveSession();
-      return client.rpc(session!, id, payload);
+      if (e.code == 16) await signOut();
+      rethrow;
     }
   }
 

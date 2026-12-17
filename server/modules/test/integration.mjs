@@ -2,36 +2,15 @@
 // Usage: node test/integration.mjs [http://127.0.0.1:7350] [serverKey]
 import assert from 'node:assert';
 
-const BASE = process.argv[2] || 'http://127.0.0.1:7350';
-const KEY = process.argv[3] || 'defaultkey';
-const WS = BASE.replace(/^http/, 'ws');
 const tag = Date.now().toString(36);
-
-async function auth(device, username) {
-  const r = await fetch(`${BASE}/v2/account/authenticate/device?create=true&username=${username}`, {
-    method: 'POST',
-    headers: { Authorization: 'Basic ' + Buffer.from(KEY + ':').toString('base64'), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: device }),
-  });
-  assert.strictEqual(r.status, 200, await r.clone().text());
-  const s = await r.json();
-  const payload = JSON.parse(Buffer.from(s.token.split('.')[1], 'base64url').toString());
-  return { token: s.token, userId: payload.uid, username, created: s.created };
-}
-
-async function rpc(session, id, body) {
-  const r = await fetch(`${BASE}/v2/rpc/${id}?unwrap`, {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + session.token, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {}),
-  });
-  const text = await r.text();
-  if (r.status !== 200) {
-    const e = new Error(`${id} -> ${r.status} ${text}`);
-    e.status = r.status;
-    throw e;
-  }
-  return JSON.parse(text);
+if (process.argv[2]) process.env.RX_URL = process.argv[2];
+const { BASE, rpc, player, treasurer, fund } = await import('./lib.mjs');
+const WS = BASE.replace(/^http/, 'ws');
+const T = await treasurer();
+async function auth(name) {
+  const s = await player(`${name}@rivalx.test`, name);
+  await fund(T, s, 500);
+  return s;
 }
 
 function socket(session) {
@@ -81,19 +60,13 @@ function ok(name) {
 
 // ---------------------------------------------------------------
 console.log('Accounts and coins');
-const A = await auth('dev-a-' + tag + '-xxxxxx', 'ali_' + tag);
-const B = await auth('dev-b-' + tag + '-xxxxxx', 'sara_' + tag);
-assert(A.created && B.created);
+const A = await auth('ali_' + tag);
+const B = await auth('sara_' + tag);
 let pa = await rpc(A, 'profile_get');
 assert.strictEqual(pa.coins, 500);
 assert.strictEqual(pa.trust, 100);
 assert.strictEqual(pa.ratings.ludo.rating, 1000);
-ok('new players start with 500 coins, trust 100, rating 1000');
-
-const daily = await rpc(A, 'daily_claim');
-assert.strictEqual(daily.coins, 600);
-await assert.rejects(rpc(A, 'daily_claim'), /already claimed/);
-ok('daily reward can be claimed once per day');
+ok('verified players funded by the treasury: 500 coins, trust 100');
 
 const games = await rpc(A, 'games');
 assert(games.games.some((g) => g.id === 'ludo' && g.level === 1));
@@ -182,8 +155,8 @@ const winner = gameOver.winner === A.userId ? A : B;
 const loser = winner === A ? B : A;
 const pw = await rpc(winner, 'profile_get');
 const pl = await rpc(loser, 'profile_get');
-const startW = winner === A ? 600 : 500;
-const startL = loser === A ? 600 : 500;
+const startW = 500;
+const startL = 500;
 assert.strictEqual(pw.coins, startW - STAKE + 180);
 assert.strictEqual(pl.coins, startL - STAKE);
 assert.strictEqual(pw.ratings.ludo.rating, 1020);
@@ -192,8 +165,8 @@ ok('winner +80 net coins, loser -100, ratings 1020 / 980');
 
 const ledger = await rpc(winner, 'wallet_ledger');
 const reasons = ledger.items.map((i) => i.reason);
-assert(reasons.includes('escrow') && reasons.includes('prize') && reasons.includes('welcome'));
-ok('wallet history shows welcome, escrow and prize entries');
+assert(reasons.includes('escrow') && reasons.includes('prize') && reasons.includes('gift'));
+ok('wallet history shows the treasury gift, escrow and prize entries');
 
 const lb = await rpc(A, 'leaderboard', { game: 'ludo' });
 assert(lb.top.length >= 2 && lb.me);
@@ -205,8 +178,8 @@ sb.close();
 
 // ---------------------------------------------------------------
 console.log('External games: challenges, reports, disputes, referee');
-const C = await auth('dev-c-' + tag + '-xxxxxx', 'omar_' + tag);
-const D = await auth('dev-d-' + tag + '-xxxxxx', 'zaid_' + tag);
+const C = await auth('omar_' + tag);
+const D = await auth('zaid_' + tag);
 
 const ch1 = await rpc(C, 'challenge_create', { game: 'pubgm', stake: 100 });
 assert.strictEqual(ch1.status, 'open');

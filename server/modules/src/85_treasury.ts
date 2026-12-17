@@ -22,9 +22,9 @@ interface TreasuryEntry {
   balanceAfter: number;
 }
 
-function trRequireTreasurer(ctx: nkruntime.Context): string {
+function trRequireTreasurer(ctx: nkruntime.Context, nk: nkruntime.Nakama): string {
   var userId = rxRequireUser(ctx);
-  if (!rxIsTreasurer(ctx, userId)) throw rxError(ERR.PERMISSION, 'treasurers only');
+  if (!rxIsTreasurer(ctx, nk, userId)) throw rxError(ERR.PERMISSION, 'treasurers only');
   return userId;
 }
 
@@ -112,7 +112,7 @@ function trRecent(nk: nkruntime.Nakama, userId: string, limit: number): any[] {
 }
 
 function rpcTreasuryLookup(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
-  trRequireTreasurer(ctx);
+  trRequireTreasurer(ctx, nk);
   var req = rxParse(payload);
   var user = trFindUser(nk, String(req.query || ''));
   var check = trVerifyWallet(nk, user.userId);
@@ -130,7 +130,7 @@ function rpcTreasuryLookup(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
 }
 
 function rpcTreasuryGrant(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
-  var by = trRequireTreasurer(ctx);
+  var by = trRequireTreasurer(ctx, nk);
   var req = rxParse(payload);
   var kind = String(req.kind || 'gift');
   if (kind !== 'gift' && kind !== 'award' && kind !== 'correction') throw rxError(ERR.INVALID, 'kind must be gift, award or correction');
@@ -199,7 +199,7 @@ function rpcTreasuryGrant(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
 }
 
 function rpcTreasuryAudit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
-  var by = trRequireTreasurer(ctx);
+  var by = trRequireTreasurer(ctx, nk);
   var req = rxParse(payload);
   var res = nk.storageList(RX.SYSTEM_USER, TR_AUDIT, 50, req.cursor ? String(req.cursor) : undefined);
   var entries: any[] = [];

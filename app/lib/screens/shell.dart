@@ -9,9 +9,9 @@ import '../core/i18n.dart';
 import '../core/theme.dart';
 import 'arena_screen.dart';
 import 'home_screen.dart';
-import 'leaderboard_screen.dart';
 import 'play_screen.dart';
 import 'profile_screen.dart';
+import 'wallet_screen.dart';
 
 /// Main frame: five sections, with Play in the centre as the one strong button.
 class Shell extends StatefulWidget {
@@ -67,7 +67,7 @@ class _ShellState extends State<Shell> {
       HomeScreen(onNavigate: go),
       const ArenaScreen(),
       const PlayScreen(),
-      const LeaderboardScreen(),
+      const WalletScreen(),
       const ProfileScreen(),
     ];
     return Scaffold(
@@ -98,7 +98,7 @@ class _ShellState extends State<Shell> {
                   ),
                 ),
               ),
-              _Tab(icon: Icons.leaderboard_outlined, label: s.t('nav_ranks'), active: _index == 3, onTap: () => go(3)),
+              _Tab(icon: Icons.account_balance_wallet_outlined, label: s.t('nav_wallet'), active: _index == 3, onTap: () => go(3)),
               _Tab(icon: Icons.person_outline, label: s.t('nav_me'), active: _index == 4, onTap: () => go(4)),
             ]),
           ),

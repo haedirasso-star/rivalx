@@ -1,13 +1,5 @@
 // Accounts, profile, daily reward, wallet history and leaderboards.
 
-function rxAfterAuthDevice(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, data: nkruntime.Session, request: any): void {
-  rxWelcome(ctx, logger, nk, data);
-}
-
-function rxAfterAuthCustom(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, data: nkruntime.Session, request: any): void {
-  rxWelcome(ctx, logger, nk, data);
-}
-
 function rxAfterAuthEmail(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, data: nkruntime.Session, request: any): void {
   rxWelcome(ctx, logger, nk, data);
 }
@@ -28,6 +20,15 @@ function rxBlockClientStorageDelete(ctx: nkruntime.Context, logger: nkruntime.Lo
 function rxWelcome(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, data: nkruntime.Session): void {
   if (!data.created || !ctx.userId) return;
   try {
+    axSaveAccount(nk, ctx.userId, { emailVerified: false, phone: '' }, '*');
+    var email = nk.accountGetId(ctx.userId).email;
+    if (email) {
+      try {
+        axIssueCode(ctx, nk, logger, ctx.userId, email, 'verify');
+      } catch (e) {
+        logger.warn('verification email for %s: %s', ctx.userId, String(e));
+      }
+    }
     nk.storageWrite([
       { collection: 'profile', key: 'main', userId: ctx.userId, value: { trust: RX.TRUST_START }, version: '*', permissionRead: 2, permissionWrite: 0 },
     ]);
@@ -57,12 +58,15 @@ function rpcProfileGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
     createdAt: acc.user.createTime,
     trust: rxTrust(nk, target).trust,
     ratings: ratings,
-    isReferee: target === userId && rxIsAdmin(ctx, userId),
-    isTreasurer: target === userId && rxIsTreasurer(ctx, userId),
+    isReferee: target === userId && rxIsAdmin(ctx, nk, userId),
+    isTreasurer: target === userId && rxIsTreasurer(ctx, nk, userId),
   };
   if (target === userId) {
     out.coins = rxBalance(nk, userId);
-    out.daily = rxDailyStatus(nk, userId);
+    var priv = axAccount(nk, userId).value;
+    out.email = acc.email;
+    out.emailVerified = priv['emailVerified'] === true;
+    out.phone = priv['phone'] || '';
   }
   return JSON.stringify(out);
 }
@@ -70,41 +74,26 @@ function rpcProfileGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
 function rpcProfileUpdate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
   var req = rxParse(payload);
-  var name = String(req.username || '').replace(/^\s+|\s+$/g, '');
-  if (!/^[A-Za-z0-9_\.]{3,20}$/.test(name)) throw rxError(ERR.INVALID, 'username must be 3-20 letters, digits, _ or .');
-  try {
-    nk.accountUpdateId(userId, name, null, null, null, null, null, null);
-  } catch (e) {
-    throw rxError(ERR.ALREADY_EXISTS, 'username taken');
+  var out: { [k: string]: any } = {};
+  if (req.username !== undefined) {
+    var name = String(req.username || '').replace(/^\s+|\s+$/g, '');
+    if (!/^[A-Za-z0-9_\.]{3,20}$/.test(name)) throw rxError(ERR.INVALID, 'bad_username');
+    try {
+      nk.accountUpdateId(userId, name, null, null, null, null, null, null);
+    } catch (e) {
+      throw rxError(ERR.ALREADY_EXISTS, 'username taken');
+    }
+    out.username = name;
   }
-  return JSON.stringify({ username: name });
-}
-
-function rxToday(): string {
-  return new Date().toISOString().substr(0, 10);
-}
-
-function rxDailyStatus(nk: nkruntime.Nakama, userId: string): { available: boolean; amount: number } {
-  var objs = nk.storageRead([{ collection: 'economy', key: 'daily', userId: userId }]);
-  var last = objs.length > 0 ? objs[0].value['lastDay'] : '';
-  return { available: last !== rxToday(), amount: RX.DAILY_COINS };
-}
-
-function rpcDailyClaim(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
-  var userId = rxRequireUser(ctx);
-  var objs = nk.storageRead([{ collection: 'economy', key: 'daily', userId: userId }]);
-  var version = objs.length > 0 ? objs[0].version : '*';
-  var today = rxToday();
-  if (objs.length > 0 && objs[0].value['lastDay'] === today) throw rxError(ERR.FAILED_PRECONDITION, 'already claimed today');
-  try {
-    nk.storageWrite([
-      { collection: 'economy', key: 'daily', userId: userId, value: { lastDay: today }, version: version, permissionRead: 1, permissionWrite: 0 },
-    ]);
-  } catch (e) {
-    throw rxError(ERR.FAILED_PRECONDITION, 'already claimed today');
+  if (req.phone !== undefined) {
+    var phone = String(req.phone || '').replace(/[\s-]/g, '');
+    if (phone && !/^\+?[0-9]{8,15}$/.test(phone)) throw rxError(ERR.INVALID, 'bad_phone');
+    var a = axAccount(nk, userId);
+    a.value['phone'] = phone;
+    axSaveAccount(nk, userId, a.value, a.version);
+    out.phone = phone;
   }
-  rxCredit(nk, userId, RX.DAILY_COINS, { reason: 'daily', day: today });
-  return JSON.stringify({ claimed: RX.DAILY_COINS, coins: rxBalance(nk, userId) });
+  return JSON.stringify(out);
 }
 
 function rpcWalletLedger(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {

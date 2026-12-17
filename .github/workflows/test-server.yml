@@ -51,25 +51,38 @@ jobs:
           echo "ADMINS=$ADMINS" >> "$GITHUB_ENV"
           echo "SERVER_KEY=rvx_688211901afc60456103ad4dea834506" >> "$GITHUB_ENV"
 
+      - name: Get the tunnel tool
+        run: |
+          curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x cloudflared
+
+      - name: Serve the dashboard and game images (second HTTPS address)
+        run: |
+          cd site && nohup python3 -m http.server 8090 > ../site.log 2>&1 & 
+          nohup ./cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8090 > panel.log 2>&1 &
+          for i in $(seq 1 60); do PANEL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' panel.log | head -1); [ -n "$PANEL" ] && break; sleep 1; done
+          [ -n "$PANEL" ] || { cat panel.log; exit 1; }
+          echo "PANEL=$PANEL" >> "$GITHUB_ENV"
+          echo "::notice::RivalX dashboard: $PANEL"
+
       - name: Start the game server
         run: |
           docker run -d --name nakama --network host \
             -v "$PWD/server/modules/build:/nakama/data/modules" -v "$PWD/server/rivalx.yml:/nakama/data/rivalx.yml" \
             --entrypoint /bin/sh heroiclabs/nakama:3.25.0 -ecx \
-            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --config /nakama/data/rivalx.yml --database.address nakama:test@127.0.0.1:5432/nakama --socket.server_key $SERVER_KEY --runtime.env RIVALX_DEV=1 --runtime.env RIVALX_ADMINS=$ADMINS --runtime.env RIVALX_TREASURERS=$ADMINS --runtime.env RIVALX_OWNERS=$ADMINS"
+            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --config /nakama/data/rivalx.yml --database.address nakama:test@127.0.0.1:5432/nakama --socket.server_key $SERVER_KEY --runtime.env RIVALX_DEV=1 --runtime.env RIVALX_ADMINS=$ADMINS --runtime.env RIVALX_TREASURERS=$ADMINS --runtime.env RIVALX_OWNERS=$ADMINS --runtime.env RIVALX_CONTENT_BASE=$PANEL/content/games/"
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:7350/healthcheck && break; sleep 2; done
           docker logs nakama 2>&1 | grep "RivalX modules loaded"
 
       - name: Open a public HTTPS address (Cloudflare quick tunnel)
         run: |
-          curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-          chmod +x cloudflared
           nohup ./cloudflared tunnel --no-autoupdate --url http://127.0.0.1:7350 > tunnel.log 2>&1 &
           for i in $(seq 1 60); do URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' tunnel.log | head -1); [ -n "$URL" ] && break; sleep 1; done
           [ -n "$URL" ] || { cat tunnel.log; exit 1; }
           for i in $(seq 1 30); do curl -sf "$URL/healthcheck" && break; sleep 2; done
           echo "URL=$URL" >> "$GITHUB_ENV"
           echo "::notice::RivalX test server: $URL"
+          printf '{"server":"%s","key":"%s"}' "$URL" "$SERVER_KEY" > site/config.json
 
       - name: Publish the address and build the app for it
         env:
@@ -77,7 +90,8 @@ jobs:
         run: |
           HOST=${URL#https://}
           UNTIL=$(date -u -d "+$HOURS hours" '+%Y-%m-%d %H:%M UTC')
-          NOTES="Server: $URL
+          NOTES="Dashboard: $PANEL
+          Server: $URL
           Running until about $UNTIL. Data is temporary.
           Test mode: email codes are shown in the app instead of being emailed."
           gh release view test-server -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
@@ -91,5 +105,5 @@ jobs:
           while [ "$(date +%s)" -lt "$END" ]; do
             sleep 300
             curl -sf http://127.0.0.1:7350/healthcheck >/dev/null && echo "$(date -u +%H:%M) healthy" || { echo "server down"; docker logs --tail 50 nakama; }
-            pgrep cloudflared >/dev/null || { echo "tunnel stopped"; tail -20 tunnel.log; exit 1; }
+            [ "$(pgrep -c cloudflared)" -ge 2 ] || { echo "a tunnel stopped"; tail -20 tunnel.log panel.log; exit 1; }
           done

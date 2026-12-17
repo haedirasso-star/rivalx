@@ -123,7 +123,11 @@ function ctValidate(c: { [k: string]: any }): void {
 function rpcContentGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   rxRequireUser(ctx);
   var c = ctLoad(nk);
-  return JSON.stringify({ content: c.value, version: c.version });
+  var out = JSON.stringify({ content: c.value, version: c.version });
+  // A test server can serve the built-in images itself (RIVALX_CONTENT_BASE=https://.../content/games/).
+  var base = (ctx.env && ctx.env['RIVALX_CONTENT_BASE']) || '';
+  if (c.version === '*' && base.indexOf('https://') === 0) out = out.split(CT_IMG).join(base);
+  return out;
 }
 
 function rpcContentSet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {

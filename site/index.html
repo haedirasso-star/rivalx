@@ -116,10 +116,17 @@
   <div class="card">
     <div class="brand" style="justify-content:center"><b>RIVAL<span>X</span></b></div>
     <p class="muted" style="text-align:center;margin-top:-8px">لوحة التحكم — للإدارة فقط</p>
-    <div class="field"><label>عنوان الخادم</label><input id="lServer" class="ltr" placeholder="https://api.rivalx.app"></div>
-    <div class="field"><label>مفتاح الخادم (Server key)</label><input id="lKey" class="ltr"></div>
-    <div class="field"><label>البريد الإلكتروني أو اسم المستخدم</label><input id="lEmail" class="ltr" autocomplete="username"></div>
+    <div class="row" style="margin-bottom:14px;gap:6px">
+      <button class="btn sec" id="tIn" style="flex:1">دخول</button><button class="btn ghost" id="tUp" style="flex:1">إنشاء حساب</button></div>
+    <div class="field hide" id="fUser"><label>اسم المستخدم</label><input id="lUser" class="ltr" autocomplete="username"></div>
+    <div class="field"><label id="lEmailLbl">البريد الإلكتروني أو اسم المستخدم</label><input id="lEmail" class="ltr" autocomplete="email"></div>
     <div class="field"><label>كلمة المرور</label><input id="lPass" type="password" class="ltr" autocomplete="current-password"></div>
+    <div class="field hide" id="fPass2"><label>تأكيد كلمة المرور</label><input id="lPass2" type="password" class="ltr" autocomplete="new-password">
+      <span class="muted" style="font-size:12px">8 أحرف على الأقل، فيها حرف كبير وصغير ورقم ورمز.</span></div>
+    <div class="field hide" id="fCode"><label>رمز التأكيد المرسل إلى بريدك</label><input id="lCode" class="ltr" inputmode="numeric"></div>
+    <details style="margin-bottom:12px"><summary class="muted" style="cursor:pointer;font-size:13px">إعدادات الخادم</summary>
+      <div class="field" style="margin-top:10px"><label>عنوان الخادم</label><input id="lServer" class="ltr" placeholder="https://..."></div>
+      <div class="field"><label>مفتاح الخادم</label><input id="lKey" class="ltr"></div></details>
     <button class="btn" id="lBtn" style="width:100%">دخول</button>
     <button class="btn sec" id="lDemo" style="width:100%;margin-top:10px">جرّب اللوحة ببيانات تجريبية</button>
     <a href="intro/index.html" class="btn ghost" style="display:block;text-align:center;margin-top:10px;text-decoration:none">شاهد مقدمة التطبيق ▶</a>
@@ -209,8 +216,59 @@ function translate(m) {
   return m;
 }
 
-// ───────────────────────── login ─────────────────────────
+// ───────────────────────── login / sign-up ─────────────────────────
+let mode = 'in', pending = null;
+function setMode(m) {
+  mode = m;
+  $('#tIn').className = 'btn ' + (m === 'in' ? 'sec' : 'ghost'); $('#tUp').className = 'btn ' + (m === 'up' ? 'sec' : 'ghost');
+  $('#fUser').classList.toggle('hide', m !== 'up'); $('#fPass2').classList.toggle('hide', m !== 'up');
+  $('#lEmailLbl').textContent = m === 'up' ? 'البريد الإلكتروني' : 'البريد الإلكتروني أو اسم المستخدم';
+  $('#lBtn').textContent = m === 'up' ? 'إنشاء الحساب' : 'دخول';
+}
+const strong = (p) => p.length >= 8 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p) && /[^A-Za-z0-9]/.test(p);
+async function auth(server, key, body, create, username) {
+  const q = new URLSearchParams({ create: String(create) }); if (username) q.set('username', username);
+  const r = await fetch(`${server}/v2/account/authenticate/email?${q}`, {
+    method: 'POST', headers: { Authorization: 'Basic ' + btoa(key + ':'), 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (r.status !== 200) throw new Error(translateAuth(data.message || 'تعذّر الدخول'));
+  return data.token;
+}
+function translateAuth(m) {
+  if (m.includes('weak_password')) return 'كلمة المرور ضعيفة: 8 أحرف على الأقل مع حرف كبير وصغير ورقم ورمز';
+  if (m.includes('email_taken')) return 'هذا البريد مسجل مسبقاً، استخدم "دخول"';
+  if (m.includes('bad_username')) return 'اسم المستخدم: 3 إلى 20 حرفاً إنجليزياً أو أرقاماً أو _';
+  if (m.includes('captcha')) return 'التحقق من أنك لست روبوتاً غير مفعّل لهذه الصفحة بعد؛ أنشئ الحساب من التطبيق ثم ادخل هنا';
+  return translate(m);
+}
+async function signup() {
+  const server = $('#lServer').value.trim().replace(/\/+$/, ''), key = $('#lKey').value.trim();
+  if (pending) { // verify the code
+    const r = await fetch(`${server}/v2/rpc/email_verify?unwrap`, { method: 'POST', headers: { Authorization: 'Bearer ' + pending, 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('#lCode').value.trim() }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.status !== 200) throw new Error(d.message && d.message.includes('expired') ? 'انتهت صلاحية الرمز' : 'الرمز غير صحيح');
+    Object.assign(S, { server, key, token: pending }); pending = null;
+    store.set('rx.server', server); store.set('rx.key', key); store.set('rx.token', S.token, true);
+    return boot();
+  }
+  const pass = $('#lPass').value;
+  if (!strong(pass)) throw new Error('كلمة المرور ضعيفة: 8 أحرف على الأقل مع حرف كبير وصغير ورقم ورمز');
+  if (pass !== $('#lPass2').value) throw new Error('كلمتا المرور غير متطابقتين');
+  const token = await auth(server, key, { email: $('#lEmail').value.trim(), password: pass, vars: { captcha: 'dev' } }, true, $('#lUser').value.trim());
+  pending = token;
+  const r = await fetch(`${server}/v2/rpc/email_resend?unwrap`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: '{}' });
+  const d = await r.json().catch(() => ({}));
+  $('#fCode').classList.remove('hide'); $('#lBtn').textContent = 'تأكيد البريد';
+  if (d.devCode) { $('#lCode').value = d.devCode; toast('خادم تجريبي: الرمز ظاهر هنا بدل إرساله بالبريد'); } else toast('أرسلنا رمزاً إلى بريدك');
+}
+
 async function login() {
+  if (mode === 'up') {
+    $('#lBtn').disabled = true;
+    try { await signup(); } catch (e) { toast(e.message === 'Failed to fetch' ? 'تعذّر الوصول إلى الخادم' : e.message, true); }
+    $('#lBtn').disabled = false; return;
+  }
   const server = $('#lServer').value.trim().replace(/\/+$/, '');
   const key = $('#lKey').value.trim();
   const email = $('#lEmail').value.trim();
@@ -218,15 +276,9 @@ async function login() {
   if (!server || !email || !pass) return;
   $('#lBtn').disabled = true;
   try {
-    const r = await fetch(`${server}/v2/account/authenticate/email?create=false`, {
-      method: 'POST',
-      headers: { Authorization: 'Basic ' + btoa(key + ':'), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: pass }),
-    });
-    const data = await r.json().catch(() => ({}));
-    if (r.status !== 200) throw new Error(translate(data.message || 'تعذّر الدخول'));
-    Object.assign(S, { server, key, token: data.token });
-    store.set('rx.server', server); store.set('rx.key', key); store.set('rx.token', data.token, true);
+    const token = await auth(server, key, { email, password: pass }, false);
+    Object.assign(S, { server, key, token });
+    store.set('rx.server', server); store.set('rx.key', key); store.set('rx.token', token, true);
     await boot();
   } catch (e) {
     const mixed = location.protocol === 'https:' && server.startsWith('http:');
@@ -639,6 +691,10 @@ RENDER.audit = async () => {
 
 // ───────────────────────── start ─────────────────────────
 $('#lServer').value = S.server; $('#lKey').value = S.key;
+$('#tIn').onclick = () => setMode('in'); $('#tUp').onclick = () => setMode('up');
+fetch('config.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((c) => {
+  if (c && c.server) { $('#lServer').value = c.server; if (c.key) $('#lKey').value = c.key; }
+}).catch(() => {});
 $('#lBtn').onclick = login;
 $('#lDemo').onclick = () => { S.demo = true; boot(); }; $('#lPass').onkeydown = (e) => e.key === 'Enter' && login();
 $('#logout').onclick = logout; $('#logout2').onclick = logout;

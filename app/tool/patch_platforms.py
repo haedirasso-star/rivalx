@@ -1,0 +1,37 @@
+"""Runs after `flutter create`: app name, internet permission, and the RivalX icons
+for Android (all densities + adaptive icon) and iOS (every AppIcon size). Safe to run again."""
+import pathlib
+import re
+import shutil
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+B = ROOT / "branding"
+
+# Android manifest
+man = ROOT / "android/app/src/main/AndroidManifest.xml"
+if man.exists():
+    s = man.read_text()
+    if "android.permission.INTERNET" not in s:
+        s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+    if "usesCleartextTraffic" not in s:
+        s = s.replace("<application", '<application\n        android:usesCleartextTraffic="true"', 1)
+    if "android:roundIcon" not in s:
+        s = s.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"', 1)
+    s = re.sub(r'android:label="[^"]*"', 'android:label="RivalX"', s, count=1)
+    man.write_text(s)
+    res = ROOT / "android/app/src/main/res"
+    for d in (B / "android").iterdir():
+        if d.is_dir():
+            shutil.copytree(d, res / d.name, dirs_exist_ok=True)
+    print("Android: manifest + icons")
+
+# iOS icons and display name
+ios = ROOT / "ios/Runner/Assets.xcassets/AppIcon.appiconset"
+if ios.exists():
+    for f in (B / "ios").glob("*.png"):
+        shutil.copy(f, ios / f.name)
+    plist = ROOT / "ios/Runner/Info.plist"
+    p = plist.read_text()
+    p = re.sub(r"(<key>CFBundleDisplayName</key>\s*<string>)[^<]*", r"\1RivalX", p)
+    plist.write_text(p)
+    print("iOS: icons + name")

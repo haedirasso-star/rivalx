@@ -109,11 +109,13 @@ class NakamaSocket {
   final _matched = StreamController<Map<String, dynamic>>.broadcast();
   final _matchData = StreamController<MatchData>.broadcast();
   final _closed = StreamController<void>.broadcast();
+  final _notifications = StreamController<Map<String, dynamic>>.broadcast();
   bool isOpen = true;
 
   Stream<Map<String, dynamic>> get onMatchmakerMatched => _matched.stream;
   Stream<MatchData> get onMatchData => _matchData.stream;
   Stream<void> get onClosed => _closed.stream;
+  Stream<Map<String, dynamic>> get onNotification => _notifications.stream;
 
   static Future<NakamaSocket> _connect(NakamaClient c, NakamaSession s) async {
     final url = Uri(
@@ -138,6 +140,23 @@ class NakamaSocket {
         c.completeError(NakamaException((err['code'] ?? 13) as int, (err['message'] ?? 'error').toString()));
       } else {
         c.complete(msg);
+      }
+      return;
+    }
+    if (msg['notifications'] is Map) {
+      final list = (msg['notifications'] as Map)['notifications'];
+      if (list is List) {
+        for (final n in list) {
+          if (n is! Map) continue;
+          final raw = n['content'];
+          Map<String, dynamic> content = {};
+          if (raw is String && raw.isNotEmpty) {
+            try {
+              content = jsonDecode(raw) as Map<String, dynamic>;
+            } catch (_) {}
+          }
+          _notifications.add({'code': int.tryParse('${n['code']}') ?? 0, 'subject': n['subject'], 'content': content});
+        }
       }
       return;
     }

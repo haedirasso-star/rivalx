@@ -37,6 +37,7 @@ services:
         --console.username "admin"
         --console.password "${CONSOLE_PASSWORD}"
         --runtime.env "RIVALX_ADMINS=${RIVALX_ADMINS}"
+        --runtime.env "RIVALX_TREASURERS=${RIVALX_TREASURERS}"
     volumes:
       - ./rivalx.yml:/nakama/data/rivalx.yml:ro
       - ./modules/build:/nakama/data/modules:ro

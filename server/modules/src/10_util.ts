@@ -38,7 +38,15 @@ function rxIndexOf(list: any[], value: any): number {
 }
 
 function rxIsAdmin(ctx: nkruntime.Context, userId: string): boolean {
-  var raw = (ctx.env && ctx.env['RIVALX_ADMINS']) || '';
+  return rxInEnvList(ctx, 'RIVALX_ADMINS', userId);
+}
+
+function rxIsTreasurer(ctx: nkruntime.Context, userId: string): boolean {
+  return rxInEnvList(ctx, 'RIVALX_TREASURERS', userId);
+}
+
+function rxInEnvList(ctx: nkruntime.Context, name: string, userId: string): boolean {
+  var raw = (ctx.env && ctx.env[name]) || '';
   var ids = raw.split(',');
   for (var i = 0; i < ids.length; i++) {
     if (ids[i].replace(/\s/g, '') === userId) return true;

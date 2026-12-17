@@ -7,3 +7,6 @@ app/.flutter-plugins-dependencies
 app/pubspec.lock
 *.log
 .DS_Store
+server/local/.env
+server/local/tunnel.log
+server/local/server-url.txt

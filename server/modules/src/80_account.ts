@@ -58,6 +58,7 @@ function rpcProfileGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
     trust: rxTrust(nk, target).trust,
     ratings: ratings,
     isReferee: target === userId && rxIsAdmin(ctx, userId),
+    isTreasurer: target === userId && rxIsTreasurer(ctx, userId),
   };
   if (target === userId) {
     out.coins = rxBalance(nk, userId);
@@ -119,6 +120,7 @@ function rpcWalletLedger(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
       reason: list[i].metadata['reason'] || '',
       game: list[i].metadata['game'] || '',
       ref: list[i].metadata['ref'] || '',
+      note: list[i].metadata['note'] || '',
       at: list[i].createTime,
     });
   }

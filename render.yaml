@@ -31,3 +31,5 @@ services:
         generateValue: true
       - key: RIVALX_ADMINS
         value: ""
+      - key: RIVALX_TREASURERS
+        value: ""

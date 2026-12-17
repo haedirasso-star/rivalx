@@ -1,0 +1,48 @@
+# RivalX on your own computer (development). Started by start-rivalx.bat.
+name: rivalx-local
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nakama
+      POSTGRES_USER: nakama
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nakama -d nakama"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  nakama:
+    image: heroiclabs/nakama:3.25.0
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -ecx
+      - >
+        /nakama/nakama migrate up --database.address "nakama:${DB_PASSWORD}@postgres:5432/nakama?sslmode=disable" &&
+        exec /nakama/nakama --config /nakama/data/rivalx.yml
+        --database.address "nakama:${DB_PASSWORD}@postgres:5432/nakama?sslmode=disable"
+        --socket.server_key "${SERVER_KEY}"
+        --runtime.http_key "${HTTP_KEY}"
+        --session.encryption_key "${SESSION_KEY}"
+        --session.refresh_encryption_key "${REFRESH_KEY}"
+        --console.username "admin"
+        --console.password "${CONSOLE_PASSWORD}"
+        --runtime.env "RIVALX_ADMINS=${RIVALX_ADMINS}"
+        --runtime.env "RIVALX_TREASURERS=${RIVALX_TREASURERS}"
+    volumes:
+      - ../rivalx.yml:/nakama/data/rivalx.yml:ro
+      - ../modules/build:/nakama/data/modules:ro
+    ports:
+      - "7350:7350"             # game API (phones on the same Wi-Fi can reach it)
+      - "127.0.0.1:7351:7351"   # admin console, this computer only
+
+volumes:
+  pgdata:

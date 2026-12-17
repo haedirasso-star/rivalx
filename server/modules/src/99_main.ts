@@ -26,6 +26,10 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('admin_disputes', rpcAdminDisputes);
   initializer.registerRpc('admin_resolve', rpcAdminResolve);
 
+  initializer.registerRpc('treasury_lookup', rpcTreasuryLookup);
+  initializer.registerRpc('treasury_grant', rpcTreasuryGrant);
+  initializer.registerRpc('treasury_audit', rpcTreasuryAudit);
+
   initializer.registerMatch('ludo', {
     matchInit: ludoMatchInit,
     matchJoinAttempt: ludoMatchJoinAttempt,

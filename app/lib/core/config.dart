@@ -7,6 +7,18 @@ class RxConfig {
   static const ssl = bool.fromEnvironment('RX_SSL', defaultValue: false);
   static const serverKey = String.fromEnvironment('RX_KEY', defaultValue: 'defaultkey');
 
+  /// Turns "https://abc.trycloudflare.com", "http://192.168.1.5:7350" or "api.rivalx.app"
+  /// into host/port/ssl. Returns null when it is not a usable address.
+  static ({String host, int port, bool ssl})? parseServer(String input) {
+    var s = input.trim();
+    if (s.isEmpty) return null;
+    if (!s.contains('://')) s = 'https://$s';
+    final u = Uri.tryParse(s);
+    if (u == null || u.host.isEmpty || (u.scheme != 'http' && u.scheme != 'https')) return null;
+    final ssl = u.scheme == 'https';
+    return (host: u.host, port: u.hasPort ? u.port : (ssl ? 443 : 80), ssl: ssl);
+  }
+
   // Realtime op codes, identical to the server's OP table.
   static const opState = 1;
   static const opRoll = 2;
@@ -14,4 +26,7 @@ class RxConfig {
   static const opGameOver = 4;
   static const opError = 5;
   static const opAborted = 6;
+
+  // Notification codes sent by the server
+  static const notifyCoins = 100;
 }

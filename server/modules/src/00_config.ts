@@ -29,6 +29,12 @@ var RX = {
 
   // Ratings
   RATING_START: 1000,
+
+  // Treasury: coins enter the platform only through the server (welcome, daily, admin gifts and awards).
+  // Nobody can buy coins. Treasurers are the user IDs in the RIVALX_TREASURERS runtime variable.
+  TREASURY_MAX_PER_GRANT: 100000,
+  TREASURY_DAILY_CAP: 1000000, // per treasurer per UTC day
+  NOTIFY_COINS_RECEIVED: 100, // notification code the app shows as "you received coins"
 };
 
 // Games RivalX supports and how each one is judged.

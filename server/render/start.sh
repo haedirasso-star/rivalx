@@ -19,4 +19,5 @@ exec "$NAKAMA" --config "$DATA/rivalx.yml" \
   --session.refresh_encryption_key "${REFRESH_KEY:?REFRESH_KEY missing}" \
   --console.username admin \
   --console.password "${CONSOLE_PASSWORD:?CONSOLE_PASSWORD missing}" \
-  --runtime.env "RIVALX_ADMINS=${RIVALX_ADMINS:-}"
+  --runtime.env "RIVALX_ADMINS=${RIVALX_ADMINS:-}" \
+  --runtime.env "RIVALX_TREASURERS=${RIVALX_TREASURERS:-}"

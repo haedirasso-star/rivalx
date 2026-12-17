@@ -5,6 +5,7 @@ import '../core/i18n.dart';
 import '../core/nakama.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import '../widgets/server_dialog.dart';
 import '../widgets/wordmark.dart';
 import 'shell.dart';
 
@@ -106,8 +107,21 @@ class _SplashScreenState extends State<SplashScreen> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: RxSpace.xl),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const SizedBox(height: 48),
-            const Align(alignment: AlignmentDirectional.centerStart, child: Wordmark(size: 40)),
+            const SizedBox(height: 40),
+            // Long-press the brand to change the server (development).
+            GestureDetector(
+              onLongPress: () async {
+                if (await showServerDialog(context)) _start();
+              },
+              child: Row(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Image.asset('assets/brand/icon.png', width: 64, height: 64),
+                ),
+                const SizedBox(width: 14),
+                const Wordmark(size: 34),
+              ]),
+            ),
             const SizedBox(height: 10),
             Text(s.t('tagline'), style: RxText.body(16, color: RxColors.muted)),
             const Spacer(),
@@ -137,8 +151,21 @@ class _SplashScreenState extends State<SplashScreen> {
               _LangSwitch(),
             ] else if (_failed) ...[
               Text(s.t('server_down'), style: RxText.display(22)),
+              const SizedBox(height: 6),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(AppScope.of(context).serverLabel, style: RxText.mono(13, color: RxColors.muted)),
+              ),
               const SizedBox(height: RxSpace.l),
               RxButton(label: s.t('retry'), onPressed: _start),
+              const SizedBox(height: RxSpace.m),
+              RxButton(
+                label: s.t('server_title'),
+                secondary: true,
+                onPressed: () async {
+                  if (await showServerDialog(context)) _start();
+                },
+              ),
             ] else ...[
               Row(children: [
                 const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: RxColors.flare)),

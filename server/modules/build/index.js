@@ -24,6 +24,11 @@ var RX = {
     TRUST_MIN_FOR_CHALLENGES: 40,
     // Ratings
     RATING_START: 1000,
+    // Treasury: coins enter the platform only through the server (welcome, daily, admin gifts and awards).
+    // Nobody can buy coins. Treasurers are the user IDs in the RIVALX_TREASURERS runtime variable.
+    TREASURY_MAX_PER_GRANT: 100000,
+    TREASURY_DAILY_CAP: 1000000, // per treasurer per UTC day
+    NOTIFY_COINS_RECEIVED: 100, // notification code the app shows as "you received coins"
 };
 // Games RivalX supports and how each one is judged.
 //  level 1 = built inside RivalX, server-authoritative
@@ -86,7 +91,13 @@ function rxIndexOf(list, value) {
     return -1;
 }
 function rxIsAdmin(ctx, userId) {
-    var raw = (ctx.env && ctx.env['RIVALX_ADMINS']) || '';
+    return rxInEnvList(ctx, 'RIVALX_ADMINS', userId);
+}
+function rxIsTreasurer(ctx, userId) {
+    return rxInEnvList(ctx, 'RIVALX_TREASURERS', userId);
+}
+function rxInEnvList(ctx, name, userId) {
+    var raw = (ctx.env && ctx.env[name]) || '';
     var ids = raw.split(',');
     for (var i = 0; i < ids.length; i++) {
         if (ids[i].replace(/\s/g, '') === userId)
@@ -1055,6 +1066,7 @@ function rpcProfileGet(ctx, logger, nk, payload) {
         trust: rxTrust(nk, target).trust,
         ratings: ratings,
         isReferee: target === userId && rxIsAdmin(ctx, userId),
+        isTreasurer: target === userId && rxIsTreasurer(ctx, userId),
     };
     if (target === userId) {
         out.coins = rxBalance(nk, userId);
@@ -1115,6 +1127,7 @@ function rpcWalletLedger(ctx, logger, nk, payload) {
             reason: list[i].metadata['reason'] || '',
             game: list[i].metadata['game'] || '',
             ref: list[i].metadata['ref'] || '',
+            note: list[i].metadata['note'] || '',
             at: list[i].createTime,
         });
     }
@@ -1145,6 +1158,217 @@ function rpcGames(ctx, logger, nk, payload) {
     }
     return JSON.stringify({ games: games, stakes: RX.ALLOWED_STAKES, rakePercent: RX.RAKE_PERCENT });
 }
+// Treasury: the only way coins are created by people. Treasurers can
+//  - look up any account and see whether it really holds coins on our servers (balance + full ledger check)
+//  - send coins as a gift, award a winner, or correct a mistake
+// Every action is idempotent (a retried request is never paid twice), capped, written to an
+// append-only audit log that clients cannot read or write, and visible in the player's wallet history.
+var TR_AUDIT = 'treasury_audit';
+var TR_REQUESTS = 'treasury_requests';
+var TR_STATS = 'treasury_stats';
+function trRequireTreasurer(ctx) {
+    var userId = rxRequireUser(ctx);
+    if (!rxIsTreasurer(ctx, userId))
+        throw rxError(ERR.PERMISSION, 'treasurers only');
+    return userId;
+}
+function trFindUser(nk, query) {
+    var q = String(query || '').replace(/^\s+|\s+$/g, '');
+    if (!q)
+        throw rxError(ERR.INVALID, 'username or user id required');
+    var users = [];
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q)) {
+        try {
+            users = nk.usersGetId([q]);
+        }
+        catch (e) { }
+    }
+    if (users.length === 0) {
+        try {
+            users = nk.usersGetUsername([q]);
+        }
+        catch (e) { }
+    }
+    if (users.length === 0)
+        throw rxError(ERR.NOT_FOUND, 'no account with that name or id');
+    return users[0];
+}
+// Recomputes the balance from every ledger entry. A wallet that does not match its own
+// history means someone changed it outside the rules.
+function trVerifyWallet(nk, userId) {
+    var balance = rxBalance(nk, userId);
+    var sum = 0;
+    var count = 0;
+    var cursor = undefined;
+    for (var page = 0; page < 200; page++) {
+        var res = nk.walletLedgerList(userId, 100, cursor);
+        var items = res.items || [];
+        for (var i = 0; i < items.length; i++) {
+            sum += items[i].changeset[RX.CURRENCY] || 0;
+            count++;
+        }
+        if (!res.cursor)
+            break;
+        cursor = res.cursor;
+    }
+    return { balance: balance, ledgerSum: sum, entries: count, ok: balance === sum };
+}
+function trDayKey(treasurerId) {
+    return treasurerId + ':' + new Date().toISOString().substr(0, 10);
+}
+// Adds to the treasurer's total for today, refusing anything above the daily cap.
+function trReserveDaily(nk, treasurerId, amount) {
+    var key = trDayKey(treasurerId);
+    for (var attempt = 0; attempt < 5; attempt++) {
+        var objs = nk.storageRead([{ collection: TR_STATS, key: key, userId: RX.SYSTEM_USER }]);
+        var used = objs.length > 0 ? objs[0].value['granted'] : 0;
+        if (used + amount > RX.TREASURY_DAILY_CAP)
+            throw rxError(ERR.FAILED_PRECONDITION, 'daily treasury limit reached');
+        try {
+            nk.storageWrite([
+                {
+                    collection: TR_STATS,
+                    key: key,
+                    userId: RX.SYSTEM_USER,
+                    value: { granted: used + amount },
+                    version: objs.length > 0 ? objs[0].version : '*',
+                    permissionRead: 0,
+                    permissionWrite: 0,
+                },
+            ]);
+            return;
+        }
+        catch (e) { }
+    }
+    throw rxError(ERR.ABORTED, 'busy, try again');
+}
+function trRecent(nk, userId, limit) {
+    var res = nk.walletLedgerList(userId, limit);
+    var out = [];
+    var items = res.items || [];
+    for (var i = 0; i < items.length; i++) {
+        out.push({
+            amount: items[i].changeset[RX.CURRENCY] || 0,
+            reason: items[i].metadata['reason'] || '',
+            note: items[i].metadata['note'] || '',
+            by: items[i].metadata['byName'] || '',
+            at: items[i].createTime,
+        });
+    }
+    return out;
+}
+function rpcTreasuryLookup(ctx, logger, nk, payload) {
+    trRequireTreasurer(ctx);
+    var req = rxParse(payload);
+    var user = trFindUser(nk, String(req.query || ''));
+    var check = trVerifyWallet(nk, user.userId);
+    return JSON.stringify({
+        userId: user.userId,
+        username: user.username,
+        createdAt: user.createTime,
+        coins: check.balance,
+        verified: check.ok,
+        ledgerSum: check.ledgerSum,
+        ledgerEntries: check.entries,
+        trust: rxTrust(nk, user.userId).trust,
+        recent: trRecent(nk, user.userId, 20),
+    });
+}
+function rpcTreasuryGrant(ctx, logger, nk, payload) {
+    var by = trRequireTreasurer(ctx);
+    var req = rxParse(payload);
+    var kind = String(req.kind || 'gift');
+    if (kind !== 'gift' && kind !== 'award' && kind !== 'correction')
+        throw rxError(ERR.INVALID, 'kind must be gift, award or correction');
+    var amount = Number(req.amount);
+    if (!(amount === Math.floor(amount)) || amount === 0)
+        throw rxError(ERR.INVALID, 'amount must be a whole number');
+    if (amount < 0 && kind !== 'correction')
+        throw rxError(ERR.INVALID, 'only a correction can remove coins');
+    if (Math.abs(amount) > RX.TREASURY_MAX_PER_GRANT)
+        throw rxError(ERR.INVALID, 'amount above the per-grant limit');
+    var requestId = String(req.requestId || '');
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(requestId))
+        throw rxError(ERR.INVALID, 'requestId (8-64 letters/digits) required');
+    var note = String(req.note || '').substr(0, 200);
+    if (note.replace(/\s/g, '').length < 3)
+        throw rxError(ERR.INVALID, 'a note explaining the reason is required');
+    var target = trFindUser(nk, String(req.userId || req.username || ''));
+    // Idempotency: the request id is claimed once. A retry returns the original result.
+    var claim = { collection: TR_REQUESTS, key: requestId, userId: RX.SYSTEM_USER };
+    try {
+        nk.storageWrite([{ collection: TR_REQUESTS, key: requestId, userId: RX.SYSTEM_USER, value: { by: by, at: Date.now(), state: 'pending' }, version: '*', permissionRead: 0, permissionWrite: 0 }]);
+    }
+    catch (e) {
+        var prev = nk.storageRead([claim]);
+        if (prev.length > 0 && prev[0].value['entry'])
+            return JSON.stringify({ duplicate: true, entry: prev[0].value['entry'] });
+        throw rxError(ERR.ALREADY_EXISTS, 'this request is already being processed');
+    }
+    try {
+        if (amount > 0)
+            trReserveDaily(nk, by, amount);
+        var meta = { reason: kind, by: by, byName: ctx.username || '', note: note, requestId: requestId };
+        if (amount > 0)
+            rxCredit(nk, target.userId, amount, meta);
+        else {
+            try {
+                rxDebit(nk, target.userId, -amount, meta);
+            }
+            catch (e) {
+                throw rxError(ERR.FAILED_PRECONDITION, 'the account does not have that many coins');
+            }
+        }
+    }
+    catch (e) {
+        nk.storageDelete([claim]); // nothing was paid: free the request id so it can be retried
+        throw e;
+    }
+    var entry = {
+        id: nk.uuidv4(),
+        requestId: requestId,
+        kind: kind,
+        amount: amount,
+        userId: target.userId,
+        username: target.username,
+        by: by,
+        byName: ctx.username || '',
+        note: note,
+        at: Date.now(),
+        balanceAfter: rxBalance(nk, target.userId),
+    };
+    // Audit keys sort by time; entries are written once and never updated.
+    var auditKey = String(9999999999999 - entry.at) + '-' + entry.id.substr(0, 8);
+    nk.storageWrite([
+        { collection: TR_AUDIT, key: auditKey, userId: RX.SYSTEM_USER, value: entry, version: '*', permissionRead: 0, permissionWrite: 0 },
+        { collection: TR_REQUESTS, key: requestId, userId: RX.SYSTEM_USER, value: { by: by, at: entry.at, state: 'done', entry: entry }, permissionRead: 0, permissionWrite: 0 },
+    ]);
+    if (amount > 0) {
+        try {
+            nk.notificationSend(target.userId, 'coins', { amount: amount, kind: kind, note: note }, RX.NOTIFY_COINS_RECEIVED, null, true);
+        }
+        catch (e) { }
+    }
+    logger.info('treasury %s %s %d -> %s (%s) req=%s', by, kind, amount, target.userId, note, requestId);
+    return JSON.stringify({ duplicate: false, entry: entry });
+}
+function rpcTreasuryAudit(ctx, logger, nk, payload) {
+    var by = trRequireTreasurer(ctx);
+    var req = rxParse(payload);
+    var res = nk.storageList(RX.SYSTEM_USER, TR_AUDIT, 50, req.cursor ? String(req.cursor) : undefined);
+    var entries = [];
+    var objs = res.objects || [];
+    for (var i = 0; i < objs.length; i++)
+        entries.push(objs[i].value);
+    var today = nk.storageRead([{ collection: TR_STATS, key: trDayKey(by), userId: RX.SYSTEM_USER }]);
+    return JSON.stringify({
+        entries: entries,
+        cursor: res.cursor || null,
+        myGrantedToday: today.length > 0 ? today[0].value['granted'] : 0,
+        dailyCap: RX.TREASURY_DAILY_CAP,
+        maxPerGrant: RX.TREASURY_MAX_PER_GRANT,
+    });
+}
 // Entry point. Nakama calls InitModule once when the server starts.
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
@@ -1168,6 +1392,9 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('challenge_report', rpcChallengeReport);
     initializer.registerRpc('admin_disputes', rpcAdminDisputes);
     initializer.registerRpc('admin_resolve', rpcAdminResolve);
+    initializer.registerRpc('treasury_lookup', rpcTreasuryLookup);
+    initializer.registerRpc('treasury_grant', rpcTreasuryGrant);
+    initializer.registerRpc('treasury_audit', rpcTreasuryAudit);
     initializer.registerMatch('ludo', {
         matchInit: ludoMatchInit,
         matchJoinAttempt: ludoMatchJoinAttempt,

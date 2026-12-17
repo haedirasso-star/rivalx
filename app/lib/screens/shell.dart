@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_state.dart';
+import '../core/config.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import 'arena_screen.dart';
@@ -18,6 +22,38 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int _index = 0;
+  StreamSubscription? _notes;
+
+  @override
+  void initState() {
+    super.initState();
+    // Keep a live connection so gifts and awards show up the moment they are sent.
+    Future.microtask(() async {
+      if (!mounted) return;
+      final app = AppScope.read(context);
+      try {
+        final socket = await app.socket();
+        _notes = socket.onNotification.listen((n) {
+          if (n['code'] != RxConfig.notifyCoins || !mounted) return;
+          final c = n['content'] as Map<String, dynamic>;
+          HapticFeedback.heavyImpact();
+          final s = context.s;
+          final note = (c['note'] ?? '') as String;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            duration: const Duration(seconds: 5),
+            content: Text('${s.t('you_received')} ${c['amount']} ${s.t('coins')}${note.isEmpty ? '' : ' · $note'}'),
+          ));
+          app.refreshProfile();
+        });
+      } catch (_) {}
+    });
+  }
+
+  @override
+  void dispose() {
+    _notes?.cancel();
+    super.dispose();
+  }
 
   void go(int i) {
     HapticFeedback.selectionClick();

@@ -37,6 +37,7 @@ if [ ! -f .env ]; then
     echo "REFRESH_KEY=$(gen)"
     echo "CONSOLE_PASSWORD=$(gen)"
     echo "RIVALX_ADMINS="
+    echo "RIVALX_TREASURERS="
   } > .env
 fi
 chmod 600 .env

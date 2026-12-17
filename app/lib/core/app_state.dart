@@ -70,8 +70,16 @@ class AppState extends ChangeNotifier {
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     lang = _prefs!.getString('lang') ?? 'ar';
+    // A build made for a server always uses it: an address saved by an older version (an old
+    // test server) would otherwise keep the app pointing at a server that no longer exists.
     final saved = _prefs!.getString('server');
-    if (saved != null) _useServer(saved);
+    if (saved != null && RxConfig.host != '10.0.2.2') {
+      await _prefs!.remove('server');
+      await _prefs!.remove('token'); // that sign-in belonged to the old server
+      await _prefs!.remove('refresh');
+    } else if (saved != null) {
+      _useServer(saved);
+    }
     final token = _prefs!.getString('token');
     final refresh = _prefs!.getString('refresh');
     if (token != null && refresh != null) {

@@ -38,10 +38,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final app = AppScope.read(context);
     try {
       final dev = await app.requestPasswordReset(_email.text);
-      if (mounted) setState(() {
-        _sent = true;
-        _testCode = dev;
-      });
+      if (mounted) {
+        setState(() {
+          _sent = true;
+          _testCode = dev;
+        });
+      }
     } catch (e) {
       if (mounted) showError(context, e);
     }

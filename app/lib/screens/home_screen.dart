@@ -221,7 +221,7 @@ class _GameCard extends StatelessWidget {
           color: RxColors.surface,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: RxColors.line),
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [RxColors.surface2, RxColors.surface]),
+          gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [RxColors.surface2, RxColors.surface]),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           GameGlyph(game, size: 52),

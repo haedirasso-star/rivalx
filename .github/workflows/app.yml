@@ -51,6 +51,7 @@ jobs:
             RX_HOST="rivalx.${IP//./-}.sslip.io"
           fi
           echo "Building for server: ${RX_HOST:-(local development)}"
+          echo "RX_HOST_USED=$RX_HOST" >> "$GITHUB_ENV"
           if [ -n "$RX_HOST" ]; then
             flutter build apk --release --dart-define=RX_HOST=$RX_HOST --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY=$RX_KEY
           else
@@ -61,6 +62,8 @@ jobs:
           name: rivalx-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
       - name: Publish a direct download link (GitHub release "latest-android")
+        # Only builds that point at a real server are published, so the link always works.
+        if: env.RX_HOST_USED != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

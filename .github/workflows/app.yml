@@ -9,6 +9,9 @@ on:
         required: false
         default: ""
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -57,3 +60,12 @@ jobs:
         with:
           name: rivalx-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+      - name: Publish a direct download link (GitHub release "latest-android")
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk RivalX.apk
+          gh release view latest-android -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create latest-android -R "$GITHUB_REPOSITORY" --title "RivalX Android (latest build)" --notes "Built automatically from main." --prerelease
+          gh release upload latest-android RivalX.apk -R "$GITHUB_REPOSITORY" --clobber
+          echo "::notice::Download: https://github.com/$GITHUB_REPOSITORY/releases/download/latest-android/RivalX.apk"

@@ -8,6 +8,7 @@ import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import '../domino/domino_entry.dart';
 import 'challenge_screen.dart';
 
 /// Starts a challenge: the server pairs the player with someone waiting on the same game,
@@ -21,6 +22,11 @@ Future<void> startChallenge(BuildContext context, {required String game, String?
   final id = ch['id'] as String;
   if (res['matched'] == true) {
     HapticFeedback.heavyImpact();
+    final matchId = (ch['matchId'] ?? '') as String;
+    if (matchId.isNotEmpty) {
+      await openDominoMatch(context, matchId);
+      return;
+    }
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: id)));
   } else {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => SearchScreen(id: id, game: game, stake: stake)));
@@ -69,6 +75,12 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
       _done = true;
       _poll?.cancel();
       if (status == 'live') HapticFeedback.heavyImpact();
+      final matchId = (c['matchId'] ?? '') as String;
+      if (status == 'live' && matchId.isNotEmpty) {
+        await openDominoMatch(context, matchId, replace: true);
+        return;
+      }
+      if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ChallengeScreen(id: widget.id)));
     } catch (_) {}
   }

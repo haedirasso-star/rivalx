@@ -19,6 +19,7 @@ interface Challenge {
   id: string;
   game: string;
   mode?: string;
+  matchId?: string; // in-app games (domino): the server match that decides the result
   stake: number;
   status: string;
   creatorId: string;

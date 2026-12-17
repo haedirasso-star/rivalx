@@ -61,6 +61,15 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
     matchTerminate: ludoMatchTerminate,
     matchSignal: ludoMatchSignal,
   });
+  initializer.registerMatch('domino', {
+    matchInit: dominoMatchInit,
+    matchJoinAttempt: dominoMatchJoinAttempt,
+    matchJoin: dominoMatchJoin,
+    matchLeave: dominoMatchLeave,
+    matchLoop: dominoMatchLoop,
+    matchTerminate: dominoMatchTerminate,
+    matchSignal: dominoMatchSignal,
+  });
   initializer.registerMatchmakerMatched(rxMatchmakerMatched);
 
   logger.info('RivalX modules loaded');

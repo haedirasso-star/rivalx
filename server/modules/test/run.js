@@ -180,4 +180,65 @@ test('false reporter is identified after a referee decision', () => {
   assert.deepStrictEqual(Array.from(S.challengeFalseReporters(ch, 'B')), ['A']);
 });
 
+console.log('Domino rules');
+const rnd = (seed) => { let x = seed; return (n) => { x = (x * 1103515245 + 12345) % 2147483648; return x % n; }; };
+const tilesOf = (st) => st.hands[0].length + st.hands[1].length + st.boneyard.length + (st.first ? 1 : 0) + st.armL.length + st.armR.length;
+
+test('a round deals 7 + 7 with 14 in the boneyard; the highest double starts', () => {
+  const st = S.domNew(rnd(7), 1);
+  assert.strictEqual(st.hands[0].length, 7); assert.strictEqual(st.hands[1].length, 7); assert.strictEqual(st.boneyard.length, 14);
+  let best = -1, seat = -1;
+  for (let s = 0; s < 2; s++) for (const t of st.hands[s]) { const v = t[0] === t[1] ? 100 + t[0] : t[0] + t[1]; if (v > best) { best = v; seat = s; } }
+  assert.strictEqual(st.turn, seat);
+});
+
+test('tiles must match an open end; wrong tile, wrong turn and foreign tiles are refused', () => {
+  const st = S.domNew(rnd(3), 1);
+  const me = st.turn, t = st.hands[me][0];
+  assert.strictEqual(S.domPlay(st, 1 - me, t[0], t[1], 'L'), 'not_your_turn');
+  assert.strictEqual(S.domPlay(st, me, t[0], t[1], 'C'), '');
+  const e = S.domEnds(st);
+  const other = 1 - me;
+  const bad = st.hands[other].find((x) => x[0] !== e[0] && x[1] !== e[0] && x[0] !== e[1] && x[1] !== e[1]);
+  if (bad) assert.strictEqual(S.domPlay(st, other, bad[0], bad[1], 'L'), 'does_not_fit');
+  assert.strictEqual(S.domPlay(st, other, t[0], t[1], 'L'), 'not_in_hand');
+});
+
+test('you may draw only with no move, and pass only with an empty boneyard', () => {
+  const st = S.domNew(rnd(11), 1);
+  const me = st.turn;
+  assert.strictEqual(S.domDraw(st, me), 'cannot_draw', 'the starter always has a move');
+  assert.strictEqual(S.domPass(st, me), 'cannot_pass');
+});
+
+test('1000 full games played by the auto player always finish correctly with all 28 tiles', () => {
+  for (let g = 0; g < 1000; g++) {
+    const st = S.domNew(rnd(g + 1), g % 2 ? 101 : 1);
+    let guard = 0;
+    while (st.phase !== 'game_over' && guard++ < 5000) {
+      if (st.phase === 'round_over') { S.domNextRound(st, rnd(g * 7 + guard)); continue; }
+      assert.strictEqual(S.domAutoStep(st, st.turn), '');
+      assert.strictEqual(tilesOf(st), 28);
+      const e = S.domEnds(st);
+      if (st.armL.length) assert.strictEqual(st.armL[st.armL.length - 1][1], e[0]);
+    }
+    assert.strictEqual(st.phase, 'game_over');
+    assert(st.scores[st.winner] >= st.target);
+  }
+});
+
+test('a blocked round goes to the lower hand, which scores the other hand', () => {
+  const st = S.domNew(rnd(5), 1);
+  st.hands = [[[0, 1]], [[5, 5], [6, 6]]]; st.boneyard = []; st.first = [3, 4]; st.armL = []; st.armR = []; st.turn = 0;
+  assert.strictEqual(S.domPass(st, 0), ''); assert.strictEqual(S.domPass(st, 1), '');
+  assert.strictEqual(st.roundWinner, 0); assert.strictEqual(st.roundPoints, 22); assert.strictEqual(st.phase, 'game_over');
+});
+
+test('a player sees their own hand and only the size of the other', () => {
+  const st = S.domNew(rnd(9), 1);
+  const v = S.domView(st, 0);
+  assert.strictEqual(v.hand.length, 7); assert.strictEqual(v.otherCount, 7); assert.strictEqual(v.otherHand, null);
+  assert.strictEqual(JSON.stringify(v).includes(JSON.stringify(st.hands[1])), false);
+});
+
 console.log('\n' + passed + ' tests passed');

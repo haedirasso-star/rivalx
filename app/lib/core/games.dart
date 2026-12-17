@@ -7,6 +7,9 @@ class GameInfo {
   String get id => raw['id'] as String? ?? '';
   bool get enabled => raw['enabled'] != false;
   bool get isChallenge => (raw['type'] ?? 'challenge') == 'challenge';
+
+  /// Played inside RivalX against the computer or a real player (the server referees).
+  bool get inApp => raw['type'] == 'realtime' && id == 'domino';
   String get icon => raw['icon'] as String? ?? '';
   String get poster => raw['poster'] as String? ?? '';
   String get background => raw['banner'] as String? ?? '';
@@ -30,6 +33,12 @@ class GameMode {
   GameMode(this.raw);
   final Map<String, dynamic> raw;
   String get id => raw['id'] as String? ?? '';
+
+  /// Points a domino match of this mode is played to (to_101 = 101, otherwise one round).
+  int get target {
+    final m = RegExp(r'^to_(\d{1,3})$').firstMatch(id);
+    return m == null ? 1 : int.parse(m.group(1)!);
+  }
   String name(bool ar) => (ar ? raw['name_ar'] : raw['name_en']) as String? ?? id;
   int get players => (raw['players'] as num?)?.toInt() ?? 2;
 }
@@ -49,6 +58,11 @@ Map<String, dynamic> _builtin(String id, String ar, String en) => {
     };
 
 final builtinGames = [
+  GameInfo({..._builtin('domino', 'دومينو', 'Domino'), 'type': 'realtime', 'modes': [
+    {'id': 'round_1', 'name_ar': 'جولة واحدة', 'name_en': 'One round', 'players': 2},
+    {'id': 'to_51', 'name_ar': 'إلى 51 نقطة', 'name_en': 'First to 51', 'players': 2},
+    {'id': 'to_101', 'name_ar': 'إلى 101 نقطة', 'name_en': 'First to 101', 'players': 2},
+  ]}),
   GameInfo(_builtin('pubgm', 'PUBG MOBILE', 'PUBG MOBILE')),
   GameInfo(_builtin('cs2', 'Counter-Strike 2', 'Counter-Strike 2')),
   GameInfo(_builtin('pool8', '8 Ball Pool', '8 Ball Pool')),

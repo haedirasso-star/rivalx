@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../domino/domino_entry.dart';
 import '../widgets/common.dart';
 
 /// One external-game challenge: room details, reporting the result, and its outcome.
@@ -19,6 +20,7 @@ class ChallengeScreen extends StatefulWidget {
 class _ChallengeScreenState extends State<ChallengeScreen> {
   Map<String, dynamic>? _c;
   bool _busy = false;
+  bool _entered = false;
   Timer? _poll;
   final _evidence = TextEditingController();
   final _note = TextEditingController();
@@ -42,7 +44,15 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
   Future<void> _load({bool silent = false}) async {
     try {
       final res = await AppScope.read(context).rpc('challenge_get', {'id': widget.id});
-      if (mounted) setState(() => _c = res);
+      if (!mounted) return;
+      setState(() => _c = res);
+      // a game played inside RivalX (domino): go to the table
+      final matchId = (res['matchId'] ?? '') as String;
+      if (!_entered && res['status'] == 'live' && matchId.isNotEmpty) {
+        _entered = true;
+        _poll?.cancel();
+        await openDominoMatch(context, matchId, replace: true);
+      }
     } catch (e) {
       if (mounted && !silent) showError(context, e);
     }

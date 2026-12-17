@@ -65,7 +65,9 @@ function chView(ch: Challenge, viewerId: string, admin: boolean): { [k: string]:
     status: ch.status,
     creator: { userId: ch.creatorId, username: ch.creatorName },
     opponent: ch.opponentId ? { userId: ch.opponentId, username: ch.opponentName } : null,
-    room: isPlayer && ch.status === 'live' ? { name: ch.roomName, password: ch.roomPassword } : null,
+    room: isPlayer && ch.status === 'live' && !ch.matchId ? { name: ch.roomName, password: ch.roomPassword } : null,
+    matchId: isPlayer && ch.status === 'live' && ch.matchId ? ch.matchId : '',
+    inApp: !!ch.matchId || rxIndexOf(CT_ENGINES, ch.game) !== -1,
     createdAt: ch.createdAt,
     reportDeadline: ch.reportDeadline,
     reported: reported,
@@ -202,6 +204,16 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   ch.roomPassword = room.password;
   ch.acceptedAt = Date.now();
   ch.reportDeadline = ch.acceptedAt + RX.REPORT_WINDOW_MS;
+  if (rxIndexOf(CT_ENGINES, ch.game) !== -1) {
+    // played inside RivalX: the server match decides, nobody reports a result
+    ch.matchId = nk.matchCreate(ch.game, {
+      challengeId: ch.id,
+      players: JSON.stringify([ch.creatorId, userId]),
+      stake: String(ch.stake),
+      target: String(ctTarget(ch.mode || '')),
+    });
+    ch.reportDeadline = ch.acceptedAt + 6 * 3600 * 1000;
+  }
   try {
     rxEscrow(nk, userId, ch.stake, { reason: 'escrow', ref: 'ch:' + ch.id, game: ch.game });
   } catch (e) {
@@ -276,6 +288,7 @@ function rpcChallengeReport(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   var ch = loaded.ch;
   if (ch.status !== 'live') throw rxError(ERR.FAILED_PRECONDITION, 'challenge is not waiting for results');
   if (userId !== ch.creatorId && userId !== ch.opponentId) throw rxError(ERR.PERMISSION, 'not a player in this challenge');
+  if (ch.matchId) throw rxError(ERR.FAILED_PRECONDITION, 'this game is decided by the server');
   if (ch.reports[userId]) throw rxError(ERR.ALREADY_EXISTS, 'you already reported');
   var other = userId === ch.creatorId ? ch.opponentId : ch.creatorId;
   var who = String(req.winner || '');

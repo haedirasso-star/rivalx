@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000;overflow:hidden}svg{display:block}</style></head><body>
+<div id="out"></div>
+<script>
+// RivalX domino artwork (original): ivory tiles like the in-game ones, on green felt.
+const q = new URLSearchParams(location.search);
+const kind = q.get('kind'), W = +q.get('w'), H = +q.get('h');
+const PIPS = {0: [], 1: [[.5,.5]], 2: [[.27,.27],[.73,.73]], 3: [[.27,.27],[.5,.5],[.73,.73]], 4: [[.27,.27],[.73,.27],[.27,.73],[.73,.73]],
+  5: [[.27,.27],[.73,.27],[.5,.5],[.27,.73],[.73,.73]], 6: [[.28,.22],[.72,.22],[.28,.5],[.72,.5],[.28,.78],[.72,.78]]};
+let uid = 0;
+function tile(x, y, s, v1, v2, rot = 0, vertical = true) {
+  // s = short side; vertical tile is s x 2s
+  const w = vertical ? s : 2 * s, h = vertical ? 2 * s : s, r = s * 0.14, id = 't' + (uid++);
+  const half = (v, ox, oy) => PIPS[v].map(([px, py]) => {
+    const cx = ox + (vertical ? px : py) * (vertical ? w : w / 2) * 0.88 + (vertical ? w : w / 2) * 0.06;
+    const cy = oy + (vertical ? py : px) * (vertical ? h / 2 : h) * 0.88 + (vertical ? h / 2 : h) * 0.06;
+    return `<circle cx="${cx}" cy="${cy}" r="${s * 0.085}" fill="url(#pip)"/><path d="M ${cx + s * .07} ${cy + s * .03} A ${s * .083} ${s * .083} 0 0 1 ${cx - s * .03} ${cy + s * .075}" stroke="#fff" stroke-opacity=".45" stroke-width="${s * .02}" fill="none"/>`;
+  }).join('');
+  const line = vertical ? `M ${s * .13} ${h / 2} H ${w - s * .13}` : `M ${w / 2} ${s * .13} V ${h - s * .13}`;
+  return `<g transform="translate(${x} ${y}) rotate(${rot}) translate(${-w / 2} ${-h / 2})">
+    <rect x="${s * .03}" y="${s * .09}" width="${w}" height="${h}" rx="${r}" fill="#000" opacity=".5" filter="url(#sh)"/>
+    <rect width="${w}" height="${h}" rx="${r}" fill="url(#ivory)"/>
+    <rect x="${s * .03}" y="${s * .03}" width="${w - s * .06}" height="${h - s * .06}" rx="${r * .8}" fill="none" stroke="url(#bevel)" stroke-width="${s * .045}"/>
+    <rect width="${w}" height="${h}" rx="${r}" fill="none" stroke="#000" stroke-opacity=".25" stroke-width="1"/>
+    <path d="${line}" stroke="#3A332A" stroke-opacity=".55" stroke-width="${s * .04}" stroke-linecap="round"/>
+    ${half(v1, 0, 0)}${half(v2, vertical ? 0 : w / 2, vertical ? h / 2 : 0)}
+    <circle cx="${w / 2}" cy="${h / 2}" r="${s * .075}" fill="url(#brass)"/>
+  </g>`;
+}
+const defs = `<defs>
+  <linearGradient id="ivory" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFDF7"/><stop offset=".55" stop-color="#F3EDDF"/><stop offset="1" stop-color="#DCD1BA"/></linearGradient>
+  <linearGradient id="bevel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></linearGradient>
+  <radialGradient id="pip" cx="35%" cy="35%" r="70%"><stop offset="0" stop-color="#4A423A"/><stop offset="1" stop-color="#0E0B08"/></radialGradient>
+  <radialGradient id="brass" cx="30%" cy="30%" r="80%"><stop offset="0" stop-color="#FFF0C2"/><stop offset=".55" stop-color="#C9973A"/><stop offset="1" stop-color="#6E4E17"/></radialGradient>
+  <radialGradient id="felt" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#1F7A56"/><stop offset=".55" stop-color="#0F4A34"/><stop offset="1" stop-color="#05200F"/></radialGradient>
+  <radialGradient id="spot" cx="50%" cy="42%" r="50%"><stop offset="0" stop-color="#FFE7B0" stop-opacity=".22"/><stop offset="1" stop-color="#FFE7B0" stop-opacity="0"/></radialGradient>
+  <radialGradient id="vig" cx="50%" cy="50%" r="72%"><stop offset="55%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".7"/></radialGradient>
+  <filter id="sh"><feGaussianBlur stdDeviation="6"/></filter>
+  <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .07 0"/></filter>
+</defs>`;
+function scene() {
+  const s = 86; // tile short side in a 1600 canvas
+  let g = `<rect width="1600" height="1600" fill="url(#felt)"/><rect width="1600" height="1600" filter="url(#grain)"/>`;
+  g += `<rect width="1600" height="1600" fill="url(#spot)"/>`;
+  // a line of play across the middle with a double crosswise and a corner
+  const y = 800;
+  g += tile(520, y, s, 3, 6, 0, false) + tile(692, y, s, 6, 6, 0, true) + tile(820, y, s, 6, 2, 0, false) + tile(992, y, s, 2, 5, 0, false);
+  g += tile(1121, y + s / 2, s, 5, 1, 0, true) + tile(1035, y + 2 * s, s, 4, 1, 0, false);
+  g += tile(348, y, s, 4, 3, 0, false) + tile(219, y - s / 2, s, 0, 4, 0, true);
+  // a hand fanned at the bottom and loose tiles
+  [[-22, 2, 2], [-11, 6, 4], [0, 5, 5], [11, 1, 3], [22, 0, 6]].forEach(([a, v1, v2], i) => {
+    const r = a * Math.PI / 180, cx = 800 + Math.sin(r) * 560, cy = 1580 - Math.cos(r) * 300;
+    g += tile(cx, cy, s * 1.15, v1, v2, a, true);
+  });
+  g += tile(1250, 430, s, 3, 3, 28, true) + tile(380, 470, s, 1, 2, -34, true) + tile(1330, 1150, s * .95, 0, 5, 62, true);
+  g += `<rect width="1600" height="1600" fill="url(#vig)"/>`;
+  return g;
+}
+function icon() {
+  return `<defs><linearGradient id="ib" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1F7A56"/><stop offset="1" stop-color="#062B1B"/></linearGradient></defs>
+    <rect width="512" height="512" fill="url(#ib)"/><circle cx="256" cy="230" r="220" fill="#FFE7B0" opacity=".08"/>
+    ${tile(212, 262, 118, 6, 6, -16, true)}${tile(318, 262, 118, 5, 2, 14, true)}`;
+}
+const svg = kind === 'icon'
+  ? `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 512 512">${defs}${icon()}</svg>`
+  : `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 1600 1600" preserveAspectRatio="xMidYMid slice">${defs}${scene()}</svg>`;
+document.getElementById('out').innerHTML = svg;
+document.title = 'ready';
+</script></body></html>

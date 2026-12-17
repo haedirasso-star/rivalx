@@ -31,7 +31,7 @@ class AppState extends ChangeNotifier {
     final list = ((content?['games'] as List?) ?? const [])
         .whereType<Map>()
         .map((g) => GameInfo(g.cast<String, dynamic>()))
-        .where((g) => g.enabled && g.isChallenge)
+        .where((g) => g.enabled && (g.isChallenge || g.inApp))
         .toList();
     return list.isEmpty ? builtinGames : list;
   }

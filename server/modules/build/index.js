@@ -37,6 +37,7 @@ var RX = {
 var RX_GAMES = {
     // ludo: the realtime engine stays on the server but is not offered in the app.
     ludo: { name: 'Ludo', level: 1, mode: 'realtime', players: 2 },
+    domino: { name: 'Domino', level: 1, mode: 'realtime', players: 2 },
     pubgm: { name: 'PUBG Mobile', level: 3, mode: 'challenge', players: 2 },
     cs2: { name: 'Counter-Strike 2', level: 3, mode: 'challenge', players: 2 },
     pool8: { name: '8 Ball Pool', level: 3, mode: 'challenge', players: 2 },
@@ -388,6 +389,251 @@ function ludoAutoMove(state) {
         }
     }
     return best;
+}
+// Dominoes (double-six, draw game, 2 players). Pure rules: no Nakama calls, so the same
+// logic is unit-tested and mirrored by the app's local game (app/lib/domino/engine.dart).
+//
+// Round: 7 tiles each, 14 in the boneyard. The holder of the highest double starts
+// (highest tile if nobody has a double). A tile is played on either open end. A player
+// with no move draws from the boneyard until they can play; with the boneyard empty
+// they pass. The round ends when a hand is empty (that player scores the pips left in
+// the other hand) or the game is blocked (lower hand wins and scores the other's pips).
+// The match is won by reaching the target (1 = a single round).
+function domAllTiles() {
+    var out = [];
+    for (var a = 0; a <= 6; a++)
+        for (var b = a; b <= 6; b++)
+            out.push([a, b]);
+    return out;
+}
+function domPips(hand) {
+    var s = 0;
+    for (var i = 0; i < hand.length; i++)
+        s += hand[i][0] + hand[i][1];
+    return s;
+}
+function domSame(t, a, b) {
+    return (t[0] === a && t[1] === b) || (t[0] === b && t[1] === a);
+}
+function domNew(rand, target) {
+    var st = {
+        hands: [[], []],
+        boneyard: [],
+        first: null,
+        armL: [],
+        armR: [],
+        turn: 0,
+        starter: 0,
+        passes: 0,
+        scores: [0, 0],
+        target: target > 0 ? target : 1,
+        round: 0,
+        phase: 'play',
+        roundWinner: -1,
+        roundPoints: 0,
+        blocked: false,
+        winner: -1,
+        last: null,
+        moves: 0,
+    };
+    domDeal(st, rand, -1);
+    return st;
+}
+// Shuffle and deal a fresh round. `starter` -1 = by highest double.
+function domDeal(st, rand, starter) {
+    var tiles = domAllTiles();
+    for (var i = tiles.length - 1; i > 0; i--) {
+        var j = rand(i + 1);
+        var t = tiles[i];
+        tiles[i] = tiles[j];
+        tiles[j] = t;
+    }
+    st.hands = [tiles.slice(0, 7), tiles.slice(7, 14)];
+    st.boneyard = tiles.slice(14);
+    st.first = null;
+    st.armL = [];
+    st.armR = [];
+    st.passes = 0;
+    st.phase = 'play';
+    st.roundWinner = -1;
+    st.roundPoints = 0;
+    st.blocked = false;
+    st.last = null;
+    st.round++;
+    if (starter < 0) {
+        var best = -1;
+        var bestScore = -1;
+        for (var s = 0; s < 2; s++) {
+            for (var k = 0; k < 7; k++) {
+                var h = st.hands[s][k];
+                var score = h[0] === h[1] ? 100 + h[0] : h[0] + h[1];
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = s;
+                }
+            }
+        }
+        starter = best;
+    }
+    st.starter = starter;
+    st.turn = starter;
+}
+function domEnds(st) {
+    if (!st.first)
+        return [-1, -1];
+    var l = st.armL.length ? st.armL[st.armL.length - 1][1] : st.first[0];
+    var r = st.armR.length ? st.armR[st.armR.length - 1][1] : st.first[1];
+    return [l, r];
+}
+function domLegal(st, seat) {
+    var out = [];
+    if (st.phase !== 'play' || st.turn !== seat)
+        return out;
+    var hand = st.hands[seat];
+    if (!st.first) {
+        for (var i = 0; i < hand.length; i++)
+            out.push({ a: hand[i][0], b: hand[i][1], side: 'C' });
+        return out;
+    }
+    var e = domEnds(st);
+    for (var k = 0; k < hand.length; k++) {
+        var t = hand[k];
+        if (t[0] === e[0] || t[1] === e[0])
+            out.push({ a: t[0], b: t[1], side: 'L' });
+        if (t[0] === e[1] || t[1] === e[1])
+            out.push({ a: t[0], b: t[1], side: 'R' });
+    }
+    return out;
+}
+function domCanDraw(st, seat) {
+    return st.phase === 'play' && st.turn === seat && st.boneyard.length > 0 && domLegal(st, seat).length === 0;
+}
+function domCanPass(st, seat) {
+    return st.phase === 'play' && st.turn === seat && st.boneyard.length === 0 && domLegal(st, seat).length === 0;
+}
+// Returns an error code or '' when the move was made.
+function domPlay(st, seat, a, b, side) {
+    if (st.phase !== 'play')
+        return 'round_over';
+    if (st.turn !== seat)
+        return 'not_your_turn';
+    var hand = st.hands[seat];
+    var idx = -1;
+    for (var i = 0; i < hand.length; i++)
+        if (domSame(hand[i], a, b))
+            idx = i;
+    if (idx === -1)
+        return 'not_in_hand';
+    var t = hand[idx];
+    if (!st.first) {
+        st.first = [t[0], t[1]];
+        side = 'C';
+    }
+    else {
+        var e = domEnds(st);
+        if (side !== 'L' && side !== 'R')
+            return 'bad_side';
+        var end = side === 'L' ? e[0] : e[1];
+        if (t[0] !== end && t[1] !== end)
+            return 'does_not_fit';
+        var outer = t[0] === end ? t[1] : t[0];
+        (side === 'L' ? st.armL : st.armR).push([end, outer]);
+    }
+    hand.splice(idx, 1);
+    st.passes = 0;
+    st.moves++;
+    st.last = { seat: seat, kind: 'play', a: t[0], b: t[1], side: side };
+    if (hand.length === 0) {
+        domEndRound(st, seat, false);
+        return '';
+    }
+    st.turn = 1 - seat;
+    return '';
+}
+function domDraw(st, seat) {
+    if (!domCanDraw(st, seat))
+        return 'cannot_draw';
+    var t = st.boneyard.pop();
+    st.hands[seat].push(t);
+    st.moves++;
+    st.last = { seat: seat, kind: 'draw', a: -1, b: -1, side: '' };
+    return '';
+}
+function domPass(st, seat) {
+    if (!domCanPass(st, seat))
+        return 'cannot_pass';
+    st.passes++;
+    st.moves++;
+    st.last = { seat: seat, kind: 'pass', a: -1, b: -1, side: '' };
+    if (st.passes >= 2) {
+        var p0 = domPips(st.hands[0]);
+        var p1 = domPips(st.hands[1]);
+        domEndRound(st, p0 === p1 ? -1 : p0 < p1 ? 0 : 1, true);
+        return '';
+    }
+    st.turn = 1 - seat;
+    return '';
+}
+function domEndRound(st, winner, blocked) {
+    st.phase = 'round_over';
+    st.blocked = blocked;
+    st.roundWinner = winner;
+    st.roundPoints = winner < 0 ? 0 : domPips(st.hands[1 - winner]);
+    if (winner >= 0)
+        st.scores[winner] += Math.max(1, st.roundPoints);
+    if (winner >= 0 && st.scores[winner] >= st.target) {
+        st.phase = 'game_over';
+        st.winner = winner;
+    }
+}
+// After a round: deal the next one (the round winner starts; on a tie the same starter).
+function domNextRound(st, rand) {
+    if (st.phase !== 'round_over')
+        return;
+    domDeal(st, rand, st.roundWinner >= 0 ? st.roundWinner : st.starter);
+}
+// The move a timed-out player makes: the heaviest playable tile, else draw, else pass.
+function domAutoStep(st, seat) {
+    var legal = domLegal(st, seat);
+    if (legal.length) {
+        var best = legal[0];
+        for (var i = 1; i < legal.length; i++)
+            if (legal[i].a + legal[i].b > best.a + best.b)
+                best = legal[i];
+        return domPlay(st, seat, best.a, best.b, best.side);
+    }
+    if (domCanDraw(st, seat))
+        return domDraw(st, seat);
+    return domPass(st, seat);
+}
+// What one player may see: their own hand, only the size of the other hand.
+function domView(st, seat) {
+    return {
+        seat: seat,
+        hand: st.hands[seat],
+        otherCount: st.hands[1 - seat].length,
+        boneyard: st.boneyard.length,
+        first: st.first,
+        armL: st.armL,
+        armR: st.armR,
+        ends: domEnds(st),
+        turn: st.turn,
+        scores: st.scores,
+        target: st.target,
+        round: st.round,
+        phase: st.phase,
+        roundWinner: st.roundWinner,
+        roundPoints: st.roundPoints,
+        blocked: st.blocked,
+        winner: st.winner,
+        last: st.last,
+        moveNo: st.moves, // clients act once per state
+        legal: domLegal(st, seat),
+        canDraw: domCanDraw(st, seat),
+        canPass: domCanPass(st, seat),
+        // at the end of a round both hands are shown for the pip count
+        otherHand: st.phase === 'play' ? null : st.hands[1 - seat],
+    };
 }
 // The bank. UT has a fixed supply: the owner mints an amount once into the RESERVE, and from then on
 // every unit only moves between accounts, never appears or disappears:
@@ -810,6 +1056,270 @@ function rxMatchmakerMatched(ctx, logger, nk, matches) {
         players.push(matches[i].presence.userId);
     return nk.matchCreate('ludo', { players: JSON.stringify(players), stake: String(stake) });
 }
+// Server-authoritative domino match for a UT challenge. The server shuffles, deals, checks
+// every move, runs the turn clock and handles disconnects, then settles the challenge
+// (the UT was already locked in escrow when the challenge was accepted).
+var DOM = {
+    TICK_RATE: 5,
+    JOIN_TIMEOUT_MS: 60000,
+    TURN_MS: 20000,
+    DISCONNECT_GRACE_MS: 45000,
+    MAX_TIMEOUTS: 3,
+    ROUND_PAUSE_MS: 5000,
+    AUTO_PASS_MS: 1200,
+};
+var DOP = { STATE: 21, PLAY: 22, DRAW: 23, OVER: 24, ERROR: 25, EMOTE: 26 };
+function domRand(nk) {
+    return function (n) {
+        return rxRandomInt(nk, 0, n - 1);
+    };
+}
+function dominoMatchInit(ctx, logger, nk, params) {
+    var players = JSON.parse(params['players'] || '[]');
+    var state = {
+        challengeId: params['challengeId'] || '',
+        players: players,
+        names: [],
+        avatars: [],
+        stake: parseInt(params['stake'] || '0', 10),
+        target: parseInt(params['target'] || '1', 10),
+        presences: {},
+        joined: {},
+        leftAt: {},
+        timeouts: [0, 0],
+        engine: null,
+        createdAt: Date.now(),
+        deadline: 0,
+        ended: false,
+        endTicks: 0,
+        result: null,
+    };
+    var users = nk.usersGetId(players);
+    for (var i = 0; i < players.length; i++) {
+        var name = '';
+        var avatar = '';
+        for (var u = 0; u < users.length; u++) {
+            if (users[u].userId === players[i]) {
+                name = users[u].username;
+                avatar = users[u].avatarUrl || '';
+            }
+        }
+        state.names.push(name);
+        state.avatars.push(avatar);
+    }
+    var label = JSON.stringify({ game: 'domino', challenge: state.challengeId });
+    return { state: state, tickRate: DOM.TICK_RATE, label: label };
+}
+function dominoMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
+    if (state.ended)
+        return { state: state, accept: false, rejectMessage: 'match ended' };
+    if (rxIndexOf(state.players, presence.userId) === -1)
+        return { state: state, accept: false, rejectMessage: 'not a player in this match' };
+    return { state: state, accept: true };
+}
+function dominoMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
+    for (var i = 0; i < presences.length; i++) {
+        var p = presences[i];
+        state.presences[p.userId] = p;
+        state.joined[p.userId] = true;
+        delete state.leftAt[p.userId];
+    }
+    var all = true;
+    for (var k = 0; k < state.players.length; k++)
+        if (!state.joined[state.players[k]])
+            all = false;
+    if (!state.engine && all) {
+        state.engine = domNew(domRand(nk), state.target);
+        state.deadline = Date.now() + DOM.TURN_MS;
+        logger.info('domino %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
+    }
+    domBroadcast(dispatcher, state);
+    return { state: state };
+}
+function dominoMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
+    for (var i = 0; i < presences.length; i++) {
+        state.leftAt[presences[i].userId] = Date.now();
+        delete state.presences[presences[i].userId];
+    }
+    if (!state.ended)
+        domBroadcast(dispatcher, state);
+    return { state: state };
+}
+function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
+    var now = Date.now();
+    if (state.ended) {
+        state.endTicks--;
+        return state.endTicks <= 0 ? null : { state: state };
+    }
+    // nobody / only one player came
+    if (!state.engine) {
+        if (now - state.createdAt > DOM.JOIN_TIMEOUT_MS) {
+            var present = [];
+            for (var j = 0; j < state.players.length; j++)
+                if (state.joined[state.players[j]])
+                    present.push(state.players[j]);
+            if (present.length === 1)
+                domFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
+            else
+                domFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
+            return { state: state };
+        }
+        return { state: state };
+    }
+    var eng = state.engine;
+    // a player who left and did not come back loses
+    for (var s = 0; s < state.players.length; s++) {
+        var left = state.leftAt[state.players[s]];
+        if (left && now - left > DOM.DISCONNECT_GRACE_MS) {
+            domFinish(nk, logger, dispatcher, state, state.players[1 - s], 'opponent_left');
+            return { state: state };
+        }
+    }
+    var changed = false;
+    for (var i = 0; i < messages.length; i++) {
+        var m = messages[i];
+        var seat = rxIndexOf(state.players, m.sender.userId);
+        if (seat === -1)
+            continue;
+        if (m.opCode === DOP.EMOTE) {
+            var em = rxParse(nk.binaryToString(m.data));
+            var id = String(em.id || '');
+            if (/^[a-z_]{2,16}$/.test(id))
+                dispatcher.broadcastMessage(DOP.EMOTE, JSON.stringify({ seat: seat, id: id }));
+            continue;
+        }
+        if (eng.phase !== 'play')
+            continue;
+        var err = '';
+        if (m.opCode === DOP.PLAY) {
+            var req = rxParse(nk.binaryToString(m.data));
+            err = domPlay(eng, seat, parseInt(req.a, 10), parseInt(req.b, 10), String(req.side || ''));
+        }
+        else if (m.opCode === DOP.DRAW) {
+            err = domDraw(eng, seat);
+        }
+        else
+            err = 'unknown';
+        if (err) {
+            dispatcher.broadcastMessage(DOP.ERROR, JSON.stringify({ code: err }), [m.sender]);
+            continue;
+        }
+        state.timeouts[seat] = 0;
+        changed = true;
+        if (eng.last && eng.last.kind === 'play')
+            state.deadline = now + DOM.TURN_MS;
+    }
+    if (eng.phase === 'play') {
+        // nothing to play and nothing to draw: pass after a short beat so both see it
+        if (domCanPass(eng, eng.turn) && now >= state.deadline - DOM.TURN_MS + DOM.AUTO_PASS_MS) {
+            domPass(eng, eng.turn);
+            state.deadline = now + DOM.TURN_MS;
+            changed = true;
+        }
+        else if (now > state.deadline) {
+            var who = eng.turn;
+            state.timeouts[who]++;
+            if (state.timeouts[who] >= DOM.MAX_TIMEOUTS) {
+                domFinish(nk, logger, dispatcher, state, state.players[1 - who], 'opponent_timed_out');
+                return { state: state };
+            }
+            // the clock ran out: the server moves for the player (draws until it can play)
+            var guard = 0;
+            while (eng.phase === 'play' && eng.turn === who && guard++ < 20)
+                domAutoStep(eng, who);
+            state.deadline = now + DOM.TURN_MS;
+            changed = true;
+        }
+    }
+    if (eng.phase === 'round_over' || eng.phase === 'game_over') {
+        if (changed)
+            state.deadline = now + DOM.ROUND_PAUSE_MS;
+        if (eng.phase === 'game_over' && now >= state.deadline) {
+            domFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
+            return { state: state };
+        }
+        if (eng.phase === 'round_over' && now >= state.deadline) {
+            domNextRound(eng, domRand(nk));
+            state.deadline = now + DOM.TURN_MS;
+            changed = true;
+        }
+    }
+    if (changed || tick % (DOM.TICK_RATE * 5) === 0)
+        domBroadcast(dispatcher, state);
+    return { state: state };
+}
+function domBroadcast(dispatcher, state) {
+    var base = {
+        names: state.names,
+        avatars: state.avatars,
+        stake: state.stake,
+        prize: rxPrize(state.stake, 2),
+        started: !!state.engine,
+        waitingFor: [],
+        deadlineIn: Math.max(0, state.deadline - Date.now()),
+        turnMs: DOM.TURN_MS,
+        connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
+    };
+    for (var s = 0; s < state.players.length; s++) {
+        var p = state.presences[state.players[s]];
+        if (!p)
+            continue;
+        var view = state.engine ? domView(state.engine, s) : { seat: s };
+        for (var k in base)
+            view[k] = base[k];
+        dispatcher.broadcastMessage(DOP.STATE, JSON.stringify(view), [p]);
+    }
+}
+// Settles the challenge once. winnerId '' = refund both.
+function domFinish(nk, logger, dispatcher, state, winnerId, reason) {
+    if (state.ended)
+        return;
+    state.ended = true;
+    state.endTicks = DOM.TICK_RATE * 10;
+    try {
+        var loaded = chLoad(nk, state.challengeId);
+        var ch = loaded.ch;
+        if (ch.status === 'live') {
+            if (winnerId) {
+                ch.status = 'resolved';
+                ch.winnerId = winnerId;
+                ch.resolvedBy = 'server:' + reason;
+            }
+            else {
+                ch.status = 'void';
+                ch.resolvedBy = 'server:' + reason;
+            }
+            ch.resolvedAt = Date.now();
+            chSave(nk, ch, loaded.version); // saved first: the challenge can never be paid twice
+            if (winnerId)
+                rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId);
+            else
+                rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_void');
+        }
+    }
+    catch (e) {
+        logger.error('domino settle failed for %s: %s', state.challengeId, String(e));
+    }
+    var eng = state.engine;
+    state.result = {
+        winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
+        reason: reason,
+        prize: rxPrize(state.stake, 2),
+        stake: state.stake,
+        scores: eng ? eng.scores : [0, 0],
+        rounds: eng ? eng.round : 0,
+    };
+    dispatcher.broadcastMessage(DOP.OVER, JSON.stringify(state.result));
+    logger.info('domino %s over: %s (%s)', state.challengeId, winnerId || 'void', reason);
+}
+function dominoMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSeconds) {
+    if (!state.ended)
+        domFinish(nk, logger, dispatcher, state, '', 'server_restart');
+    return { state: state };
+}
+function dominoMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
+    return { state: state, data: '' };
+}
 // Judging games played outside RivalX (PUBG Mobile, eFootball, Free Fire).
 // These rules are pure so they are unit-tested; the RPC layer only loads, applies and saves.
 //
@@ -927,7 +1437,9 @@ function chView(ch, viewerId, admin) {
         status: ch.status,
         creator: { userId: ch.creatorId, username: ch.creatorName },
         opponent: ch.opponentId ? { userId: ch.opponentId, username: ch.opponentName } : null,
-        room: isPlayer && ch.status === 'live' ? { name: ch.roomName, password: ch.roomPassword } : null,
+        room: isPlayer && ch.status === 'live' && !ch.matchId ? { name: ch.roomName, password: ch.roomPassword } : null,
+        matchId: isPlayer && ch.status === 'live' && ch.matchId ? ch.matchId : '',
+        inApp: !!ch.matchId || rxIndexOf(CT_ENGINES, ch.game) !== -1,
         createdAt: ch.createdAt,
         reportDeadline: ch.reportDeadline,
         reported: reported,
@@ -1070,6 +1582,16 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
     ch.roomPassword = room.password;
     ch.acceptedAt = Date.now();
     ch.reportDeadline = ch.acceptedAt + RX.REPORT_WINDOW_MS;
+    if (rxIndexOf(CT_ENGINES, ch.game) !== -1) {
+        // played inside RivalX: the server match decides, nobody reports a result
+        ch.matchId = nk.matchCreate(ch.game, {
+            challengeId: ch.id,
+            players: JSON.stringify([ch.creatorId, userId]),
+            stake: String(ch.stake),
+            target: String(ctTarget(ch.mode || '')),
+        });
+        ch.reportDeadline = ch.acceptedAt + 6 * 3600 * 1000;
+    }
     try {
         rxEscrow(nk, userId, ch.stake, { reason: 'escrow', ref: 'ch:' + ch.id, game: ch.game });
     }
@@ -1153,6 +1675,8 @@ function rpcChallengeReport(ctx, logger, nk, payload) {
         throw rxError(ERR.FAILED_PRECONDITION, 'challenge is not waiting for results');
     if (userId !== ch.creatorId && userId !== ch.opponentId)
         throw rxError(ERR.PERMISSION, 'not a player in this challenge');
+    if (ch.matchId)
+        throw rxError(ERR.FAILED_PRECONDITION, 'this game is decided by the server');
     if (ch.reports[userId])
         throw rxError(ERR.ALREADY_EXISTS, 'you already reported');
     var other = userId === ch.creatorId ? ch.opponentId : ch.creatorId;
@@ -2264,12 +2788,41 @@ var CONTENT_DEFAULT = {
         { image: CT_IMG + 'pool8/background.jpg', title_ar: '8 Ball Pool: الضربة الأخيرة لك', title_en: '8 Ball: take the last shot', link: 'game:pool8' },
     ],
     games: [
+        {
+            id: 'domino', name_ar: 'دومينو', name_en: 'Domino', type: 'realtime', enabled: true,
+            icon: CT_IMG + 'domino/icon.png', poster: CT_IMG + 'domino/poster.jpg', banner: CT_IMG + 'domino/background.jpg',
+            modes: [ctMode('round_1', 'جولة واحدة', 'One round', 2), ctMode('to_51', 'إلى 51 نقطة', 'First to 51', 2), ctMode('to_101', 'إلى 101 نقطة', 'First to 101', 2)],
+            stakes: [50, 100, 250, 500, 1000],
+            description_ar: 'دومينو داخل RivalX: الخادم يخلط ويوزّع ويتحقق من كل حجر، فلا غش ولا تقارير ولا انتظار حكم. العب مجاناً ضد الكمبيوتر، أو تحدَّ لاعباً حقيقياً على UT.',
+            description_en: 'Dominoes inside RivalX: the server shuffles, deals and checks every tile, so there is no cheating, no reports and no waiting for a referee. Play the computer for free, or challenge a real player for UT.',
+            steps_ar: [
+                'اختر نوع المباراة ومبلغ الدخول، واضغط "ابدأ تحدياً". يُحجز مبلغك فوراً عند المنصة.',
+                'نبحث لك عن خصم بنفس النوع والمبلغ، وعند وجوده تبدأ المباراة مباشرة.',
+                'لكل لاعب 7 أحجار. العب حجراً يطابق أحد طرفي الخط؛ إن لم يكن معك سحبت من الكومة.',
+                'لديك 20 ثانية لكل دور. من ينهي أحجاره أولاً يأخذ نقاط ما بقي مع خصمه.',
+                'عند نهاية المباراة تنتقل الجائزة إلى الفائز تلقائياً. الخروج من المباراة أكثر من 45 ثانية يعني الخسارة.',
+            ],
+            steps_en: [
+                'Pick the match type and the entry, then tap "Start challenge". Your UT is locked by the platform at once.',
+                'We find an opponent on the same type and entry, and the match starts right away.',
+                'Each player gets 7 tiles. Play a tile that matches either end of the line; with no match you draw from the boneyard.',
+                'You have 20 seconds a turn. Whoever empties their hand first scores the pips left in the other hand.',
+                'When the match ends the prize goes to the winner automatically. Leaving for more than 45 seconds loses the match.',
+            ],
+        },
         ctGame('pubgm', 'PUBG MOBILE', 'PUBG MOBILE', [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)], 'واجه لاعباً حقيقياً في PUBG MOBILE على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.', 'Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.', 'العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.', 'Play Team Deathmatch with the player count you chose.'].concat(CT_END_EN)),
         ctGame('cs2', 'Counter-Strike 2', 'Counter-Strike 2', [ctMode('duel_1v1', 'مواجهة 1 ضد 1', 'Duel 1v1', 2), ctMode('wingman_2v2', 'وينغمان 2 ضد 2', 'Wingman 2v2', 4), ctMode('comp_5v5', 'تنافسي 5 ضد 5', 'Competitive 5v5', 10)], 'تحدَّ لاعباً أو فريقاً في Counter-Strike 2 (الجيل الجديد من CS:GO) على الكمبيوتر. الأفضل يأخذ الجائزة.', 'Challenge a player or a team in Counter-Strike 2 (the successor of CS:GO) on PC. The better side takes the prize.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.', 'اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.', 'Agree on the map and number of rounds in the chat before you start.'].concat(CT_END_EN)),
         ctGame('pool8', '8 Ball Pool', '8 Ball Pool', [ctMode('match_1v1', 'مباراة واحدة 1 ضد 1', 'Single frame 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)], 'مباراة 8 Ball Pool ضد خصم حقيقي. دقة الضربة هي كل شيء.', 'An 8 Ball Pool match against a real opponent. Every shot counts.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في اللعبة بالـ ID الظاهر في التحدي، ثم ادعه إلى مباراة "العب مع صديق".', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in the game with the ID shown in the challenge, then invite them to a "Play with friends" match.', 'In Best of 3, the first to win two frames wins.'].concat(CT_END_EN)),
         ctGame('cards51', 'ورق 51', '51 Card', [ctMode('duo_1v1', '1 ضد 1', '1v1', 2), ctMode('team_2v2', 'فريق 2 ضد 2', 'Team 2v2', 4)], 'لعبة 51 الشهيرة ضد لاعبين حقيقيين: نزّل أوراقك أولاً واربح الجولة.', 'The classic 51 rummy against real players: lay down your cards first and win the round.', [CT_START_AR, CT_MATCH_AR, 'أنشئ طاولة خاصة في تطبيق 51 الذي تتفقان عليه، وأرسل رابط الطاولة أو رقمها في المحادثة.', 'اتفقا على عدد الجولات قبل البدء؛ صاحب أقل نقاط في النهاية هو الفائز.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Create a private table in the 51 app you agree on and share its link or number in the chat.', 'Agree on the number of rounds first; the lowest score at the end wins.'].concat(CT_END_EN)),
     ],
 };
+// In-app games the server can referee itself.
+var CT_ENGINES = ['domino'];
+// Rounds or points a match of this mode is played to (domino): round_1 = one round, to_101 = 101 points.
+function ctTarget(modeId) {
+    var m = /^to_(\d{1,3})$/.exec(String(modeId || ''));
+    return m ? parseInt(m[1], 10) : 1;
+}
 // The game, mode and entry a player picked must exist and be switched on.
 function ctCheckChallenge(nk, gameId, modeId, stake) {
     var games = ctLoad(nk).value.games || [];
@@ -2277,7 +2830,9 @@ function ctCheckChallenge(nk, gameId, modeId, stake) {
         var g = games[i];
         if (g.id !== gameId)
             continue;
-        if (!g.enabled || g.type !== 'challenge')
+        if (!g.enabled)
+            break;
+        if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1))
             break;
         if (g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1)
             throw rxError(ERR.INVALID, 'stake not allowed');
@@ -2297,6 +2852,20 @@ function ctLoad(nk) {
         var v = objs[0].value;
         if (!v.avatars || !v.avatars.length)
             v.avatars = CONTENT_DEFAULT.avatars; // saved before avatars existed
+        // a game added in a server update (e.g. domino) shows up even in content saved before it
+        var games = v.games || [];
+        for (var d = 0; d < CONTENT_DEFAULT.games.length; d++) {
+            var def = CONTENT_DEFAULT.games[d];
+            if (rxIndexOf(CT_ENGINES, def.id) === -1)
+                continue;
+            var have = false;
+            for (var h = 0; h < games.length; h++)
+                if (games[h].id === def.id)
+                    have = true;
+            if (!have)
+                games.unshift(def);
+        }
+        v.games = games;
         return { value: v, version: objs[0].version };
     }
     return { value: CONTENT_DEFAULT, version: '*' };
@@ -2692,6 +3261,15 @@ function InitModule(ctx, logger, nk, initializer) {
         matchLoop: ludoMatchLoop,
         matchTerminate: ludoMatchTerminate,
         matchSignal: ludoMatchSignal,
+    });
+    initializer.registerMatch('domino', {
+        matchInit: dominoMatchInit,
+        matchJoinAttempt: dominoMatchJoinAttempt,
+        matchJoin: dominoMatchJoin,
+        matchLeave: dominoMatchLeave,
+        matchLoop: dominoMatchLoop,
+        matchTerminate: dominoMatchTerminate,
+        matchSignal: dominoMatchSignal,
     });
     initializer.registerMatchmakerMatched(rxMatchmakerMatched);
     logger.info('RivalX modules loaded');

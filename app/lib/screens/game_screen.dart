@@ -5,6 +5,7 @@ import '../core/app_state.dart';
 import '../core/games.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../domino/domino_entry.dart';
 import '../widgets/common.dart';
 import 'arena_screen.dart';
 import 'challenge_screen.dart';
@@ -22,6 +23,7 @@ class GameScreen extends StatefulWidget {
 class _GameScreenState extends State<GameScreen> {
   String? _mode;
   int? _stake;
+  int _level = 1;
   bool _busy = false;
   List<Map<String, dynamic>> _open = [];
 
@@ -123,6 +125,31 @@ class _GameScreenState extends State<GameScreen> {
                 if (g.description(ar).isNotEmpty) Text(g.description(ar), style: RxText.body(15, color: fade(RxColors.bone, 0.85))),
                 const SizedBox(height: RxSpace.xl),
 
+                if (g.inApp) ...[
+                  SectionLabel(s.t('dom_practice_title')),
+                  Panel(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Text(s.t('dom_practice_sub'), style: RxText.body(13, color: RxColors.muted)),
+                      const SizedBox(height: RxSpace.m),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final l in const [0, 1, 2])
+                          _Pick(label: s.t('dom_level_$l'), active: _level == l, onTap: () => setState(() => _level = l)),
+                      ]),
+                      const SizedBox(height: RxSpace.m),
+                      RxButton(
+                        label: s.t('dom_play_free'),
+                        secondary: true,
+                        icon: Icons.smart_toy_outlined,
+                        onPressed: () {
+                          final m = modes.where((x) => x.id == mode);
+                          openDominoPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target);
+                        },
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(height: RxSpace.xl),
+                  SectionLabel(s.t('dom_challenge_title')),
+                ],
                 if (modes.isNotEmpty) ...[
                   SectionLabel(s.t('match_type')),
                   Wrap(spacing: 8, runSpacing: 8, children: [

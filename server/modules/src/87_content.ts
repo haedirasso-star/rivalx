@@ -46,6 +46,28 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
     { image: CT_IMG + 'pool8/background.jpg', title_ar: '8 Ball Pool: الضربة الأخيرة لك', title_en: '8 Ball: take the last shot', link: 'game:pool8' },
   ],
   games: [
+    {
+      id: 'domino', name_ar: 'دومينو', name_en: 'Domino', type: 'realtime', enabled: true,
+      icon: CT_IMG + 'domino/icon.png', poster: CT_IMG + 'domino/poster.jpg', banner: CT_IMG + 'domino/background.jpg',
+      modes: [ctMode('round_1', 'جولة واحدة', 'One round', 2), ctMode('to_51', 'إلى 51 نقطة', 'First to 51', 2), ctMode('to_101', 'إلى 101 نقطة', 'First to 101', 2)],
+      stakes: [50, 100, 250, 500, 1000],
+      description_ar: 'دومينو داخل RivalX: الخادم يخلط ويوزّع ويتحقق من كل حجر، فلا غش ولا تقارير ولا انتظار حكم. العب مجاناً ضد الكمبيوتر، أو تحدَّ لاعباً حقيقياً على UT.',
+      description_en: 'Dominoes inside RivalX: the server shuffles, deals and checks every tile, so there is no cheating, no reports and no waiting for a referee. Play the computer for free, or challenge a real player for UT.',
+      steps_ar: [
+        'اختر نوع المباراة ومبلغ الدخول، واضغط "ابدأ تحدياً". يُحجز مبلغك فوراً عند المنصة.',
+        'نبحث لك عن خصم بنفس النوع والمبلغ، وعند وجوده تبدأ المباراة مباشرة.',
+        'لكل لاعب 7 أحجار. العب حجراً يطابق أحد طرفي الخط؛ إن لم يكن معك سحبت من الكومة.',
+        'لديك 20 ثانية لكل دور. من ينهي أحجاره أولاً يأخذ نقاط ما بقي مع خصمه.',
+        'عند نهاية المباراة تنتقل الجائزة إلى الفائز تلقائياً. الخروج من المباراة أكثر من 45 ثانية يعني الخسارة.',
+      ],
+      steps_en: [
+        'Pick the match type and the entry, then tap "Start challenge". Your UT is locked by the platform at once.',
+        'We find an opponent on the same type and entry, and the match starts right away.',
+        'Each player gets 7 tiles. Play a tile that matches either end of the line; with no match you draw from the boneyard.',
+        'You have 20 seconds a turn. Whoever empties their hand first scores the pips left in the other hand.',
+        'When the match ends the prize goes to the winner automatically. Leaving for more than 45 seconds loses the match.',
+      ],
+    },
     ctGame('pubgm', 'PUBG MOBILE', 'PUBG MOBILE',
       [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)],
       'واجه لاعباً حقيقياً في PUBG MOBILE على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.',
@@ -73,13 +95,23 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
   ],
 };
 
+// In-app games the server can referee itself.
+var CT_ENGINES = ['domino'];
+
+// Rounds or points a match of this mode is played to (domino): round_1 = one round, to_101 = 101 points.
+function ctTarget(modeId: string): number {
+  var m = /^to_(\d{1,3})$/.exec(String(modeId || ''));
+  return m ? parseInt(m[1], 10) : 1;
+}
+
 // The game, mode and entry a player picked must exist and be switched on.
 function ctCheckChallenge(nk: nkruntime.Nakama, gameId: string, modeId: string, stake: number): { [k: string]: any } {
   var games = ctLoad(nk).value.games || [];
   for (var i = 0; i < games.length; i++) {
     var g = games[i];
     if (g.id !== gameId) continue;
-    if (!g.enabled || g.type !== 'challenge') break;
+    if (!g.enabled) break;
+    if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1)) break;
     if (g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1) throw rxError(ERR.INVALID, 'stake not allowed');
     var modes = g.modes || [];
     if (!modeId) return { game: g, mode: modes.length ? modes[0] : null };
@@ -94,6 +126,16 @@ function ctLoad(nk: nkruntime.Nakama): { value: { [k: string]: any }; version: s
   if (objs.length > 0) {
     var v = objs[0].value;
     if (!v.avatars || !v.avatars.length) v.avatars = CONTENT_DEFAULT.avatars; // saved before avatars existed
+    // a game added in a server update (e.g. domino) shows up even in content saved before it
+    var games = v.games || [];
+    for (var d = 0; d < CONTENT_DEFAULT.games.length; d++) {
+      var def = CONTENT_DEFAULT.games[d];
+      if (rxIndexOf(CT_ENGINES, def.id) === -1) continue;
+      var have = false;
+      for (var h = 0; h < games.length; h++) if (games[h].id === def.id) have = true;
+      if (!have) games.unshift(def);
+    }
+    v.games = games;
     return { value: v, version: objs[0].version };
   }
   return { value: CONTENT_DEFAULT, version: '*' };

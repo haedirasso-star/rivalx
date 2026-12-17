@@ -8,12 +8,19 @@ var CT_BASE = 'https://haedirasso-star.github.io/rivalx/content/';
 var CT_IMG = CT_BASE + 'games/';
 var CT_AVATARS = ['fox', 'cat', 'bear', 'panda', 'robot', 'alien', 'ninja', 'astronaut', 'owl', 'tiger', 'frog', 'penguin'];
 
+var CT_LAUNCH: { [id: string]: string[] } = {
+  pubgm: ['com.tencent.ig', 'https://play.google.com/store/apps/details?id=com.tencent.ig'],
+  pool8: ['com.miniclip.eightballpool', 'https://play.google.com/store/apps/details?id=com.miniclip.eightballpool'],
+};
+
 function ctGame(id: string, name_ar: string, name_en: string, modes: any[], description_ar: string, description_en: string, steps_ar: string[], steps_en: string[]): { [k: string]: any } {
   return {
     id: id, name_ar: name_ar, name_en: name_en, type: 'challenge', enabled: true,
     icon: CT_IMG + id + '/icon.png', poster: CT_IMG + id + '/poster.jpg', banner: CT_IMG + id + '/background.jpg',
     modes: modes, stakes: [50, 100, 250, 500, 1000],
     description_ar: description_ar, description_en: description_en, steps_ar: steps_ar, steps_en: steps_en,
+    video: '', gallery: [],
+    android_package: CT_LAUNCH[id] ? CT_LAUNCH[id][0] : '', store_url: CT_LAUNCH[id] ? CT_LAUNCH[id][1] : '',
   };
 }
 function ctMode(id: string, name_ar: string, name_en: string, players: number): { [k: string]: any } {
@@ -247,6 +254,16 @@ function ctValidate(c: { [k: string]: any }): void {
     var steps = (g.steps_ar || []).concat(g.steps_en || []);
     if (steps.length > 24) throw rxError(ERR.INVALID, 'game ' + g.id + ': too many steps');
     for (var st = 0; st < steps.length; st++) if (typeof steps[st] !== 'string' || steps[st].length > 400) throw rxError(ERR.INVALID, 'game ' + g.id + ': each step is text up to 400 letters');
+    // media: a promo video, a photo gallery (e.g. the maps), and how to open the game itself
+    if (!ctHttpsOrEmpty(g.video)) throw rxError(ERR.INVALID, 'game ' + g.id + ': the video must be an https link');
+    var gal = g.gallery || [];
+    if (gal.length > 30) throw rxError(ERR.INVALID, 'game ' + g.id + ': 30 gallery pictures at most');
+    for (var gi = 0; gi < gal.length; gi++) {
+      if (!gal[gi] || !ctHttpsOrEmpty(gal[gi].url) || !gal[gi].url) throw rxError(ERR.INVALID, 'game ' + g.id + ': gallery pictures must be https links');
+      if (String(gal[gi].caption_ar || '').length > 120 || String(gal[gi].caption_en || '').length > 120) throw rxError(ERR.INVALID, 'game ' + g.id + ': captions up to 120 letters');
+    }
+    if (g.android_package && !/^[a-zA-Z0-9_.]{3,120}$/.test(String(g.android_package))) throw rxError(ERR.INVALID, 'game ' + g.id + ': android package looks wrong');
+    if (!ctHttpsOrEmpty(g.store_url)) throw rxError(ERR.INVALID, 'game ' + g.id + ': store link must be https');
     var stakes = g.stakes || [];
     for (var s = 0; s < stakes.length; s++) if (!rxStakeAllowed(Number(stakes[s]))) throw rxError(ERR.INVALID, 'game ' + g.id + ': entry ' + stakes[s] + ' is not allowed');
   }
@@ -255,7 +272,9 @@ function ctValidate(c: { [k: string]: any }): void {
     if (!/^[a-z0-9_]{2,24}$/.test(String(avatars[av].id || '')) || !ctHttpsOrEmpty(avatars[av].image)) throw rxError(ERR.INVALID, 'avatars: id (lowercase) and an https image each');
   }
   var banners = c.banners || [];
-  for (var b = 0; b < banners.length; b++) if (!ctHttpsOrEmpty(banners[b].image)) throw rxError(ERR.INVALID, 'banner images must be https links');
+  for (var b = 0; b < banners.length; b++) {
+    if (!ctHttpsOrEmpty(banners[b].image) || !ctHttpsOrEmpty(banners[b].video)) throw rxError(ERR.INVALID, 'banner images and videos must be https links');
+  }
 }
 
 function rpcContentGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {

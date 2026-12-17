@@ -187,6 +187,18 @@ function toast(msg, err = false) {
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.style.display = 'none'), 4200);
 }
 
+// screenshots uploaded from the phone are kept on the server, shown only to referees
+async function showShot(btn, id, userId) {
+  btn.disabled = true;
+  try {
+    const r = await call('evidence_get', { id, userId });
+    if (!r.data) { btn.textContent = 'لا توجد صورة'; return; }
+    const img = document.createElement('img');
+    img.src = (r.data.startsWith('/9j/') ? 'data:image/jpeg;base64,' : 'data:image/png;base64,') + r.data;
+    img.style.cssText = 'max-width:100%;border-radius:10px;margin-top:8px;display:block';
+    btn.replaceWith(img);
+  } catch (e) { btn.disabled = false; btn.textContent = 'تعذّر التحميل'; }
+}
 async function call(id, body) {
   if (S.demo) return DEMO.call(id, body || {});
   const r = await fetch(`${S.server}/v2/rpc/${id}?unwrap`, {
@@ -456,7 +468,7 @@ async function challengeDrawer(id) {
     const r = rep[p.userId];
     const claim = !r ? '<span class="muted">لم يسجّل</span>' : r.winnerId === p.userId ? '<span class="badge gold">يقول إنه فاز</span>' : '<span class="badge">يقول إن الخصم فاز</span>';
     return `<div class="card"><div class="row" style="justify-content:space-between"><b class="ltr">${esc(p.username)}</b>${claim}</div>
-      ${r?.note ? `<p>${esc(r.note)}</p>` : ''}${r?.evidenceUrl ? `<p><a class="ltr" href="${esc(r.evidenceUrl)}" target="_blank" rel="noopener noreferrer">فتح الدليل ↗</a></p>` : ''}</div>`;
+      ${r?.note ? `<p>${esc(r.note)}</p>` : ''}${r?.evidenceUrl === 'rx:shot' ? `<p><button class="btn ghost" onclick="showShot(this,'${esc(c.id)}','${esc(p.userId)}')">عرض صورة النتيجة</button></p>` : r?.evidenceUrl ? `<p><a class="ltr" href="${esc(r.evidenceUrl)}" target="_blank" rel="noopener noreferrer">فتح الدليل ↗</a></p>` : ''}</div>`;
   };
   const canJudge = has('referee') && (c.status === 'disputed' || c.status === 'live');
   openDrawer(`
@@ -574,6 +586,7 @@ RENDER.content = async () => {
         <div class="field" style="margin-top:10px"><label>رابط الصورة (https)</label><input data-b="${i}.image" class="ltr" value="${esc(b.image || '')}"></div>
         <div class="field"><label>العنوان بالعربي</label><input data-b="${i}.title_ar" value="${esc(b.title_ar || '')}"></div>
         <div class="field"><label>العنوان بالإنجليزي</label><input data-b="${i}.title_en" class="ltr" value="${esc(b.title_en || '')}"></div>
+        <div class="field"><label>فيديو بدل الصورة (اختياري، رابط mp4 https)</label><input data-b="${i}.video" class="ltr" value="${esc(b.video || '')}"></div>
         <div class="field"><label>عند الضغط يفتح لعبة</label><select data-b="${i}.link"><option value="">لا شيء</option>${draft.games.map((g) => `<option value="game:${esc(g.id)}" ${b.link === 'game:' + g.id ? 'selected' : ''}>${esc(g.name_ar)}</option>`).join('')}</select></div>
         <button class="btn ghost" data-bdel="${i}">حذف</button></div>`).join('')}
         <button class="btn ghost" id="badd" style="align-self:start;height:48px">+ إضافة بانر</button></div>
@@ -597,6 +610,15 @@ RENDER.content = async () => {
           <div class="field"><label>خطوات دخول التحدي بالعربي (كل خطوة في سطر)</label><textarea data-steps="${gi}.steps_ar" style="min-height:170px">${esc((g.steps_ar || []).join('\n'))}</textarea></div>
           <div class="field"><label>Challenge steps (English, one per line)</label><textarea data-steps="${gi}.steps_en" class="ltr" style="min-height:170px">${esc((g.steps_en || []).join('\n'))}</textarea></div>
         </div>
+        <h3 style="margin:14px 0 6px">الفيديو والصور</h3>
+        <div class="grid g2">
+          <div class="field"><label>فيديو ترويجي (رابط https لملف mp4) يظهر أعلى صفحة اللعبة وفي القصص</label><input data-g="${gi}.video" class="ltr" value="${esc(g.video || '')}" placeholder="https://.../promo.mp4"></div>
+          <div class="field"><label>معرض الصور: رابط في كل سطر، ويمكن إضافة وصف بعد علامة | (مثال: خرائط ببجي)</label><textarea data-gal="${gi}" class="ltr" style="min-height:110px" placeholder="https://.../erangel.jpg | إيرانغل">${esc((g.gallery || []).map((x) => x.url + (x.caption_ar ? ' | ' + x.caption_ar : '')).join('\n'))}</textarea></div>
+        </div>
+        ${g.type === 'challenge' ? `<div class="grid g2">
+          <div class="field"><label>معرّف التطبيق على أندرويد (لزر "افتح اللعبة")</label><input data-g="${gi}.android_package" class="ltr" value="${esc(g.android_package || '')}" placeholder="com.tencent.ig"></div>
+          <div class="field"><label>رابط اللعبة في المتجر (إذا لم تكن مثبتة)</label><input data-g="${gi}.store_url" class="ltr" value="${esc(g.store_url || '')}" placeholder="https://play.google.com/store/apps/details?id=..."></div>
+        </div>` : ''}
         <div class="field"><label>كيف تظهر في التطبيق</label><div class="preview" data-prev="${gi}"></div></div>
         <div class="field"><label>مبالغ الدخول المسموحة</label><div class="chips">${STAKES.map((v) => `<span class="chip ${(g.stakes || []).includes(v) ? 'on' : ''}" data-stake="${gi}:${v}">${v || 'مجاني'}</span>`).join('')}</div></div>
         <div class="field"><label>أنواع المباريات</label>
@@ -625,6 +647,13 @@ RENDER.content = async () => {
     $('#main').querySelectorAll('[data-p]').forEach((el) => (el.oninput = () => setPath(draft, el.dataset.p, el.value.trim())));
     $('#main').querySelectorAll('[data-b]').forEach((el) => (el.oninput = el.onchange = () => setPath(draft.banners, el.dataset.b, el.value.trim())));
     $('#main').querySelectorAll('[data-g]').forEach((el) => (el.oninput = el.onchange = () => { setPath(draft.games, el.dataset.g, el.type === 'checkbox' ? el.checked : el.value.trim()); preview(Number(el.dataset.g.split('.')[0])); }));
+    $('#main').querySelectorAll('[data-gal]').forEach((el) => (el.oninput = () => {
+      const gi = Number(el.dataset.gal);
+      draft.games[gi].gallery = el.value.split('\n').map((x) => x.trim()).filter(Boolean).map((line) => {
+        const [url, cap] = line.split('|').map((x) => (x || '').trim());
+        return { url, caption_ar: cap || '', caption_en: '' };
+      });
+    }));
     $('#main').querySelectorAll('[data-steps]').forEach((el) => (el.oninput = () => { const [gi, k] = el.dataset.steps.split('.'); draft.games[gi][k] = el.value.split('\n').map((x) => x.trim()).filter(Boolean); preview(Number(gi)); }));
     draft.games.forEach((_, gi) => preview(gi));
     $('#main').querySelectorAll('[data-m]').forEach((el) => (el.oninput = () => setPath(draft.games, el.dataset.m.replace(/^(\d+)\./, '$1.modes.'), el.type === 'number' ? Number(el.value) : el.value.trim())));

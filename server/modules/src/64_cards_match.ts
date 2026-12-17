@@ -32,6 +32,7 @@ interface CardMatchState {
   ended: boolean;
   endTicks: number;
   result: { [k: string]: any } | null;
+  watchers?: { [userId: string]: nkruntime.Presence };
 }
 
 function cdRandFn(nk: nkruntime.Nakama): (n: number) => number {
@@ -81,11 +82,15 @@ function cardsMatchInit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
 
 function cardsMatchJoinAttempt(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: CardMatchState, presence: nkruntime.Presence, metadata: { [key: string]: any }) {
   if (state.ended) return { state: state, accept: false, rejectMessage: 'match ended' };
-  if (rxIndexOf(state.players, presence.userId) === -1) return { state: state, accept: false, rejectMessage: 'not a player in this match' };
+  if (rxIndexOf(state.players, presence.userId) === -1) {
+    // anyone may watch a match being played (read only)
+    return lvCanWatch(state) ? { state: state, accept: true } : { state: state, accept: false, rejectMessage: 'not a player in this match' };
+  }
   return { state: state, accept: true };
 }
 
 function cardsMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: CardMatchState, presences: nkruntime.Presence[]) {
+  presences = lvJoin(state, presences);
   for (var i = 0; i < presences.length; i++) {
     var p = presences[i];
     state.presences[p.userId] = p;
@@ -98,12 +103,14 @@ function cardsMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     state.engine = cdNew(cdRandFn(nk), state.variant, state.need);
     state.deadline = Date.now() + CDL.TURN_MS;
     logger.info('cards %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
+    dispatcher.matchLabelUpdate(lvLabel('cards51', state, state.challengeId, true));
   }
   cdBroadcast(dispatcher, state);
   return { state: state };
 }
 
 function cardsMatchLeave(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: CardMatchState, presences: nkruntime.Presence[]) {
+  presences = lvLeave(state, presences);
   for (var i = 0; i < presences.length; i++) {
     state.leftAt[presences[i].userId] = Date.now();
     delete state.presences[presences[i].userId];
@@ -216,12 +223,22 @@ function cdBroadcast(dispatcher: nkruntime.MatchDispatcher, state: CardMatchStat
     for (var k in base) view[k] = (base as any)[k];
     dispatcher.broadcastMessage(COP.STATE, JSON.stringify(view), [p]);
   }
+  if (state.engine) {
+    var pub: { [k: string]: any } = cdView(state.engine, 0);
+    for (var b in base) pub[b] = (base as any)[b];
+    lvSendWatchers(dispatcher, state, COP.STATE, pub);
+  }
 }
 
 // Settles the challenge once. winnerId '' = refund both.
 function cdFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, dispatcher: nkruntime.MatchDispatcher, state: CardMatchState, winnerId: string, reason: string): void {
   if (state.ended) return;
   state.ended = true;
+  try {
+    dispatcher.matchLabelUpdate(lvLabel('cards51', state, state.challengeId, false));
+  } catch (e) {
+    logger.warn('label: %s', String(e));
+  }
   state.endTicks = CDL.TICK_RATE * 10;
   try {
     var loaded = chLoad(nk, state.challengeId);

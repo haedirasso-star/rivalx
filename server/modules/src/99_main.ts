@@ -3,6 +3,7 @@
 
 function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, initializer: nkruntime.Initializer) {
   rxEnsureLeaderboards(nk, logger);
+  lvEnsureBoards(nk, logger);
 
   initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
   initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);
@@ -19,6 +20,10 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('profile_update', rpcProfileUpdate);
   initializer.registerRpc('wallet_ledger', rpcWalletLedger);
   initializer.registerRpc('leaderboard', rpcLeaderboard);
+  initializer.registerRpc('matches_live', rpcMatchesLive);
+  initializer.registerRpc('evidence_upload', rpcEvidenceUpload);
+  initializer.registerRpc('evidence_get', rpcEvidenceGet);
+  initializer.registerRpc('top_players', rpcTopPlayers);
 
   initializer.registerRpc('challenge_create', rpcChallengeCreate);
   initializer.registerRpc('challenge_list', rpcChallengeList);

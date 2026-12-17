@@ -330,7 +330,9 @@ function rpcChallengeReport(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   var who = String(req.winner || '');
   if (who !== 'me' && who !== 'opponent') throw rxError(ERR.INVALID, "winner must be 'me' or 'opponent'");
   var evidence = String(req.evidenceUrl || '').substr(0, 500);
-  if (evidence && evidence.indexOf('https://') !== 0) throw rxError(ERR.INVALID, 'evidence must be an https link');
+  // a screenshot uploaded from the phone (evidence_upload) is marked 'rx:shot'
+  if (req.evidenceStored === true) evidence = nk.storageRead([{ collection: EV_COLLECTION, key: ch.id + '_' + userId, userId: RX.SYSTEM_USER }]).length ? 'rx:shot' : '';
+  if (evidence && evidence !== 'rx:shot' && evidence.indexOf('https://') !== 0) throw rxError(ERR.INVALID, 'evidence must be an https link');
   ch.reports[userId] = {
     winnerId: who === 'me' ? userId : other,
     note: String(req.note || '').substr(0, 280),
@@ -383,4 +385,36 @@ function rpcAdminResolve(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
   }
   logger.info('referee %s resolved %s -> %s', userId, ch.id, winner);
   return JSON.stringify(chView(ch, userId, true));
+}
+
+// ---------------------------------------------------------------- screenshots of results
+
+var EV_COLLECTION = 'evidence';
+var EV_MAX = 320000; // base64 characters (about 240 KB of image)
+
+// A player uploads the screenshot of the result straight from the phone (JPEG or PNG, base64).
+function rpcEvidenceUpload(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  var req = rxParse(payload);
+  var ch = chLoad(nk, String(req.id || '')).ch;
+  if (userId !== ch.creatorId && userId !== ch.opponentId) throw rxError(ERR.PERMISSION, 'not a player in this challenge');
+  if (ch.status !== 'live' && ch.status !== 'disputed') throw rxError(ERR.FAILED_PRECONDITION, 'this challenge is not waiting for results');
+  var data = String(req.data || '');
+  if (!/^(\/9j\/|iVBOR)[A-Za-z0-9+\/=]+$/.test(data)) throw rxError(ERR.INVALID, 'send a JPEG or PNG image');
+  if (data.length > EV_MAX) throw rxError(ERR.INVALID, 'image too large');
+  nk.storageWrite([{ collection: EV_COLLECTION, key: ch.id + '_' + userId, userId: RX.SYSTEM_USER, value: { data: data, at: Date.now() }, permissionRead: 0, permissionWrite: 0 }]);
+  return JSON.stringify({ ok: true });
+}
+
+// The two players and referees can see the screenshots.
+function rpcEvidenceGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  var req = rxParse(payload);
+  var ch = chLoad(nk, String(req.id || '')).ch;
+  var isPlayer = userId === ch.creatorId || userId === ch.opponentId;
+  if (!isPlayer && !rxIsAdmin(ctx, nk, userId)) throw rxError(ERR.PERMISSION, 'players and referees only');
+  var of = String(req.userId || '');
+  if (of !== ch.creatorId && of !== ch.opponentId) throw rxError(ERR.INVALID, 'userId must be a player');
+  var r = nk.storageRead([{ collection: EV_COLLECTION, key: ch.id + '_' + of, userId: RX.SYSTEM_USER }]);
+  return JSON.stringify({ data: r.length ? (r[0].value as any).data : '' });
 }

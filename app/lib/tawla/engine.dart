@@ -45,6 +45,8 @@ class TawlaView {
     required this.last,
     required this.legal,
     required this.moveNo,
+    this.spectator = false,
+    this.watchers = 0,
     this.canUndo = false,
   });
   final int seat;
@@ -66,9 +68,12 @@ class TawlaView {
   final TwLast? last;
   final List<TwMove> legal;
   final int moveNo;
+  /// Watching someone else's match: nothing can be played.
+  final bool spectator;
+  final int watchers;
   final bool canUndo;
 
-  bool get myTurn => turn == seat && (phase == 'roll' || phase == 'move' || phase == 'confirm');
+  bool get myTurn => !spectator && turn == seat && (phase == 'roll' || phase == 'move' || phase == 'confirm');
   int get other => 1 - seat;
 
   static List<int> _ints(dynamic l, [List<int> d = const []]) => l is List ? [for (final e in l) (e as num).toInt()] : List.of(d);
@@ -100,6 +105,8 @@ class TawlaView {
           TwMove(((m as Map)['from'] as num).toInt(), (m['to'] as num).toInt(), (m['die'] as num).toInt()),
       ],
       moveNo: (j['moveNo'] as num?)?.toInt() ?? 0,
+      spectator: j['spectator'] == true,
+      watchers: (j['watchers'] as num?)?.toInt() ?? 0,
       canUndo: j['canUndo'] == true,
     );
   }

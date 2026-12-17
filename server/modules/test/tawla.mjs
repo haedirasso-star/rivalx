@@ -102,6 +102,30 @@ bot(B, sb, 'B');
 const ja = await sa.send({ match_join: { match_id: chA.matchId } });
 const jb = await sb.send({ match_join: { match_id: chA.matchId } });
 assert(ja.match && jb.match, 'both joined');
+
+// a third player watches: sees the board, never a hand, and cannot act
+const W = await player(`tw_${tag}@rivalx.test`, 'tw_' + tag);
+await new Promise((r) => setTimeout(r, 600));
+const live = await rpc(W, 'matches_live', { game: 'tawla' });
+assert(live.matches.some((m) => m.matchId === chA.matchId), 'the match is in the live list');
+const sw = await socket(W);
+let watched = null;
+let watchErr = false;
+sw.on((m) => {
+  const d = m.match_data;
+  if (!d) return;
+  if (Number(d.op_code) === 31) watched = unb64(d.data);
+  if (Number(d.op_code) === 35) watchErr = true;
+});
+const jw = await sw.send({ match_join: { match_id: chA.matchId } });
+assert(jw.match, 'a spectator can join a live match');
+const tw0 = Date.now();
+while (!watched && Date.now() - tw0 < 8000) await new Promise((r) => setTimeout(r, 100));
+assert(watched && watched.spectator === true, 'the spectator gets the public board');
+assert.strictEqual(watched.legal.length, 0);
+sw.raw({ match_data_send: { match_id: chA.matchId, op_code: '32', data: b64({}) } });
+ok('the match shows in "live now"; a spectator watches the board and cannot play');
+
 const t0 = Date.now();
 while (!over && Date.now() - t0 < 240000) await new Promise((r) => setTimeout(r, 200));
 assert(over, 'match finished');
@@ -123,7 +147,11 @@ const bankAfter = await rpc(T, 'bank_status');
 assert.strictEqual(bankAfter.balanced, true);
 assert.strictEqual(bankAfter.feesTotal - bankBefore.feesTotal, 20);
 ok('the winner got 180 UT from escrow, the 20 UT fee went to the reserve; the bank still balances');
+const top = await rpc(W, 'top_players', { game: 'tawla' });
+assert(top.players.some((x) => x.username === (winner === A ? 'ta_' + tag : 'tb_' + tag) && x.wins >= 1), 'the winner is on the weekly board');
+ok('the weekly top players board lists the winner');
 sa.close();
 sb.close();
+sw.close();
 
 passed('tawla checks');

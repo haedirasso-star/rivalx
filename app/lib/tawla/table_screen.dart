@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../domino/controller.dart' show Emote, emoteIds, emoteGlyph;
 import '../domino/sfx.dart';
 import '../widgets/common.dart';
+import '../widgets/media.dart' show LiveDot;
 import 'board.dart';
 import 'controller.dart';
 import 'engine.dart';
@@ -164,7 +165,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
   }
 
   Future<bool> _confirmLeave() async {
-    if (c.result != null || !c.online) return true;
+    if (c.result != null || !c.online || (c.view?.spectator ?? false)) return true;
     final s = context.s;
     final ok = await showDialog<bool>(
       context: context,
@@ -267,6 +268,8 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
                     ]);
                   }),
           ),
+          if (v != null && v.spectator)
+            Positioned(top: MediaQuery.of(context).padding.top + 8, left: 0, right: 0, child: IgnorePointer(child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(14)), child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), Text('${context.s.t('watching')} · ${v.watchers}', style: RxText.body(12, weight: FontWeight.w800))]))))),
           if (_banner != null) Positioned.fill(child: IgnorePointer(child: Center(child: _BannerBox(text: _banner!)))),
           for (final b in _bubbles)
             if (v != null)
@@ -627,12 +630,12 @@ class _Result extends StatelessWidget {
           duration: const Duration(milliseconds: 600),
           curve: Curves.elasticOut,
           builder: (_, t, ch) => Transform.scale(scale: t, child: ch),
-          child: Text(refunded ? s.t('dom_refunded') : (won ? s.t('dom_you_win') : s.t('dom_you_lose')), style: RxText.display(44, color: won ? RxColors.flare : RxColors.bone)),
+          child: Text(refunded ? s.t('dom_refunded') : ((c.view?.spectator ?? false) ? '${c.names[won ? (c.view?.seat ?? 0) : 1 - (c.view?.seat ?? 0)]} ${s.t('won_word')}' : (won ? s.t('dom_you_win') : s.t('dom_you_lose'))), style: RxText.display(44, color: won ? RxColors.flare : RxColors.bone)),
         ),
         if (reason.isNotEmpty) Text(reason, textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted)),
         const SizedBox(height: 12),
         Text('${r.scores[0]} — ${r.scores[1]}', style: RxText.score(26)),
-        if (c.online && !refunded) ...[
+        if (c.online && !refunded && !(c.view?.spectator ?? false)) ...[
           const SizedBox(height: 16),
           CoinAmount(won ? r.prize : -r.stake, size: 30, signed: true, color: won ? RxColors.win : RxColors.flare),
         ],

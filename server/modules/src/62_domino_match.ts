@@ -32,6 +32,7 @@ interface DominoMatchState {
   ended: boolean;
   endTicks: number;
   result: { [k: string]: any } | null;
+  watchers?: { [userId: string]: nkruntime.Presence };
 }
 
 function domRand(nk: nkruntime.Nakama): (n: number) => number {
@@ -81,11 +82,15 @@ function dominoMatchInit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
 
 function dominoMatchJoinAttempt(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DominoMatchState, presence: nkruntime.Presence, metadata: { [key: string]: any }) {
   if (state.ended) return { state: state, accept: false, rejectMessage: 'match ended' };
-  if (rxIndexOf(state.players, presence.userId) === -1) return { state: state, accept: false, rejectMessage: 'not a player in this match' };
+  if (rxIndexOf(state.players, presence.userId) === -1) {
+    // anyone may watch a match being played (read only)
+    return lvCanWatch(state) ? { state: state, accept: true } : { state: state, accept: false, rejectMessage: 'not a player in this match' };
+  }
   return { state: state, accept: true };
 }
 
 function dominoMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DominoMatchState, presences: nkruntime.Presence[]) {
+  presences = lvJoin(state, presences);
   for (var i = 0; i < presences.length; i++) {
     var p = presences[i];
     state.presences[p.userId] = p;
@@ -98,12 +103,14 @@ function dominoMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     state.engine = domNew(domRand(nk), state.target, state.need);
     state.deadline = Date.now() + DOM.TURN_MS;
     logger.info('domino %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
+    dispatcher.matchLabelUpdate(lvLabel('domino', state, state.challengeId, true));
   }
   domBroadcast(dispatcher, state);
   return { state: state };
 }
 
 function dominoMatchLeave(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DominoMatchState, presences: nkruntime.Presence[]) {
+  presences = lvLeave(state, presences);
   for (var i = 0; i < presences.length; i++) {
     state.leftAt[presences[i].userId] = Date.now();
     delete state.presences[presences[i].userId];
@@ -224,12 +231,22 @@ function domBroadcast(dispatcher: nkruntime.MatchDispatcher, state: DominoMatchS
     for (var k in base) view[k] = (base as any)[k];
     dispatcher.broadcastMessage(DOP.STATE, JSON.stringify(view), [p]);
   }
+  if (state.engine) {
+    var pub: { [k: string]: any } = domView(state.engine, 0);
+    for (var b in base) pub[b] = (base as any)[b];
+    lvSendWatchers(dispatcher, state, DOP.STATE, pub);
+  }
 }
 
 // Settles the challenge once. winnerId '' = refund both.
 function domFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, dispatcher: nkruntime.MatchDispatcher, state: DominoMatchState, winnerId: string, reason: string): void {
   if (state.ended) return;
   state.ended = true;
+  try {
+    dispatcher.matchLabelUpdate(lvLabel('domino', state, state.challengeId, false));
+  } catch (e) {
+    logger.warn('label: %s', String(e));
+  }
   state.endTicks = DOM.TICK_RATE * 10;
   try {
     var loaded = chLoad(nk, state.challengeId);

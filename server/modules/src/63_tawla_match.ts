@@ -30,6 +30,7 @@ interface TawlaMatchState {
   ended: boolean;
   endTicks: number;
   result: { [k: string]: any } | null;
+  watchers?: { [userId: string]: nkruntime.Presence };
 }
 
 function twRand(nk: nkruntime.Nakama): (n: number) => number {
@@ -78,11 +79,15 @@ function tawlaMatchInit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
 
 function tawlaMatchJoinAttempt(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: TawlaMatchState, presence: nkruntime.Presence, metadata: { [key: string]: any }) {
   if (state.ended) return { state: state, accept: false, rejectMessage: 'match ended' };
-  if (rxIndexOf(state.players, presence.userId) === -1) return { state: state, accept: false, rejectMessage: 'not a player in this match' };
+  if (rxIndexOf(state.players, presence.userId) === -1) {
+    // anyone may watch a match being played (read only)
+    return lvCanWatch(state) ? { state: state, accept: true } : { state: state, accept: false, rejectMessage: 'not a player in this match' };
+  }
   return { state: state, accept: true };
 }
 
 function tawlaMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: TawlaMatchState, presences: nkruntime.Presence[]) {
+  presences = lvJoin(state, presences);
   for (var i = 0; i < presences.length; i++) {
     var p = presences[i];
     state.presences[p.userId] = p;
@@ -95,12 +100,14 @@ function tawlaMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     state.engine = twNew(twRand(nk), state.target);
     state.deadline = Date.now() + TWL.TURN_MS;
     logger.info('tawla %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
+    dispatcher.matchLabelUpdate(lvLabel('tawla', state, state.challengeId, true));
   }
   twBroadcast(dispatcher, state);
   return { state: state };
 }
 
 function tawlaMatchLeave(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: TawlaMatchState, presences: nkruntime.Presence[]) {
+  presences = lvLeave(state, presences);
   for (var i = 0; i < presences.length; i++) {
     state.leftAt[presences[i].userId] = Date.now();
     delete state.presences[presences[i].userId];
@@ -222,12 +229,22 @@ function twBroadcast(dispatcher: nkruntime.MatchDispatcher, state: TawlaMatchSta
     for (var k in base) view[k] = (base as any)[k];
     dispatcher.broadcastMessage(TOP.STATE, JSON.stringify(view), [p]);
   }
+  if (state.engine) {
+    var pub: { [k: string]: any } = twView(state.engine, 0);
+    for (var b in base) pub[b] = (base as any)[b];
+    lvSendWatchers(dispatcher, state, TOP.STATE, pub);
+  }
 }
 
 // Settles the challenge once. winnerId '' = refund both.
 function twFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, dispatcher: nkruntime.MatchDispatcher, state: TawlaMatchState, winnerId: string, reason: string): void {
   if (state.ended) return;
   state.ended = true;
+  try {
+    dispatcher.matchLabelUpdate(lvLabel('tawla', state, state.challengeId, false));
+  } catch (e) {
+    logger.warn('label: %s', String(e));
+  }
   state.endTicks = TWL.TICK_RATE * 10;
   try {
     var loaded = chLoad(nk, state.challengeId);

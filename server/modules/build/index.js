@@ -2058,6 +2058,7 @@ function rxSettle(nk, logger, ref, game, stake, players, winnerId) {
             logger.error('rating update failed for %s: %s', ref, String(e));
         }
     }
+    lvRecordWin(nk, logger, game, winnerId, prize);
     logger.info('settled %s game=%s stake=%d winner=%s prize=%d', ref, game, stake, winnerId, prize);
     return prize;
 }
@@ -2411,11 +2412,14 @@ function dominoMatchInit(ctx, logger, nk, params) {
 function dominoMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
     if (state.ended)
         return { state: state, accept: false, rejectMessage: 'match ended' };
-    if (rxIndexOf(state.players, presence.userId) === -1)
-        return { state: state, accept: false, rejectMessage: 'not a player in this match' };
+    if (rxIndexOf(state.players, presence.userId) === -1) {
+        // anyone may watch a match being played (read only)
+        return lvCanWatch(state) ? { state: state, accept: true } : { state: state, accept: false, rejectMessage: 'not a player in this match' };
+    }
     return { state: state, accept: true };
 }
 function dominoMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
+    presences = lvJoin(state, presences);
     for (var i = 0; i < presences.length; i++) {
         var p = presences[i];
         state.presences[p.userId] = p;
@@ -2430,11 +2434,13 @@ function dominoMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
         state.engine = domNew(domRand(nk), state.target, state.need);
         state.deadline = Date.now() + DOM.TURN_MS;
         logger.info('domino %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
+        dispatcher.matchLabelUpdate(lvLabel('domino', state, state.challengeId, true));
     }
     domBroadcast(dispatcher, state);
     return { state: state };
 }
 function dominoMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
+    presences = lvLeave(state, presences);
     for (var i = 0; i < presences.length; i++) {
         state.leftAt[presences[i].userId] = Date.now();
         delete state.presences[presences[i].userId];
@@ -2570,12 +2576,24 @@ function domBroadcast(dispatcher, state) {
             view[k] = base[k];
         dispatcher.broadcastMessage(DOP.STATE, JSON.stringify(view), [p]);
     }
+    if (state.engine) {
+        var pub = domView(state.engine, 0);
+        for (var b in base)
+            pub[b] = base[b];
+        lvSendWatchers(dispatcher, state, DOP.STATE, pub);
+    }
 }
 // Settles the challenge once. winnerId '' = refund both.
 function domFinish(nk, logger, dispatcher, state, winnerId, reason) {
     if (state.ended)
         return;
     state.ended = true;
+    try {
+        dispatcher.matchLabelUpdate(lvLabel('domino', state, state.challengeId, false));
+    }
+    catch (e) {
+        logger.warn('label: %s', String(e));
+    }
     state.endTicks = DOM.TICK_RATE * 10;
     try {
         var loaded = chLoad(nk, state.challengeId);
@@ -2679,11 +2697,14 @@ function tawlaMatchInit(ctx, logger, nk, params) {
 function tawlaMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
     if (state.ended)
         return { state: state, accept: false, rejectMessage: 'match ended' };
-    if (rxIndexOf(state.players, presence.userId) === -1)
-        return { state: state, accept: false, rejectMessage: 'not a player in this match' };
+    if (rxIndexOf(state.players, presence.userId) === -1) {
+        // anyone may watch a match being played (read only)
+        return lvCanWatch(state) ? { state: state, accept: true } : { state: state, accept: false, rejectMessage: 'not a player in this match' };
+    }
     return { state: state, accept: true };
 }
 function tawlaMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
+    presences = lvJoin(state, presences);
     for (var i = 0; i < presences.length; i++) {
         var p = presences[i];
         state.presences[p.userId] = p;
@@ -2698,11 +2719,13 @@ function tawlaMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
         state.engine = twNew(twRand(nk), state.target);
         state.deadline = Date.now() + TWL.TURN_MS;
         logger.info('tawla %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
+        dispatcher.matchLabelUpdate(lvLabel('tawla', state, state.challengeId, true));
     }
     twBroadcast(dispatcher, state);
     return { state: state };
 }
 function tawlaMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
+    presences = lvLeave(state, presences);
     for (var i = 0; i < presences.length; i++) {
         state.leftAt[presences[i].userId] = Date.now();
         delete state.presences[presences[i].userId];
@@ -2843,12 +2866,24 @@ function twBroadcast(dispatcher, state) {
             view[k] = base[k];
         dispatcher.broadcastMessage(TOP.STATE, JSON.stringify(view), [p]);
     }
+    if (state.engine) {
+        var pub = twView(state.engine, 0);
+        for (var b in base)
+            pub[b] = base[b];
+        lvSendWatchers(dispatcher, state, TOP.STATE, pub);
+    }
 }
 // Settles the challenge once. winnerId '' = refund both.
 function twFinish(nk, logger, dispatcher, state, winnerId, reason) {
     if (state.ended)
         return;
     state.ended = true;
+    try {
+        dispatcher.matchLabelUpdate(lvLabel('tawla', state, state.challengeId, false));
+    }
+    catch (e) {
+        logger.warn('label: %s', String(e));
+    }
     state.endTicks = TWL.TICK_RATE * 10;
     try {
         var loaded = chLoad(nk, state.challengeId);
@@ -2953,11 +2988,14 @@ function cardsMatchInit(ctx, logger, nk, params) {
 function cardsMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
     if (state.ended)
         return { state: state, accept: false, rejectMessage: 'match ended' };
-    if (rxIndexOf(state.players, presence.userId) === -1)
-        return { state: state, accept: false, rejectMessage: 'not a player in this match' };
+    if (rxIndexOf(state.players, presence.userId) === -1) {
+        // anyone may watch a match being played (read only)
+        return lvCanWatch(state) ? { state: state, accept: true } : { state: state, accept: false, rejectMessage: 'not a player in this match' };
+    }
     return { state: state, accept: true };
 }
 function cardsMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
+    presences = lvJoin(state, presences);
     for (var i = 0; i < presences.length; i++) {
         var p = presences[i];
         state.presences[p.userId] = p;
@@ -2972,11 +3010,13 @@ function cardsMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
         state.engine = cdNew(cdRandFn(nk), state.variant, state.need);
         state.deadline = Date.now() + CDL.TURN_MS;
         logger.info('cards %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
+        dispatcher.matchLabelUpdate(lvLabel('cards51', state, state.challengeId, true));
     }
     cdBroadcast(dispatcher, state);
     return { state: state };
 }
 function cardsMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
+    presences = lvLeave(state, presences);
     for (var i = 0; i < presences.length; i++) {
         state.leftAt[presences[i].userId] = Date.now();
         delete state.presences[presences[i].userId];
@@ -3102,12 +3142,24 @@ function cdBroadcast(dispatcher, state) {
             view[k] = base[k];
         dispatcher.broadcastMessage(COP.STATE, JSON.stringify(view), [p]);
     }
+    if (state.engine) {
+        var pub = cdView(state.engine, 0);
+        for (var b in base)
+            pub[b] = base[b];
+        lvSendWatchers(dispatcher, state, COP.STATE, pub);
+    }
 }
 // Settles the challenge once. winnerId '' = refund both.
 function cdFinish(nk, logger, dispatcher, state, winnerId, reason) {
     if (state.ended)
         return;
     state.ended = true;
+    try {
+        dispatcher.matchLabelUpdate(lvLabel('cards51', state, state.challengeId, false));
+    }
+    catch (e) {
+        logger.warn('label: %s', String(e));
+    }
     state.endTicks = CDL.TICK_RATE * 10;
     try {
         var loaded = chLoad(nk, state.challengeId);
@@ -3191,6 +3243,147 @@ function cdAct(st, seat, req, rand) {
     if (a === 'declare')
         return cdDeclare(st, seat, card);
     return 'unknown';
+}
+// Live side of the app: watching matches in progress, the "live now" list, and the weekly
+// winners board. Spectators see only what is public (never a player's hand) and cannot act.
+var LV_MAX_WATCHERS = 60;
+var LV_WEEKLY = 'weekly_wins';
+// Join attempt for someone who is not a player: they may watch a match that is being played.
+function lvCanWatch(state) {
+    if (state.ended || !state.engine)
+        return false;
+    var n = 0;
+    for (var k in state.watchers || {})
+        n++;
+    return n < LV_MAX_WATCHERS;
+}
+// Adds watchers from a join; returns the presences that are players.
+function lvJoin(state, presences) {
+    var players = [];
+    if (!state.watchers)
+        state.watchers = {};
+    for (var i = 0; i < presences.length; i++) {
+        if (rxIndexOf(state.players, presences[i].userId) === -1)
+            state.watchers[presences[i].userId] = presences[i];
+        else
+            players.push(presences[i]);
+    }
+    return players;
+}
+function lvLeave(state, presences) {
+    var players = [];
+    for (var i = 0; i < presences.length; i++) {
+        if (state.watchers && state.watchers[presences[i].userId])
+            delete state.watchers[presences[i].userId];
+        else
+            players.push(presences[i]);
+    }
+    return players;
+}
+function lvWatcherCount(state) {
+    var n = 0;
+    for (var k in state.watchers || {})
+        n++;
+    return n;
+}
+// Sends the public view (seat 0's side, hands hidden) to everyone watching.
+function lvSendWatchers(dispatcher, state, op, view) {
+    var list = [];
+    for (var k in state.watchers || {})
+        list.push(state.watchers[k]);
+    if (!list.length)
+        return;
+    var pub = {};
+    for (var f in view)
+        pub[f] = view[f];
+    var eng = state.engine;
+    if (eng && eng.hands) {
+        pub.handCounts = [eng.hands[0].length, eng.hands[1].length];
+        pub.hand = [];
+    }
+    pub.taken = -1;
+    pub.legal = [];
+    pub.spectator = true;
+    pub.watchers = list.length;
+    dispatcher.broadcastMessage(op, JSON.stringify(pub), list);
+}
+// The match label: what the "live now" list shows.
+function lvLabel(game, state, challengeId, live) {
+    return JSON.stringify({ game: game, challenge: challengeId, live: live ? 1 : 0, names: state.names, avatars: state.avatars, stake: state.stake });
+}
+function rpcMatchesLive(ctx, logger, nk, payload) {
+    rxRequireUser(ctx);
+    var req = rxParse(payload || '{}');
+    var game = String(req.game || '');
+    var out = [];
+    var list = nk.matchList(100, true, null, 2, LV_MAX_WATCHERS + 2, null) || [];
+    for (var i = 0; i < list.length; i++) {
+        var lab = rxParse(list[i].label || '{}');
+        if (!lab || lab.live !== 1)
+            continue;
+        if (game && lab.game !== game)
+            continue;
+        out.push({
+            matchId: list[i].matchId,
+            game: lab.game,
+            names: lab.names || [],
+            avatars: lab.avatars || [],
+            stake: lab.stake || 0,
+            prize: rxPrize(lab.stake || 0, 2),
+            watchers: Math.max(0, list[i].size - 2),
+        });
+        if (out.length >= 30)
+            break;
+    }
+    return JSON.stringify({ matches: out });
+}
+// ---------------------------------------------------------------- weekly winners
+function lvEnsureBoards(nk, logger) {
+    var ids = [LV_WEEKLY];
+    for (var g in RX_GAMES)
+        ids.push(LV_WEEKLY + '_' + g);
+    for (var i = 0; i < ids.length; i++) {
+        try {
+            // wins this week; resets every Monday 00:00 UTC
+            nk.leaderboardCreate(ids[i], true, 'descending', 'increment', '0 0 * * 1', {}, true);
+        }
+        catch (e) {
+            logger.warn('leaderboard %s: %s', ids[i], String(e));
+        }
+    }
+}
+function lvRecordWin(nk, logger, game, winnerId, prize) {
+    try {
+        var name = rxUsername(nk, winnerId);
+        nk.leaderboardRecordWrite(LV_WEEKLY, winnerId, name, 1, prize);
+        if (RX_GAMES[game])
+            nk.leaderboardRecordWrite(LV_WEEKLY + '_' + game, winnerId, name, 1, prize);
+    }
+    catch (e) {
+        logger.warn('weekly board: %s', String(e));
+    }
+}
+function rpcTopPlayers(ctx, logger, nk, payload) {
+    rxRequireUser(ctx);
+    var req = rxParse(payload || '{}');
+    var game = String(req.game || '');
+    var id = game && RX_GAMES[game] ? LV_WEEKLY + '_' + game : LV_WEEKLY;
+    var res = nk.leaderboardRecordsList(id, [], 10);
+    var recs = (res && res.records) || [];
+    var ids = [];
+    for (var i = 0; i < recs.length; i++)
+        ids.push(recs[i].ownerId);
+    var avatars = {};
+    if (ids.length) {
+        var users = nk.usersGetId(ids);
+        for (var u = 0; u < users.length; u++)
+            avatars[users[u].userId] = users[u].avatarUrl || '';
+    }
+    var out = [];
+    for (var k = 0; k < recs.length; k++) {
+        out.push({ rank: recs[k].rank, username: recs[k].username, avatar: avatars[recs[k].ownerId] || '', wins: recs[k].score, won: recs[k].subscore });
+    }
+    return JSON.stringify({ players: out });
 }
 // Judging games played outside RivalX (PUBG Mobile, eFootball, Free Fire).
 // These rules are pure so they are unit-tested; the RPC layer only loads, applies and saves.
@@ -3595,7 +3788,10 @@ function rpcChallengeReport(ctx, logger, nk, payload) {
     if (who !== 'me' && who !== 'opponent')
         throw rxError(ERR.INVALID, "winner must be 'me' or 'opponent'");
     var evidence = String(req.evidenceUrl || '').substr(0, 500);
-    if (evidence && evidence.indexOf('https://') !== 0)
+    // a screenshot uploaded from the phone (evidence_upload) is marked 'rx:shot'
+    if (req.evidenceStored === true)
+        evidence = nk.storageRead([{ collection: EV_COLLECTION, key: ch.id + '_' + userId, userId: RX.SYSTEM_USER }]).length ? 'rx:shot' : '';
+    if (evidence && evidence !== 'rx:shot' && evidence.indexOf('https://') !== 0)
         throw rxError(ERR.INVALID, 'evidence must be an https link');
     ch.reports[userId] = {
         winnerId: who === 'me' ? userId : other,
@@ -3654,6 +3850,40 @@ function rpcAdminResolve(ctx, logger, nk, payload) {
     }
     logger.info('referee %s resolved %s -> %s', userId, ch.id, winner);
     return JSON.stringify(chView(ch, userId, true));
+}
+// ---------------------------------------------------------------- screenshots of results
+var EV_COLLECTION = 'evidence';
+var EV_MAX = 320000; // base64 characters (about 240 KB of image)
+// A player uploads the screenshot of the result straight from the phone (JPEG or PNG, base64).
+function rpcEvidenceUpload(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var req = rxParse(payload);
+    var ch = chLoad(nk, String(req.id || '')).ch;
+    if (userId !== ch.creatorId && userId !== ch.opponentId)
+        throw rxError(ERR.PERMISSION, 'not a player in this challenge');
+    if (ch.status !== 'live' && ch.status !== 'disputed')
+        throw rxError(ERR.FAILED_PRECONDITION, 'this challenge is not waiting for results');
+    var data = String(req.data || '');
+    if (!/^(\/9j\/|iVBOR)[A-Za-z0-9+\/=]+$/.test(data))
+        throw rxError(ERR.INVALID, 'send a JPEG or PNG image');
+    if (data.length > EV_MAX)
+        throw rxError(ERR.INVALID, 'image too large');
+    nk.storageWrite([{ collection: EV_COLLECTION, key: ch.id + '_' + userId, userId: RX.SYSTEM_USER, value: { data: data, at: Date.now() }, permissionRead: 0, permissionWrite: 0 }]);
+    return JSON.stringify({ ok: true });
+}
+// The two players and referees can see the screenshots.
+function rpcEvidenceGet(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var req = rxParse(payload);
+    var ch = chLoad(nk, String(req.id || '')).ch;
+    var isPlayer = userId === ch.creatorId || userId === ch.opponentId;
+    if (!isPlayer && !rxIsAdmin(ctx, nk, userId))
+        throw rxError(ERR.PERMISSION, 'players and referees only');
+    var of = String(req.userId || '');
+    if (of !== ch.creatorId && of !== ch.opponentId)
+        throw rxError(ERR.INVALID, 'userId must be a player');
+    var r = nk.storageRead([{ collection: EV_COLLECTION, key: ch.id + '_' + of, userId: RX.SYSTEM_USER }]);
+    return JSON.stringify({ data: r.length ? r[0].value.data : '' });
 }
 // Accounts, profile, daily reward, wallet history and leaderboards.
 function rxAfterAuthEmail(ctx, logger, nk, data, request) {
@@ -4663,12 +4893,18 @@ function rpcGiftSend(ctx, logger, nk, payload) {
 var CT_BASE = 'https://haedirasso-star.github.io/rivalx/content/';
 var CT_IMG = CT_BASE + 'games/';
 var CT_AVATARS = ['fox', 'cat', 'bear', 'panda', 'robot', 'alien', 'ninja', 'astronaut', 'owl', 'tiger', 'frog', 'penguin'];
+var CT_LAUNCH = {
+    pubgm: ['com.tencent.ig', 'https://play.google.com/store/apps/details?id=com.tencent.ig'],
+    pool8: ['com.miniclip.eightballpool', 'https://play.google.com/store/apps/details?id=com.miniclip.eightballpool'],
+};
 function ctGame(id, name_ar, name_en, modes, description_ar, description_en, steps_ar, steps_en) {
     return {
         id: id, name_ar: name_ar, name_en: name_en, type: 'challenge', enabled: true,
         icon: CT_IMG + id + '/icon.png', poster: CT_IMG + id + '/poster.jpg', banner: CT_IMG + id + '/background.jpg',
         modes: modes, stakes: [50, 100, 250, 500, 1000],
         description_ar: description_ar, description_en: description_en, steps_ar: steps_ar, steps_en: steps_en,
+        video: '', gallery: [],
+        android_package: CT_LAUNCH[id] ? CT_LAUNCH[id][0] : '', store_url: CT_LAUNCH[id] ? CT_LAUNCH[id][1] : '',
     };
 }
 function ctMode(id, name_ar, name_en, players) {
@@ -4903,6 +5139,22 @@ function ctValidate(c) {
         for (var st = 0; st < steps.length; st++)
             if (typeof steps[st] !== 'string' || steps[st].length > 400)
                 throw rxError(ERR.INVALID, 'game ' + g.id + ': each step is text up to 400 letters');
+        // media: a promo video, a photo gallery (e.g. the maps), and how to open the game itself
+        if (!ctHttpsOrEmpty(g.video))
+            throw rxError(ERR.INVALID, 'game ' + g.id + ': the video must be an https link');
+        var gal = g.gallery || [];
+        if (gal.length > 30)
+            throw rxError(ERR.INVALID, 'game ' + g.id + ': 30 gallery pictures at most');
+        for (var gi = 0; gi < gal.length; gi++) {
+            if (!gal[gi] || !ctHttpsOrEmpty(gal[gi].url) || !gal[gi].url)
+                throw rxError(ERR.INVALID, 'game ' + g.id + ': gallery pictures must be https links');
+            if (String(gal[gi].caption_ar || '').length > 120 || String(gal[gi].caption_en || '').length > 120)
+                throw rxError(ERR.INVALID, 'game ' + g.id + ': captions up to 120 letters');
+        }
+        if (g.android_package && !/^[a-zA-Z0-9_.]{3,120}$/.test(String(g.android_package)))
+            throw rxError(ERR.INVALID, 'game ' + g.id + ': android package looks wrong');
+        if (!ctHttpsOrEmpty(g.store_url))
+            throw rxError(ERR.INVALID, 'game ' + g.id + ': store link must be https');
         var stakes = g.stakes || [];
         for (var s = 0; s < stakes.length; s++)
             if (!rxStakeAllowed(Number(stakes[s])))
@@ -4914,9 +5166,10 @@ function ctValidate(c) {
             throw rxError(ERR.INVALID, 'avatars: id (lowercase) and an https image each');
     }
     var banners = c.banners || [];
-    for (var b = 0; b < banners.length; b++)
-        if (!ctHttpsOrEmpty(banners[b].image))
-            throw rxError(ERR.INVALID, 'banner images must be https links');
+    for (var b = 0; b < banners.length; b++) {
+        if (!ctHttpsOrEmpty(banners[b].image) || !ctHttpsOrEmpty(banners[b].video))
+            throw rxError(ERR.INVALID, 'banner images and videos must be https links');
+    }
 }
 function rpcContentGet(ctx, logger, nk, payload) {
     rxRequireUser(ctx);
@@ -5208,6 +5461,7 @@ function rpcStaffDisable(ctx, logger, nk, payload) {
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
     rxEnsureLeaderboards(nk, logger);
+    lvEnsureBoards(nk, logger);
     initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
     initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);
     initializer.registerBeforeAuthenticateDevice(axBlockOtherAuth);
@@ -5222,6 +5476,10 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('profile_update', rpcProfileUpdate);
     initializer.registerRpc('wallet_ledger', rpcWalletLedger);
     initializer.registerRpc('leaderboard', rpcLeaderboard);
+    initializer.registerRpc('matches_live', rpcMatchesLive);
+    initializer.registerRpc('evidence_upload', rpcEvidenceUpload);
+    initializer.registerRpc('evidence_get', rpcEvidenceGet);
+    initializer.registerRpc('top_players', rpcTopPlayers);
     initializer.registerRpc('challenge_create', rpcChallengeCreate);
     initializer.registerRpc('challenge_list', rpcChallengeList);
     initializer.registerRpc('challenge_get', rpcChallengeGet);

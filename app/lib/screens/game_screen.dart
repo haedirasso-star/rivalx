@@ -10,6 +10,8 @@ import '../tawla/tawla_entry.dart';
 import '../cards/cards_entry.dart';
 import '../discs/discs_entry.dart';
 import '../widgets/common.dart';
+import '../widgets/live.dart';
+import '../widgets/media.dart';
 import 'arena_screen.dart';
 import 'challenge_screen.dart';
 import 'search_screen.dart';
@@ -29,6 +31,8 @@ class _GameScreenState extends State<GameScreen> {
   int _level = 1;
   bool _busy = false;
   List<Map<String, dynamic>> _open = [];
+  List<Map<String, dynamic>> _live = [];
+  List<Map<String, dynamic>> _top = [];
 
   @override
   void initState() {
@@ -40,9 +44,16 @@ class _GameScreenState extends State<GameScreen> {
 
   Future<void> _load() async {
     try {
-      final res = await AppScope.read(context).rpc('challenge_list', {'filter': 'open', 'game': widget.gameId});
+      final app = AppScope.read(context);
+      final res = await app.rpc('challenge_list', {'filter': 'open', 'game': widget.gameId});
+      final live = await loadLive(app, game: widget.gameId);
+      final top = await loadTop(app, game: widget.gameId);
       if (!mounted) return;
-      setState(() => _open = (res['challenges'] as List).cast<Map<String, dynamic>>().where((c) => c['isMine'] != true).toList());
+      setState(() {
+        _open = (res['challenges'] as List).cast<Map<String, dynamic>>().where((c) => c['isMine'] != true).toList();
+        _live = live;
+        _top = top;
+      });
     } catch (_) {}
   }
 
@@ -127,7 +138,7 @@ class _GameScreenState extends State<GameScreen> {
             SizedBox(
               height: 300 + top,
               child: Stack(fit: StackFit.expand, children: [
-                NetImage(g.background),
+                if (g.video.isNotEmpty) PromoVideo(url: g.video, fallback: g.background) else DriftImage(url: g.background),
                 const DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -164,6 +175,67 @@ class _GameScreenState extends State<GameScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (g.description(ar).isNotEmpty) Text(g.description(ar), style: RxText.body(15, color: fade(RxColors.bone, 0.85))),
                 const SizedBox(height: RxSpace.xl),
+                if (g.gallery.isNotEmpty) ...[
+                  SectionLabel(s.t('gallery')),
+                  SizedBox(
+                    height: 120,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: g.gallery.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 10),
+                      itemBuilder: (_, i) {
+                        final p = g.gallery[i];
+                        final cap = (ar ? p['caption_ar'] : p['caption_en'])?.isNotEmpty == true ? (ar ? p['caption_ar']! : p['caption_en']!) : (p['caption_ar'] ?? '');
+                        return GestureDetector(
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => GalleryViewer(start: i, items: [
+                              for (final q in g.gallery) StoryItem(url: q['url']!, caption: (ar ? q['caption_ar'] : q['caption_en'])?.isNotEmpty == true ? (ar ? q['caption_ar']! : q['caption_en']!) : (q['caption_ar'] ?? '')),
+                            ]),
+                          )),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              width: 180,
+                              child: Stack(fit: StackFit.expand, children: [
+                                NetImage(p['url']!),
+                                if (cap.isNotEmpty)
+                                  Align(
+                                    alignment: Alignment.bottomCenter,
+                                    child: Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.fromLTRB(10, 16, 10, 8),
+                                      decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xCC000000)])),
+                                      child: Text(cap, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12, weight: FontWeight.w800)),
+                                    ),
+                                  ),
+                              ]),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: RxSpace.xl),
+                ],
+                if (_live.isNotEmpty) ...[
+                  Row(children: [const LiveDot(size: 7), const SizedBox(width: 4), Text(s.t('live_now'), style: RxText.display(18))]),
+                  const SizedBox(height: RxSpace.s),
+                  SizedBox(
+                    height: 160,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _live.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 10),
+                      itemBuilder: (_, i) => LiveMatchCard(match: _live[i], width: 240),
+                    ),
+                  ),
+                  const SizedBox(height: RxSpace.xl),
+                ],
+                if (!practice && _top.isNotEmpty) ...[
+                  SectionLabel(s.t('top_week')),
+                  TopPlayers(players: _top),
+                  const SizedBox(height: RxSpace.xl),
+                ],
 
                 if (g.inApp) ...[
                   SectionLabel(s.t('dom_practice_title')),

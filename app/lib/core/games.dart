@@ -13,6 +13,21 @@ class GameInfo {
 
   /// Only for fun against the computer: no UT challenge (a game of pure luck).
   bool get practiceOnly => raw['practice_only'] == true || id == 'discs3';
+
+  /// Promo video (mp4) and the photo gallery set in the control panel.
+  String get video => raw['video'] as String? ?? '';
+  List<Map<String, String>> get gallery => [
+        for (final g in (raw['gallery'] as List? ?? const []))
+          if (g is Map && (g['url'] ?? '') != '') {'url': '${g['url']}', 'caption_ar': '${g['caption_ar'] ?? ''}', 'caption_en': '${g['caption_en'] ?? ''}'}
+      ];
+
+  /// How to open the game itself on the phone (external games).
+  String get androidPackage => (raw['android_package'] as String?)?.isNotEmpty == true ? raw['android_package'] as String : (_launch[id]?[0] ?? '');
+  String get storeUrl => (raw['store_url'] as String?)?.isNotEmpty == true ? raw['store_url'] as String : (_launch[id]?[1] ?? '');
+  static const _launch = {
+    'pubgm': ['com.tencent.ig', 'https://play.google.com/store/apps/details?id=com.tencent.ig'],
+    'pool8': ['com.miniclip.eightballpool', 'https://play.google.com/store/apps/details?id=com.miniclip.eightballpool'],
+  };
   String get icon => raw['icon'] as String? ?? '';
   String get poster => raw['poster'] as String? ?? '';
   String get background => raw['banner'] as String? ?? '';

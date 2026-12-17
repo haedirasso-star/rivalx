@@ -286,7 +286,10 @@ class CardView {
         roundDouble = j['roundDouble'] == true,
         winner = (j['winner'] as num?)?.toInt() ?? -1,
         last = j['last'] is Map ? CdLast.fromJson(j['last'] as Map) : null,
-        moveNo = (j['moveNo'] as num?)?.toInt() ?? 0;
+        moveNo = (j['moveNo'] as num?)?.toInt() ?? 0,
+        spectator = j['spectator'] == true,
+        watchers = (j['watchers'] as num?)?.toInt() ?? 0,
+        handCounts = _ints(j['handCounts'] ?? const []);
 
   final int seat;
   final String variant;
@@ -308,9 +311,12 @@ class CardView {
   final int winner;
   final CdLast? last;
   final int moveNo;
+  final bool spectator;
+  final int watchers;
+  final List<int> handCounts;
 
   int get other => 1 - seat;
-  bool get myTurn => turn == seat && (phase == 'draw' || phase == 'play');
+  bool get myTurn => !spectator && turn == seat && (phase == 'draw' || phase == 'play');
   bool get isKonkan => variant == 'kon';
   bool get roundEnded => phase == 'round_over' || phase == 'game_over' || phase == 'match_over';
   int? get topDiscard => discard.isEmpty ? null : discard.last;

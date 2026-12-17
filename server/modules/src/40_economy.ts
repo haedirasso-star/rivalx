@@ -145,6 +145,7 @@ function rxSettle(
       logger.error('rating update failed for %s: %s', ref, String(e));
     }
   }
+  lvRecordWin(nk, logger, game, winnerId, prize);
   logger.info('settled %s game=%s stake=%d winner=%s prize=%d', ref, game, stake, winnerId, prize);
   return prize;
 }

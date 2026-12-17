@@ -69,6 +69,8 @@ class DominoView {
     required this.canDraw,
     required this.canPass,
     required this.moveNo,
+    this.spectator = false,
+    this.watchers = 0,
   });
 
   final int seat;
@@ -98,8 +100,11 @@ class DominoView {
   final bool canDraw;
   final bool canPass;
   final int moveNo;
+  /// Watching someone else's match: nothing can be played.
+  final bool spectator;
+  final int watchers;
 
-  bool get myTurn => phase == 'play' && turn == seat;
+  bool get myTurn => !spectator && phase == 'play' && turn == seat;
   int get other => 1 - seat;
 
   static DominoView fromJson(Map<String, dynamic> j) {
@@ -144,6 +149,8 @@ class DominoView {
       canDraw: j['canDraw'] == true,
       canPass: j['canPass'] == true,
       moveNo: (j['moveNo'] as num?)?.toInt() ?? 0,
+      spectator: j['spectator'] == true,
+      watchers: (j['watchers'] as num?)?.toInt() ?? 0,
     );
   }
 }

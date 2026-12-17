@@ -50,5 +50,8 @@ if ios.exists():
     plist = ROOT / "ios/Runner/Info.plist"
     p = plist.read_text()
     p = re.sub(r"(<key>CFBundleDisplayName</key>\s*<string>)[^<]*", r"\1RivalX", p)
+    # picking the result screenshot from the photo library
+    if "NSPhotoLibraryUsageDescription" not in p:
+        p = p.replace("<dict>", "<dict>\n\t<key>NSPhotoLibraryUsageDescription</key>\n\t<string>RivalX uses a screenshot of your match result as evidence.</string>", 1)
     plist.write_text(p)
     print("iOS: icons + name")

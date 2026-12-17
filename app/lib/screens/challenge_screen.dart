@@ -1,4 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:android_intent_plus/android_intent.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,6 +30,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
   Timer? _poll;
   final _evidence = TextEditingController();
   final _note = TextEditingController();
+  Uint8List? _shot; // the result screenshot picked from the phone
 
   @override
   void initState() {
@@ -71,11 +78,48 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
-  void _report(bool iWon) {
+  /// Opens the game itself (PUBG, 8 Ball...) on the phone, or its store page if missing.
+  Future<void> _openGame(String gameId) async {
+    final g = AppScope.read(context).game(gameId);
+    if (g == null) return;
+    HapticFeedback.mediumImpact();
+    if (g.androidPackage.isNotEmpty && Theme.of(context).platform == TargetPlatform.android) {
+      try {
+        await AndroidIntent(action: 'action_main', package: g.androidPackage, category: 'android.intent.category.LAUNCHER', flags: const [268435456]).launch();
+        return;
+      } catch (_) {}
+    }
+    if (g.storeUrl.isNotEmpty) await launchUrl(Uri.parse(g.storeUrl), mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _pickShot() async {
+    final f = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1080, imageQuality: 60);
+    if (f == null) return;
+    final bytes = await f.readAsBytes();
+    if (mounted) setState(() => _shot = bytes);
+  }
+
+  Future<void> _report(bool iWon) async {
+    final app = AppScope.read(context);
     final link = _evidence.text.trim();
-    _act('challenge_report', {
+    var stored = false;
+    if (_shot != null) {
+      setState(() => _busy = true);
+      try {
+        await app.rpc('evidence_upload', {'id': widget.id, 'data': base64Encode(_shot!)});
+        stored = true;
+      } catch (e) {
+        if (mounted) {
+          showError(context, e);
+          setState(() => _busy = false);
+        }
+        return;
+      }
+    }
+    await _act('challenge_report', {
       'winner': iWon ? 'me' : 'opponent',
-      if (link.isNotEmpty) 'evidenceUrl': link,
+      if (stored) 'evidenceStored': true,
+      if (!stored && link.isNotEmpty) 'evidenceUrl': link,
       if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
     });
   }
@@ -137,6 +181,12 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
         RxButton(label: s.t('cancel_challenge'), secondary: true, loading: _busy, onPressed: () => _act('challenge_cancel', {})),
       ],
 
+      if (status == 'live' && isPlayer && (AppScope.read(context).game(c['game'] as String)?.storeUrl.isNotEmpty ?? false)) ...[
+        RxButton(label: s.t('open_game'), onPressed: () => _openGame(c['game'] as String)),
+        const SizedBox(height: 6),
+        Text(s.t('open_game_hint'), textAlign: TextAlign.center, style: RxText.body(12, color: RxColors.muted)),
+        const SizedBox(height: RxSpace.l),
+      ],
       if (status == 'live' && c['room'] != null) ...[
         SectionLabel(s.t('room')),
         Panel(
@@ -153,11 +203,41 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
 
       if (status == 'live' && isPlayer && myReport == null) ...[
         SectionLabel(s.t('report_title')),
-        TextField(
-          controller: _evidence,
-          keyboardType: TextInputType.url,
-          style: RxText.body(14),
-          decoration: InputDecoration(hintText: s.t('evidence')),
+        GestureDetector(
+          onTap: _pickShot,
+          child: Container(
+            height: _shot == null ? 92 : 220,
+            decoration: BoxDecoration(
+              color: RxColors.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: _shot == null ? RxColors.line : RxColors.win, width: 1.4),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: _shot == null
+                ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    const Icon(Icons.add_photo_alternate_rounded, color: RxColors.flare, size: 30),
+                    const SizedBox(width: 10),
+                    Flexible(child: Text(s.t('add_screenshot'), style: RxText.body(14, weight: FontWeight.w800))),
+                  ])
+                : Stack(fit: StackFit.expand, children: [
+                    Image.memory(_shot!, fit: BoxFit.cover),
+                    Align(
+                      alignment: AlignmentDirectional.topEnd,
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: CircleAvatar(
+                          radius: 16,
+                          backgroundColor: const Color(0xCC000000),
+                          child: IconButton(
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(Icons.close_rounded, size: 18, color: Colors.white),
+                            onPressed: () => setState(() => _shot = null),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ]),
+          ),
         ),
         const SizedBox(height: RxSpace.s),
         TextField(controller: _note, maxLength: 280, style: RxText.body(14), decoration: InputDecoration(hintText: s.t('note'))),

@@ -51,9 +51,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     if (name == null || name.isEmpty || !mounted) return;
+    final app = AppScope.read(context);
     try {
-      await AppScope.read(context).rpc('profile_update', {'username': name});
-      await AppScope.read(context).refreshProfile();
+      await app.rpc('profile_update', {'username': name});
+      await app.refreshProfile();
     } catch (e) {
       if (mounted) showError(context, e);
     }

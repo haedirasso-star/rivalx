@@ -108,10 +108,11 @@ class _LudoScreenState extends State<LudoScreen> with TickerProviderStateMixin {
   Future<void> _reconnect() async {
     if (_finished || !mounted) return;
     setState(() => _offline = true);
+    final app = AppScope.read(context);
     for (var attempt = 0; attempt < 6 && mounted && !_finished; attempt++) {
       await Future.delayed(Duration(seconds: 1 + attempt * 2));
       try {
-        _socket = await AppScope.read(context).socket();
+        _socket = await app.socket();
         _listen();
         await _socket.joinMatch(widget.matchId);
         if (mounted) setState(() => _offline = false);

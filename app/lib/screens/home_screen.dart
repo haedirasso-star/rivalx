@@ -40,9 +40,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _claim() async {
     setState(() => _claiming = true);
+    final app = AppScope.read(context);
     try {
-      await AppScope.read(context).rpc('daily_claim');
-      await AppScope.read(context).refreshProfile();
+      await app.rpc('daily_claim');
+      await app.refreshProfile();
     } catch (e) {
       if (mounted) showError(context, e);
     }

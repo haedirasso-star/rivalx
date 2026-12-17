@@ -23,6 +23,23 @@ if man.exists():
     for d in (B / "android").iterdir():
         if d.is_dir():
             shutil.copytree(d, res / d.name, dirs_exist_ok=True)
+    # Android lint "vital" checks crash inside a plugin (webview) on this toolchain; they are
+    # advisory, so skip them in release builds. Flutter's own analysis still runs.
+    for name in ("build.gradle.kts", "build.gradle"):
+        g = ROOT / "android" / name
+        if g.exists():
+            t = g.read_text()
+            if "lintVital" not in t:
+                t += (
+                    "\n// RivalX: skip Android lint vital checks in release builds\n"
+                    "gradle.projectsEvaluated {\n"
+                    "    allprojects {\n"
+                    "        tasks.matching { it.name.startsWith(\"lintVital\") }.configureEach { enabled = false }\n"
+                    "    }\n"
+                    "}\n"
+                )
+                g.write_text(t)
+            break
     print("Android: manifest + icons")
 
 # iOS icons and display name

@@ -59,6 +59,7 @@ function chView(ch: Challenge, viewerId: string, admin: boolean): { [k: string]:
   return {
     id: ch.id,
     game: ch.game,
+    mode: ch.mode || '',
     stake: ch.stake,
     prize: rxPrize(ch.stake, 2),
     status: ch.status,
@@ -102,8 +103,8 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   var game = String(req.game || '');
   var stake = parseInt(req.stake, 10);
   rxRequireVerified(nk, userId);
-  if (!RX_GAMES[game] || RX_GAMES[game].mode !== 'challenge') throw rxError(ERR.INVALID, 'game not available for challenges');
   if (!rxStakeAllowed(stake)) throw rxError(ERR.INVALID, 'stake not allowed');
+  var picked = ctCheckChallenge(nk, game, String(req.mode || ''), stake);
   if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES) throw rxError(ERR.PERMISSION, 'trust score too low');
 
   var open = 0;
@@ -124,6 +125,7 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   var ch: Challenge = {
     id: id,
     game: game,
+    mode: picked.mode ? picked.mode.id : '',
     stake: stake,
     status: 'open',
     creatorId: userId,

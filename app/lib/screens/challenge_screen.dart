@@ -75,7 +75,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
     final s = context.s;
     final c = _c;
     return Scaffold(
-      appBar: AppBar(title: Text(c == null ? '' : s.gameName(c['game'] as String))),
+      appBar: AppBar(title: Text(c == null ? '' : gameLabel(context, c['game'] as String))),
       body: c == null
           ? const Center(child: CircularProgressIndicator(color: RxColors.flare, strokeWidth: 2))
           : ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.s, RxSpace.l, RxSpace.xxl), children: _content(c)),

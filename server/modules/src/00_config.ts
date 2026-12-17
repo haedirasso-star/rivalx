@@ -42,12 +42,12 @@ var RX = {
 //  level 2 = official API (none connected yet)
 //  level 3 = played outside, judged by both players' reports + evidence + referee
 var RX_GAMES: { [id: string]: { name: string; level: number; mode: string; players: number } } = {
+  // ludo: the realtime engine stays on the server but is not offered in the app.
   ludo: { name: 'Ludo', level: 1, mode: 'realtime', players: 2 },
-  domino: { name: 'Domino', level: 1, mode: 'coming_soon', players: 2 },
-  cards: { name: 'Cards', level: 1, mode: 'coming_soon', players: 4 },
   pubgm: { name: 'PUBG Mobile', level: 3, mode: 'challenge', players: 2 },
-  efootball: { name: 'eFootball', level: 3, mode: 'challenge', players: 2 },
-  freefire: { name: 'Free Fire', level: 3, mode: 'challenge', players: 2 },
+  cs2: { name: 'Counter-Strike 2', level: 3, mode: 'challenge', players: 2 },
+  pool8: { name: '8 Ball Pool', level: 3, mode: 'challenge', players: 2 },
+  cards51: { name: 'Cards 51', level: 3, mode: 'challenge', players: 2 },
 };
 
 // Realtime match op codes (the Flutter app uses the same numbers).

@@ -1,111 +1,91 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../core/app_state.dart';
+import '../core/games.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
-import 'arena_screen.dart';
-import 'match_flow_screen.dart';
+import 'game_screen.dart';
 
-/// Pick a game and an entry, then find an opponent.
-class PlayScreen extends StatefulWidget {
+/// Play tab: every game the control panel has switched on, as a large poster.
+class PlayScreen extends StatelessWidget {
   const PlayScreen({super.key});
-  @override
-  State<PlayScreen> createState() => _PlayScreenState();
-}
-
-class _PlayScreenState extends State<PlayScreen> {
-  static const _stakes = [0, 50, 100, 250, 500, 1000];
-  int _stake = 50;
-
-  static const _games = [
-    ('ludo', 1, true),
-    ('domino', 1, false),
-    ('cards', 1, false),
-    ('pubgm', 3, true),
-    ('efootball', 3, true),
-    ('freefire', 3, true),
-  ];
 
   @override
   Widget build(BuildContext context) {
     final s = context.s;
     final app = AppScope.of(context);
-    final prize = _stake * 2 - (_stake * 2 * 10 ~/ 100);
+    final games = app.games;
     return SafeArea(
-      child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.l, RxSpace.l, RxSpace.xxl), children: [
-        Text(s.t('nav_play'), style: RxText.display(30)),
-        const SizedBox(height: RxSpace.xl),
-        SectionLabel(s.t('entry')),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final v in _stakes)
-            GestureDetector(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() => _stake = v);
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: _stake == v ? RxColors.bone : RxColors.surface,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: _stake == v ? RxColors.bone : RxColors.line),
+      child: RefreshIndicator(
+        color: RxColors.flare,
+        backgroundColor: RxColors.surface,
+        onRefresh: app.refreshContent,
+        child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.l, RxSpace.l, RxSpace.xxl), children: [
+          Text(s.t('games_title_all'), style: RxText.display(30)),
+          const SizedBox(height: 6),
+          Text(s.t('games_sub'), style: RxText.body(13, color: RxColors.muted)),
+          const SizedBox(height: RxSpace.l),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: RxSpace.m,
+            crossAxisSpacing: RxSpace.m,
+            childAspectRatio: 0.8,
+            children: [for (final g in games) GamePoster(game: g)],
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Poster card (4:5) that opens the game page.
+class GamePoster extends StatelessWidget {
+  const GamePoster({super.key, required this.game, this.width});
+  final GameInfo game;
+  final double? width;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => GameScreen(gameId: game.id))),
+      child: SizedBox(
+        width: width,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Stack(fit: StackFit.expand, children: [
+            NetImage(game.poster),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.35, 1],
+                  colors: [Color(0x000E0F11), Color(0xF20E0F11)],
                 ),
-                child: Text(v == 0 ? s.t('free') : '$v',
-                    style: RxText.mono(15, color: _stake == v ? RxColors.ink : RxColors.bone)),
               ),
             ),
-        ]),
-        const SizedBox(height: RxSpace.m),
-        Row(children: [
-          Text('${s.t('prize')}  ', style: RxText.body(13, color: RxColors.muted)),
-          CoinAmount(prize, size: 14),
-          const Spacer(),
-          Text('${s.t('coins')}: ', style: RxText.body(13, color: RxColors.muted)),
-          CoinAmount(app.coins, size: 14),
-        ]),
-        const SizedBox(height: RxSpace.xl),
-        SectionLabel(s.t('choose_game')),
-        for (final g in _games)
-          Padding(
-            padding: const EdgeInsets.only(bottom: RxSpace.s),
-            child: Panel(
-              accent: g.$1 == 'ludo' ? RxColors.flare : null,
-              onTap: !g.$3
-                  ? null
-                  : () {
-                      if (g.$2 == 1) {
-                        if (app.coins < _stake) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t('not_enough'))));
-                          return;
-                        }
-                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => MatchFlowScreen(game: g.$1, stake: _stake)));
-                      } else {
-                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => ArenaScreen(initialGame: g.$1, standalone: true)));
-                      }
-                    },
-              child: Row(children: [
-                GameGlyph(g.$1),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(s.gameName(g.$1), style: RxText.display(16)),
-                    const SizedBox(height: 2),
-                    Text(g.$2 == 1 ? s.t('fair_1') : s.t('external_hint'),
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12, color: RxColors.muted)),
-                  ]),
-                ),
-                const SizedBox(width: 8),
-                if (!g.$3)
-                  Text(s.t('coming_soon'), style: RxText.label())
-                else
-                  Icon(Directionality.of(context) == TextDirection.rtl ? Icons.chevron_left : Icons.chevron_right, color: RxColors.muted),
+            DecoratedBox(
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x22FFFFFF))),
+            ),
+            PositionedDirectional(
+              start: 12,
+              end: 12,
+              bottom: 12,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                GameGlyph(game.id, size: 34),
+                const SizedBox(height: 8),
+                Text(game.name(s.isAr), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(16)),
+                const SizedBox(height: 2),
+                Text(s.t('start_challenge'), style: RxText.body(11, color: RxColors.flare, weight: FontWeight.w700)),
               ]),
             ),
-          ),
-      ]),
+          ]),
+        ),
+      ),
     );
   }
 }

@@ -22,7 +22,10 @@
   .muted{color:var(--muted)}
   .ltr{direction:ltr;unicode-bidi:isolate}
   /* layout */
-  .app{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
+  .app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+  main{min-width:0}
+  .eq{overflow-wrap:anywhere}
+  input,select,textarea{max-width:100%}
   aside{border-inline-end:1px solid var(--line);padding:20px 14px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px}
   .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px}
   .brand b{font-family:var(--display);font-size:24px;letter-spacing:.5px;direction:ltr}
@@ -79,7 +82,30 @@
   .chip.on{border-color:var(--flare);color:var(--flare);background:color-mix(in srgb,var(--flare) 12%,transparent)}
   .eq{font-family:var(--mono);direction:ltr;text-align:center;font-size:14px;color:var(--muted);padding:10px}
   .hide{display:none!important}
-  @media (max-width:900px){.app{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:row;flex-wrap:wrap}.who{display:none}.g4,.g3{grid-template-columns:repeat(2,1fr)}main{padding:18px}}
+  .tbl{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:var(--radius)}
+  .tbl table{min-width:640px}
+  .preview{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);min-height:300px;background:#000 center/cover no-repeat}
+  .preview .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,15,17,.15) 0%,rgba(14,15,17,.75) 55%,#0E0F11 100%)}
+  .preview .in{position:relative;padding:18px;display:flex;flex-direction:column;gap:10px;justify-content:flex-end;min-height:300px}
+  .preview .ic{width:56px;height:56px;border-radius:14px;object-fit:cover;border:1px solid rgba(255,255,255,.15)}
+  .preview ol{margin:0;padding-inline-start:18px;font-size:13px;color:#d9d4ca}
+  .mobilebar{display:none}
+  @media (max-width:900px){
+    .app{grid-template-columns:minmax(0,1fr)}
+    html,body{overflow-x:hidden}
+    aside{min-width:0}
+    [data-m]{width:auto!important;flex:1 1 120px!important}
+    aside{position:sticky;top:0;z-index:4;height:auto;flex-direction:row;align-items:center;gap:0;padding:8px 10px;background:var(--ink);border-inline-end:0;border-bottom:1px solid var(--line)}
+    .brand{padding:0 4px 0 10px}.brand .badge{display:none}
+    nav{display:flex;overflow-x:auto;gap:2px;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+    nav button{white-space:nowrap;padding:8px 10px;font-size:14px}
+    nav button.on{box-shadow:inset 0 -3px 0 var(--flare)}
+    .who{display:none}.mobilebar{display:flex}
+    .g4,.g3,.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+    main{padding:16px}h1{font-size:22px}.v{font-size:21px}
+    .drawer .panel{width:100%;padding:16px}
+  }
+  @media (max-width:520px){.g3,.g2{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -103,6 +129,7 @@
   <aside>
     <div class="brand"><b>RIVAL<span>X</span></b><span class="badge gold">ADMIN</span></div>
     <nav id="nav"></nav>
+    <button class="btn ghost mobilebar" id="logout2" style="margin-inline-start:auto;padding:8px 10px">خروج</button>
     <div class="who"><div id="whoName" class="ltr"></div><div id="whoRoles" class="muted"></div>
       <button class="btn ghost" id="logout" style="margin-top:10px;width:100%">خروج</button></div>
   </aside>
@@ -117,7 +144,7 @@
 // ───────────────────────── state & API ─────────────────────────
 const DEFAULT_KEY = 'rvx_688211901afc60456103ad4dea834506';
 const S = {
-  server: localStorage.getItem('rx.server') || 'http://127.0.0.1:7350',
+  server: localStorage.getItem('rx.server') || (location.protocol === 'https:' ? '' : 'http://127.0.0.1:7350'),
   key: localStorage.getItem('rx.key') || DEFAULT_KEY,
   token: sessionStorage.getItem('rx.token') || '',
   me: null, content: null, contentVersion: null, cur: 'UT',
@@ -180,7 +207,8 @@ async function login() {
     localStorage.setItem('rx.server', server); localStorage.setItem('rx.key', key); sessionStorage.setItem('rx.token', data.token);
     await boot();
   } catch (e) {
-    toast(e.message === 'Failed to fetch' ? 'تعذّر الوصول إلى الخادم' : e.message, true);
+    const mixed = location.protocol === 'https:' && server.startsWith('http:');
+    toast(mixed ? 'هذه الصفحة آمنة (https)، لذلك يجب أن يبدأ عنوان الخادم بـ https://' : e.message === 'Failed to fetch' ? 'تعذّر الوصول إلى الخادم' : e.message, true);
   } finally { $('#lBtn').disabled = false; }
 }
 
@@ -268,10 +296,10 @@ RENDER.overview = async () => {
 
 function auditTable(entries) {
   if (!entries.length) return '<div class="card empty">لا توجد عمليات بعد</div>';
-  return `<table><thead><tr><th>الوقت</th><th>العملية</th><th>الحساب</th><th>المبلغ</th><th>السبب</th><th>بواسطة</th></tr></thead><tbody>
+  return `<div class="tbl"><table><thead><tr><th>الوقت</th><th>العملية</th><th>الحساب</th><th>المبلغ</th><th>السبب</th><th>بواسطة</th></tr></thead><tbody>
     ${entries.map((e) => `<tr><td class="mono ltr">${when(e.at)}</td><td>${esc(KIND_AR[e.kind] || e.kind)}</td><td class="ltr">${esc(e.username || '—')}</td>
       <td class="num">${e.amount ? coin(e.amount, true) : '—'}</td><td>${esc(e.note || '')}</td><td class="ltr">${esc(e.byName || '')}</td></tr>`).join('')}
-  </tbody></table>`;
+  </tbody></table></div>`;
 }
 
 // Users
@@ -282,10 +310,10 @@ RENDER.users = async () => {
     <div id="ures" style="margin-top:16px"></div>`;
   const run = async () => {
     const r = await call('admin_user_search', { query: $('#uq').value.trim() });
-    $('#ures').innerHTML = !r.users.length ? '<div class="card empty">لا نتائج</div>' : `<table><thead><tr><th>المستخدم</th><th>البريد</th><th>الرصيد</th><th>الحالة</th><th>التسجيل</th></tr></thead><tbody>
+    $('#ures').innerHTML = !r.users.length ? '<div class="card empty">لا نتائج</div>' : `<div class="tbl"><table><thead><tr><th>المستخدم</th><th>البريد</th><th>الرصيد</th><th>الحالة</th><th>التسجيل</th></tr></thead><tbody>
       ${r.users.map((u) => `<tr class="click" data-id="${esc(u.userId)}"><td class="ltr"><b>${esc(u.username)}</b></td><td class="ltr muted">${esc(u.email || '')}</td>
         <td class="num">${coin(u.coins)}</td><td>${u.banned ? '<span class="badge bad">محظور</span>' : '<span class="badge ok">نشط</span>'}</td><td class="mono ltr muted">${when(u.createdAt)}</td></tr>`).join('')}
-      </tbody></table>`;
+      </tbody></table></div>`;
     $('#ures').onclick = (e) => { const tr = e.target.closest('tr.click'); if (tr) userDrawer(tr.dataset.id); };
   };
   $('#ugo').onclick = run; $('#uq').onkeydown = (e) => e.key === 'Enter' && run();
@@ -344,11 +372,11 @@ async function userDrawer(id) {
 
 function challengeTable(list) {
   if (!list.length) return '<div class="card empty">لا تحديات</div>';
-  return `<table><thead><tr><th>اللعبة</th><th>اللاعبون</th><th>الدخول</th><th>الحالة</th><th>التاريخ</th></tr></thead><tbody>
+  return `<div class="tbl"><table><thead><tr><th>اللعبة</th><th>اللاعبون</th><th>الدخول</th><th>الحالة</th><th>التاريخ</th></tr></thead><tbody>
     ${list.map((c) => `<tr class="click" data-ch="${esc(c.id)}"><td>${esc(gameName(c.game))}</td>
       <td class="ltr">${esc(c.creator.username)} <span class="muted">vs</span> ${esc(c.opponent?.username || '—')}</td>
       <td class="num">${coin(c.stake)}</td><td><span class="badge ${STATUS_CLS[c.status] || ''}">${STATUS_AR[c.status] || c.status}</span></td><td class="mono ltr muted">${when(c.createdAt)}</td></tr>`).join('')}
-  </tbody></table>`;
+  </tbody></table></div>`;
 }
 
 // Challenges & disputes
@@ -479,6 +507,7 @@ RENDER.content = async () => {
         <div class="field" style="margin-top:10px"><label>رابط الصورة (https)</label><input data-b="${i}.image" class="ltr" value="${esc(b.image || '')}"></div>
         <div class="field"><label>العنوان بالعربي</label><input data-b="${i}.title_ar" value="${esc(b.title_ar || '')}"></div>
         <div class="field"><label>العنوان بالإنجليزي</label><input data-b="${i}.title_en" class="ltr" value="${esc(b.title_en || '')}"></div>
+        <div class="field"><label>عند الضغط يفتح لعبة</label><select data-b="${i}.link"><option value="">لا شيء</option>${draft.games.map((g) => `<option value="game:${esc(g.id)}" ${b.link === 'game:' + g.id ? 'selected' : ''}>${esc(g.name_ar)}</option>`).join('')}</select></div>
         <button class="btn ghost" data-bdel="${i}">حذف</button></div>`).join('')}
         <button class="btn ghost" id="badd" style="align-self:start;height:48px">+ إضافة بانر</button></div>
       <h2>الألعاب</h2>
@@ -495,6 +524,13 @@ RENDER.content = async () => {
           <div class="field"><label>الاسم بالإنجليزي</label><input data-g="${gi}.name_en" class="ltr" value="${esc(g.name_en)}"></div>
           <div class="field"><label>النوع</label><select data-g="${gi}.type"><option value="challenge" ${g.type === 'challenge' ? 'selected' : ''}>تحدٍّ خارجي (ببجي وغيرها)</option><option value="realtime" ${g.type === 'realtime' ? 'selected' : ''}>داخل التطبيق (لودو وغيرها)</option></select></div>
         </div>
+        <div class="grid g2">
+          <div class="field"><label>شرح اللعبة بالعربي (يظهر تحت صفحة اللعبة)</label><textarea data-g="${gi}.description_ar">${esc(g.description_ar || '')}</textarea></div>
+          <div class="field"><label>Description (English)</label><textarea data-g="${gi}.description_en" class="ltr">${esc(g.description_en || '')}</textarea></div>
+          <div class="field"><label>خطوات دخول التحدي بالعربي (كل خطوة في سطر)</label><textarea data-steps="${gi}.steps_ar" style="min-height:170px">${esc((g.steps_ar || []).join('\n'))}</textarea></div>
+          <div class="field"><label>Challenge steps (English, one per line)</label><textarea data-steps="${gi}.steps_en" class="ltr" style="min-height:170px">${esc((g.steps_en || []).join('\n'))}</textarea></div>
+        </div>
+        <div class="field"><label>كيف تظهر في التطبيق</label><div class="preview" data-prev="${gi}"></div></div>
         <div class="field"><label>مبالغ الدخول المسموحة</label><div class="chips">${STAKES.map((v) => `<span class="chip ${(g.stakes || []).includes(v) ? 'on' : ''}" data-stake="${gi}:${v}">${v || 'مجاني'}</span>`).join('')}</div></div>
         <div class="field"><label>أنواع المباريات</label>
           ${(g.modes || []).map((m, mi) => `<div class="row" style="margin-bottom:6px">
@@ -505,14 +541,25 @@ RENDER.content = async () => {
             <button class="btn ghost" data-mdel="${gi}.${mi}">×</button></div>`).join('')}
           <button class="btn ghost" data-madd="${gi}" style="align-self:flex-start">+ نوع مباراة</button></div>
       </div>`).join('')}
-      <button class="btn sec" id="gadd">+ إضافة لعبة</button>`;
+      <div class="row"><button class="btn sec" id="gadd">+ إضافة لعبة</button><span class="muted" style="font-size:13px">لرفع صورة: ضعها في مجلد site/content على GitHub، أو أي رابط https.</span></div>`;
     bind();
+  };
+  const preview = (gi) => {
+    const g = draft.games[gi], el = $(`[data-prev="${gi}"]`); if (!el) return;
+    el.style.backgroundImage = g.banner ? `url("${g.banner.replace(/"/g, '')}")` : 'none';
+    el.innerHTML = `<div class="shade"></div><div class="in">
+      <div class="row">${g.icon ? `<img class="ic" src="${esc(g.icon)}" alt="">` : ''}<div><b style="font-size:20px">${esc(g.name_ar)}</b><div class="muted" style="font-size:12px">${(g.modes || []).map((m) => esc(m.name_ar)).join(' · ')}</div></div></div>
+      <div style="font-size:14px">${esc(g.description_ar || '')}</div>
+      <ol>${(g.steps_ar || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+      <div><span class="btn" style="display:inline-block">ابدأ تحدياً</span></div></div>`;
   };
   const setPath = (obj, path, val) => { const ks = path.split('.'); let o = obj; ks.slice(0, -1).forEach((k) => (o = o[k])); o[ks.at(-1)] = val; };
   const bind = () => {
     $('#main').querySelectorAll('[data-p]').forEach((el) => (el.oninput = () => setPath(draft, el.dataset.p, el.value.trim())));
-    $('#main').querySelectorAll('[data-b]').forEach((el) => (el.oninput = () => setPath(draft.banners, el.dataset.b, el.value.trim())));
-    $('#main').querySelectorAll('[data-g]').forEach((el) => (el.oninput = el.onchange = () => setPath(draft.games, el.dataset.g, el.type === 'checkbox' ? el.checked : el.value.trim())));
+    $('#main').querySelectorAll('[data-b]').forEach((el) => (el.oninput = el.onchange = () => setPath(draft.banners, el.dataset.b, el.value.trim())));
+    $('#main').querySelectorAll('[data-g]').forEach((el) => (el.oninput = el.onchange = () => { setPath(draft.games, el.dataset.g, el.type === 'checkbox' ? el.checked : el.value.trim()); preview(Number(el.dataset.g.split('.')[0])); }));
+    $('#main').querySelectorAll('[data-steps]').forEach((el) => (el.oninput = () => { const [gi, k] = el.dataset.steps.split('.'); draft.games[gi][k] = el.value.split('\n').map((x) => x.trim()).filter(Boolean); preview(Number(gi)); }));
+    draft.games.forEach((_, gi) => preview(gi));
     $('#main').querySelectorAll('[data-m]').forEach((el) => (el.oninput = () => setPath(draft.games, el.dataset.m.replace(/^(\d+)\./, '$1.modes.'), el.type === 'number' ? Number(el.value) : el.value.trim())));
     $('#main').querySelectorAll('[data-stake]').forEach((el) => (el.onclick = () => {
       const [gi, v] = el.dataset.stake.split(':').map(Number); const s = new Set(draft.games[gi].stakes || []);
@@ -522,7 +569,7 @@ RENDER.content = async () => {
     $('#main').querySelectorAll('[data-madd]').forEach((el) => (el.onclick = () => { const gi = Number(el.dataset.madd); (draft.games[gi].modes ||= []).push({ id: 'mode_' + (draft.games[gi].modes.length + 1), name_ar: '', name_en: '', players: 2 }); draw(); }));
     $('#main').querySelectorAll('[data-bdel]').forEach((el) => (el.onclick = () => { draft.banners.splice(Number(el.dataset.bdel), 1); draw(); }));
     $('#badd').onclick = () => { (draft.banners ||= []).push({ image: '', title_ar: '', title_en: '', link: '' }); draw(); };
-    $('#gadd').onclick = () => { const id = prompt('معرّف اللعبة بالإنجليزي (حروف صغيرة)، مثل callofduty'); if (!id) return; draft.games.push({ id, name_ar: id, name_en: id, type: 'challenge', enabled: false, icon: '', poster: '', banner: '', modes: [], stakes: [50, 100] }); draw(); };
+    $('#gadd').onclick = () => { const id = prompt('معرّف اللعبة بالإنجليزي (حروف صغيرة)، مثل callofduty'); if (!id) return; draft.games.push({ id, name_ar: id, name_en: id, type: 'challenge', enabled: false, icon: '', poster: '', banner: '', modes: [], stakes: [50, 100], description_ar: '', description_en: '', steps_ar: [], steps_en: [] }); draw(); };
     $('#csave').onclick = async () => {
       try { const r = await call('content_set', { content: draft, version: S.contentVersion }); S.contentVersion = r.version; S.content = JSON.parse(JSON.stringify(draft)); S.cur = draft.currency.code; toast('حُفظ. سيظهر في التطبيق عند فتحه.'); }
       catch (e) { toast(e.message, true); }
@@ -571,7 +618,7 @@ RENDER.audit = async () => {
 // ───────────────────────── start ─────────────────────────
 $('#lServer').value = S.server; $('#lKey').value = S.key;
 $('#lBtn').onclick = login; $('#lPass').onkeydown = (e) => e.key === 'Enter' && login();
-$('#logout').onclick = logout;
+$('#logout').onclick = logout; $('#logout2').onclick = logout;
 window.addEventListener('hashchange', () => S.me && go(location.hash.slice(1)));
 if (S.token) boot().catch(() => logout()); else logout();
 </script>

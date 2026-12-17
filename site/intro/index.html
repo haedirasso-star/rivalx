@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RivalX — Intro</title>
+<link rel="icon" href="data:,">
+<style>
+  @font-face{font-family:Anton;src:url(Anton-Regular.ttf) format('truetype');font-display:block}
+  :root{--ink:#0E0F11;--bone:#F2EEE6;--flare:#FF4A1C}
+  html,body{margin:0;height:100%;background:var(--ink);overflow:hidden}
+  #stage{position:fixed;inset:0;display:grid;place-items:center;overflow:hidden}
+  #glow{position:absolute;inset:-20%;background:radial-gradient(closest-side,rgba(255,74,28,.22),rgba(255,74,28,0) 70%);opacity:0}
+  #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+  #slash{position:absolute;left:50%;top:50%;width:160vmax;height:3px;background:linear-gradient(90deg,transparent,var(--flare) 30%,#ffd2c2 50%,var(--flare) 70%,transparent);
+         transform-origin:0 50%;filter:drop-shadow(0 0 10px var(--flare))}
+  #shake{position:relative}
+  #word{position:relative;font-family:Anton,Impact,sans-serif;font-size:min(30vw,22vh);line-height:1;letter-spacing:.01em;color:var(--bone);display:flex;direction:ltr;white-space:nowrap}
+  #word span{display:inline-block;will-change:transform,opacity,filter}
+  #word .x{color:var(--flare)}
+  .clip{display:inline-block;overflow:hidden;vertical-align:top}
+  #sweep{position:absolute;inset:0;display:flex;font-family:Anton,Impact,sans-serif;font-size:min(30vw,22vh);line-height:1;letter-spacing:.01em;direction:ltr;white-space:nowrap;color:transparent;
+         background:linear-gradient(100deg,transparent 40%,rgba(255,255,255,.95) 50%,transparent 60%) no-repeat;background-size:250% 100%;-webkit-background-clip:text;background-clip:text;pointer-events:none}
+  #bar{position:absolute;left:50%;height:4px;background:var(--flare);transform:translateX(-50%);top:calc(100% + min(3vw,2.6vh))}
+  #tag{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;text-align:center;top:calc(100% + min(6.5vw,5.6vh));font:600 min(3.4vw,2.6vh)/1 'Helvetica Neue',Arial,sans-serif;letter-spacing:.55em;color:#8A8F98;padding-left:.55em}
+  .spark{position:absolute;width:3px;border-radius:2px;background:linear-gradient(var(--flare),#ffd2c2);transform-origin:50% 100%}
+  #play{position:fixed;inset:0;display:grid;place-items:center;background:var(--ink);z-index:5;border:0;cursor:pointer;color:var(--bone);font:600 16px/1.6 system-ui,sans-serif}
+  #play b{display:block;width:84px;height:84px;margin:0 auto 14px;border-radius:50%;border:2px solid var(--flare);position:relative}
+  #play b:after{content:"";position:absolute;left:34px;top:26px;border-left:22px solid var(--flare);border-top:16px solid transparent;border-bottom:16px solid transparent}
+  #again{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:none;border:1px solid #2A2E33;color:#8A8F98;border-radius:6px;padding:10px 18px;font:600 14px system-ui;display:none;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="glow"></div>
+  <div id="slash"></div>
+  <div id="shake">
+    <div id="word"><span id="L0">R</span><span class="clip"><span id="L1">I</span></span><span class="clip"><span id="L2">V</span></span><span class="clip"><span id="L3">A</span></span><span class="clip"><span id="L4">L</span></span><span id="L5" class="x">X</span></div>
+    <div id="sweep">RIVALX</div>
+    <div id="bar"></div>
+    <div id="tag">THE ARENA IS YOURS</div>
+  </div>
+  <div id="flash"></div>
+</div>
+<button id="play"><div><b></b>اضغط لتشغيل المقدمة مع الصوت</div></button>
+<button id="again">إعادة</button>
+<audio id="snd" src="intro.m4a" preload="auto"></audio>
+<script>
+// One timeline, in seconds. The Flutter intro (app/lib/screens/intro_screen.dart) and the
+// sound (tools/intro/make_sound.py) use the same moments.
+const T = { slash: 0.0, r: 0.38, slide: 0.74, letters: [0.9, 1.02, 1.14, 1.26], x: 1.45, sweep: 1.6, bar: 1.72, tag: 1.92, end: 2.9 };
+const $ = (id) => document.getElementById(id);
+const clamp = (v) => Math.max(0, Math.min(1, v));
+const seg = (t, a, d) => clamp((t - a) / d);
+const outCubic = (p) => 1 - Math.pow(1 - p, 3);
+const outBack = (p) => { const c = 1.9; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+const outExpo = (p) => (p === 1 ? 1 : 1 - Math.pow(2, -10 * p));
+
+let rOffset = 0, sparks = [];
+function layout() {
+  // how far R must move so it sits in the middle of the screen on its own
+  const word = $('word').getBoundingClientRect(), r = $('L0').getBoundingClientRect();
+  rOffset = word.left + word.width / 2 - (r.left + r.width / 2);
+  sparks.forEach((s) => s.remove());
+  const x = $('L5').getBoundingClientRect(), sh = $('shake').getBoundingClientRect();
+  sparks = Array.from({ length: 10 }, (_, i) => {
+    const el = document.createElement('div'); el.className = 'spark';
+    el.style.left = (x.left - sh.left + x.width / 2 - 1.5) + 'px'; el.style.top = (x.top - sh.top + x.height / 2) + 'px';
+    el.dataset.a = (i / 10) * 360 + (i % 2 ? 12 : -8); el.dataset.len = 0.16 + (i % 3) * 0.05;
+    $('shake').appendChild(el); return el;
+  });
+}
+
+function render(t) {
+  const size = $('word').getBoundingClientRect().height;
+  // slash across the screen
+  const sIn = outExpo(seg(t, T.slash, 0.32)), sOut = seg(t, 0.36, 0.3);
+  $('slash').style.transform = `rotate(-28deg) translateX(-50%) scaleX(${sIn})`;
+  $('slash').style.opacity = 1 - sOut;
+  $('slash').style.height = (3 * (1 - sOut) + 0.5) + 'px';
+  // R lands in the centre, then slides to its place
+  const rp = seg(t, T.r, 0.16), slide = outCubic(seg(t, T.slide, 0.24));
+  $('L0').style.opacity = rp > 0 ? 1 : 0;
+  $('L0').style.filter = `blur(${(1 - rp) * 14}px)`;
+  $('L0').style.transform = `translateX(${rOffset * (1 - slide)}px) scale(${1 + (1 - outCubic(rp)) * 0.9})`;
+  // letters come out from behind R, one by one
+  T.letters.forEach((a, i) => {
+    const p = outCubic(seg(t, a, 0.18));
+    const el = $('L' + (i + 1));
+    el.style.transform = `translateX(${(-1.1 + 1.1 * p) * 100}%)`;
+    el.style.opacity = p > 0 ? 0.35 + 0.65 * p : 0;
+  });
+  // X slams in, sparks fly
+  const xp = seg(t, T.x, 0.2);
+  $('L5').style.opacity = xp > 0 ? Math.min(1, xp * 3) : 0;
+  $('L5').style.transform = `scale(${1 + (1 - outBack(xp)) * 1.3}) rotate(${(1 - outCubic(xp)) * -14}deg)`;
+  $('L5').style.filter = `blur(${(1 - xp) * 8}px)`;
+  const sp = seg(t, T.x + 0.04, 0.5);
+  sparks.forEach((s) => {
+    const a = +s.dataset.a, d = outCubic(sp) * size * 0.75, len = size * +s.dataset.len * (1 - sp);
+    s.style.height = len + 'px'; s.style.opacity = sp > 0 && sp < 1 ? 1 - sp : 0;
+    s.style.transform = `rotate(${a}deg) translateY(${-d}px)`;
+  });
+  // impacts: shake, flash, glow
+  const hitR = t >= T.r ? Math.exp(-(t - T.r) * 9) : 0, hitX = t >= T.x ? Math.exp(-(t - T.x) * 10) : 0;
+  const amp = (hitR * 1.0 + hitX * 0.7) * size * 0.05;
+  $('shake').style.transform = `translate(${Math.sin(t * 97) * amp}px, ${Math.cos(t * 83) * amp}px)`;
+  $('flash').style.opacity = (t >= T.r ? Math.exp(-(t - T.r) * 16) * 0.22 : 0) + (t >= T.x ? Math.exp(-(t - T.x) * 14) * 0.16 : 0);
+  $('glow').style.opacity = Math.min(1, hitR * 0.9 + hitX + (t > T.x ? 0.55 : t > T.r ? 0.3 : 0));
+  // light sweep, bar, tagline
+  const sw = seg(t, T.sweep, 0.55);
+  $('sweep').style.backgroundPosition = `${130 - sw * 160}% 0`;
+  $('sweep').style.opacity = sw > 0 && sw < 1 ? 1 : 0;
+  const bw = outCubic(seg(t, T.bar, 0.4));
+  $('bar').style.width = `${bw * 38}%`;
+  const tg = outCubic(seg(t, T.tag, 0.45));
+  $('tag').style.opacity = tg; $('tag').style.letterSpacing = `${0.9 - 0.35 * tg}em`;
+}
+
+window.__setTime = (t) => render(t);
+window.__ready = document.fonts.load('100px Anton').then(() => { layout(); render(0); });
+
+function play() {
+  $('play').style.display = 'none'; $('again').style.display = 'none';
+  const snd = $('snd'); snd.currentTime = 0; snd.play().catch(() => {});
+  const start = performance.now();
+  const loop = (now) => {
+    const t = (now - start) / 1000;
+    render(t);
+    if (t < T.end + 0.4) requestAnimationFrame(loop); else $('again').style.display = 'block';
+  };
+  requestAnimationFrame(loop);
+}
+$('play').onclick = play; $('again').onclick = play;
+addEventListener('resize', () => { layout(); });
+if (new URLSearchParams(location.search).has('capture')) $('play').style.display = 'none';
+</script>
+</body>
+</html>

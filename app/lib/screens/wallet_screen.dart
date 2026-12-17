@@ -101,7 +101,7 @@ class _LedgerRow extends StatelessWidget {
     final note = (item['note'] ?? '') as String;
     final at = DateTime.fromMillisecondsSinceEpoch(((item['at'] ?? 0) as int) * 1000).toLocal();
     final date = '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}';
-    final sub = [if (game.isNotEmpty) s.gameName(game), if (note.isNotEmpty) note, date].join(' · ');
+    final sub = [if (game.isNotEmpty) gameLabel(context, game), if (note.isNotEmpty) note, date].join(' · ');
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: RxSpace.l, vertical: RxSpace.m),
       child: Row(children: [

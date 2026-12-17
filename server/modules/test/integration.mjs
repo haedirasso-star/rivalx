@@ -204,7 +204,7 @@ assert.strictEqual(res1.resolvedBy, 'agreement');
 assert.strictEqual((await rpc(D, 'profile_get')).coins, 500 - 100 + 180);
 ok('both reports agree: paid instantly (D now 580 coins)');
 
-const ch2 = await rpc(C, 'challenge_create', { game: 'efootball', stake: 50 });
+const ch2 = await rpc(C, 'challenge_create', { game: 'cs2', stake: 50 });
 await rpc(D, 'challenge_accept', { id: ch2.id });
 await rpc(C, 'challenge_report', { id: ch2.id, winner: 'me', evidenceUrl: 'https://example.com/c.jpg' });
 const res2 = await rpc(D, 'challenge_report', { id: ch2.id, winner: 'me', evidenceUrl: 'https://example.com/d.jpg' });
@@ -213,7 +213,7 @@ assert(res2.reports && res2.reports[C.userId].evidenceUrl);
 await assert.rejects(rpc(C, 'admin_resolve', { id: ch2.id, winnerId: C.userId }), /referees only/);
 ok('both claim the win: disputed, coins stay locked, players cannot self-resolve');
 
-const ch3 = await rpc(C, 'challenge_create', { game: 'freefire', stake: 50 });
+const ch3 = await rpc(C, 'challenge_create', { game: 'pool8', stake: 50 });
 await rpc(C, 'challenge_cancel', { id: ch3.id });
 ok('an open challenge can be cancelled and refunded');
 

@@ -1,0 +1,28 @@
+name: App code check
+# Checks the Flutter code on every change (about 2 minutes). It does NOT build the app;
+# builds are started by hand from "Build Android app".
+on:
+  push:
+    paths: ["app/**", ".github/workflows/app-check.yml"]
+  workflow_dispatch:
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate project folders
+        run: |
+          flutter create . --org app.rivalx --project-name rivalx --platforms android,ios
+          rm -f test/widget_test.dart
+          python3 tool/patch_platforms.py
+      - run: flutter pub get
+      - name: Static analysis
+        run: flutter analyze --no-fatal-infos

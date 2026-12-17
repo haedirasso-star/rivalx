@@ -110,13 +110,27 @@ bad.games[0].poster = 'http://insecure.example/p.jpg';
 assert.match((await call(O, 'content_set', { content: bad })).body.message, /https/);
 const good = JSON.parse(JSON.stringify(c0.content));
 good.games[0].poster = 'https://cdn.example.com/pubg.jpg';
-good.banners = [{ image: 'https://cdn.example.com/b1.jpg', title_ar: 'بطولة', title_en: 'Cup', link: '' }];
+good.banners = [{ image: 'https://cdn.example.com/b1.jpg', title_ar: 'بطولة', title_en: 'Cup ' + tag, link: '' }];
 const saved = await rpc(O, 'content_set', { content: good, version: c0.version });
 assert.match((await call(O, 'content_set', { content: good, version: c0.version })).body.message, /changed since/);
 const c1 = await rpc(P, 'content_get');
 assert.strictEqual(c1.content.games[0].poster, 'https://cdn.example.com/pubg.jpg');
 assert.strictEqual(c1.version, saved.version);
 ok('content: players read it, only content editors change it, bad links refused, no overwriting newer edits');
+
+// Games come from the content: the four online games, each with an explanation and steps.
+const cnow = (await rpc(P, 'content_get')).content;
+for (const id of ['pubgm', 'cs2', 'pool8', 'cards51']) {
+  const g = cnow.games.find((x) => x.id === id);
+  assert(g && g.enabled && g.description_ar && g.steps_ar.length >= 4 && g.icon.startsWith('https://'), 'game ' + id);
+}
+assert(!cnow.games.some((g) => g.id === 'ludo'), 'ludo is not offered');
+assert.match((await call(P, 'challenge_create', { game: 'ludo', stake: 50 })).body.message, /not available/);
+assert.match((await call(P, 'challenge_create', { game: 'pubgm', mode: 'nope', stake: 50 })).body.message, /unknown match type/);
+const withMode = await rpc(P, 'challenge_create', { game: 'cs2', mode: 'wingman_2v2', stake: 50 });
+assert.equal(withMode.mode, 'wingman_2v2');
+await rpc(P, 'challenge_cancel', { id: withMode.id });
+ok('games, match types and entries come from the content; ludo is off; each game has its how-to steps');
 
 const audit = await rpc(O, 'treasury_audit');
 const kinds = new Set(audit.entries.map((e) => e.kind));

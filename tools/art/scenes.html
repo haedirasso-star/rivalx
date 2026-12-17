@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#000;overflow:hidden}svg{display:block}</style>
+</head><body>
+<div id="out"></div>
+<script>
+// Original RivalX game artwork. Each scene is drawn on a 1600x1600 canvas with its
+// focal point in the middle, then sliced to the poster (4:5) or background (16:9) size.
+// Icons are separate flat emblems. Nothing here copies any game's official art.
+const q = new URLSearchParams(location.search);
+const game = q.get('game'), kind = q.get('kind');
+const W = +q.get('w'), H = +q.get('h');
+
+const grain = (id, op = 0.08) => `
+  <filter id="${id}" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/>
+    <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 ${op} 0"/>
+  </filter>`;
+const grainRect = (id) => `<rect width="1600" height="1600" filter="url(#${id})" style="mix-blend-mode:overlay"/>`;
+const vignette = (o = 0.75) => `<radialGradient id="vig" cx="50%" cy="50%" r="72%"><stop offset="55%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity="${o}"/></radialGradient>`;
+
+// ───────────── Battle royale (PUBG Mobile) ─────────────
+function chute(x, y, s, fill, line = '#140a14') {
+  const w = 150 * s, h = 62 * s;
+  let scallop = '';
+  for (let i = 0; i < 5; i++) { const x0 = -w / 2 + (w / 5) * i; scallop += ` Q ${x0 + w / 10} ${h * 0.55} ${x0 + w / 5} ${h * 0.25}`; }
+  const lines = [-w / 2, -w / 4, 0, w / 4, w / 2].map((lx) => `<line x1="${lx}" y1="${h * 0.25}" x2="0" y2="${h * 2.3}" stroke="${line}" stroke-width="${1.6 * s}" opacity=".85"/>`).join('');
+  return `<g transform="translate(${x} ${y})">
+    <path d="M ${-w / 2} ${h * 0.25} C ${-w / 2} ${-h * 1.1}, ${w / 2} ${-h * 1.1}, ${w / 2} ${h * 0.25} ${scallop.replace(/^ Q/, ' L ' + (w / 2) + ' ' + h * 0.25 + ' Q').replace(/.*/, '')}" fill="none"/>
+    <path d="M ${-w / 2} ${h * 0.25} C ${-w / 2} ${-h * 1.1}, ${w / 2} ${-h * 1.1}, ${w / 2} ${h * 0.25} Z" fill="${fill}"/>
+    <path d="M ${-w / 2} ${h * 0.25} C ${-w / 2} ${-h * 1.1}, ${w / 2} ${-h * 1.1}, ${w / 2} ${h * 0.25}" fill="none" stroke="#000" stroke-opacity=".18" stroke-width="${2 * s}"/>
+    ${[-w / 4, 0, w / 4].map((sx) => `<path d="M ${sx} ${h * 0.25} Q ${sx * 0.7} ${-h * 0.5} ${sx * 0.35} ${-h * 0.82}" stroke="#000" stroke-opacity=".16" stroke-width="${2 * s}" fill="none"/>`).join('')}
+    ${lines}
+    <g transform="translate(0 ${h * 2.3})" fill="${line}">
+      <circle cx="0" cy="${-4 * s}" r="${7 * s}"/>
+      <path d="M ${-9 * s} ${2 * s} L ${9 * s} ${2 * s} L ${7 * s} ${26 * s} L ${12 * s} ${44 * s} L ${5 * s} ${44 * s} L 0 ${30 * s} L ${-5 * s} ${44 * s} L ${-12 * s} ${44 * s} L ${-7 * s} ${26 * s} Z"/>
+    </g></g>`;
+}
+
+function pubgScene() {
+  const mount = (pts, fill, op = 1) => `<path d="M0 1600 L0 ${pts[0][1]} ${pts.map((p) => `L${p[0]} ${p[1]}`).join(' ')} L1600 1600 Z" fill="${fill}" opacity="${op}"/>`;
+  const smoke = Array.from({ length: 14 }, (_, i) => {
+    const t = i / 13; return `<circle cx="${1010 + Math.sin(i * 1.3) * 26 + t * 120}" cy="${1215 - t * 560}" r="${40 + t * 95}" fill="${i < 4 ? '#ff3b2a' : '#e5463a'}" opacity="${0.55 - t * 0.38}"/>`;
+  }).join('');
+  return `
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#120b22"/><stop offset=".38" stop-color="#3a1b3c"/><stop offset=".6" stop-color="#9b3a3a"/><stop offset=".72" stop-color="#f07b3a"/><stop offset=".78" stop-color="#ffc07a"/>
+    </linearGradient>
+    <radialGradient id="sun"><stop offset="0" stop-color="#fff2d6"/><stop offset=".35" stop-color="#ffc47e"/><stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/></radialGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="22"/></filter>
+    <filter id="soft2"><feGaussianBlur stdDeviation="4"/></filter>
+    ${grain('g1', 0.12)} ${vignette(0.8)}
+  </defs>
+  <rect width="1600" height="1600" fill="url(#sky)"/>
+  ${Array.from({ length: 70 }, (_, i) => `<circle cx="${(i * 397) % 1600}" cy="${(i * 211) % 520}" r="${i % 7 === 0 ? 1.8 : 1.1}" fill="#fff" opacity="${0.25 + (i % 5) / 10}"/>`).join('')}
+  <circle cx="1060" cy="1180" r="420" fill="url(#sun)" opacity=".9"/>
+  <circle cx="1060" cy="1180" r="120" fill="#ffe3b0"/>
+  <path d="M -40 520 Q 700 420 1650 300" stroke="#fff" stroke-opacity=".35" stroke-width="5" fill="none" filter="url(#soft2)"/>
+  <path d="M -40 520 Q 700 420 1650 300" stroke="#fff" stroke-opacity=".6" stroke-width="1.5" fill="none"/>
+  <g transform="translate(1290 318) rotate(-9)" fill="#1b0f22">
+    <path d="M-70 0 L60 -6 Q80 -4 82 0 Q80 4 60 6 Z"/><path d="M-10 -2 L-40 -40 L-26 -40 L20 -3 Z"/><path d="M-10 2 L-40 40 L-26 40 L20 3 Z"/><path d="M-66 -1 L-80 -20 L-72 -20 L-56 -2 Z"/>
+  </g>
+  ${mount([[0, 1130], [160, 1060], [300, 1090], [460, 1010], [620, 1080], [760, 1040], [900, 1100], [1100, 1050], [1280, 1110], [1440, 1040], [1600, 1080]], '#5b2238', 0.75)}
+  ${mount([[0, 1200], [200, 1150], [380, 1185], [560, 1120], [720, 1190], [880, 1165], [1040, 1210], [1220, 1150], [1400, 1200], [1600, 1150]], '#2e1226')}
+  ${chute(470, 560, 1.5, '#241327')}
+  ${chute(760, 730, 1.0, '#2b1630')}
+  ${chute(1240, 640, 1.2, '#211025')}
+  ${chute(360, 880, 0.75, '#3a1d35')}
+  ${chute(980, 470, 0.65, '#ff5a2a', '#1b0f22')}
+  <path d="M0 1600 L0 1290 Q 300 1235 620 1262 Q 900 1285 1120 1240 Q 1380 1190 1600 1260 L1600 1600 Z" fill="#150915"/>
+  <g filter="url(#soft)">${smoke}</g>
+  <g transform="translate(1000 1176)">
+    <path d="M -95 50 L 95 50 L 95 -40 L -95 -40 Z" fill="#2a1b17"/>
+    <path d="M -95 -40 L 95 -40 L 78 -62 L -78 -62 Z" fill="#3b2720"/>
+    <rect x="-95" y="-14" width="190" height="10" fill="#c9862f"/>
+    <rect x="-20" y="-62" width="12" height="112" fill="#c9862f"/>
+    <rect x="-95" y="-40" width="190" height="90" fill="none" stroke="#000" stroke-opacity=".45" stroke-width="4"/>
+    <circle cx="70" cy="-75" r="9" fill="#ff4a2a"/><circle cx="70" cy="-75" r="26" fill="#ff4a2a" opacity=".35" filter="url(#soft2)"/>
+  </g>
+  <rect width="1600" height="1600" fill="url(#vig)"/>
+  ${grainRect('g1')}`;
+}
+
+// ───────────── Tactical shooter (Counter-Strike 2) ─────────────
+function csScene() {
+  const holes = [[560, 640], [600, 690], [1180, 560], [1210, 930], [470, 980]].map(([x, y], i) => `
+    <g transform="translate(${x} ${y}) rotate(${i * 47})"><circle r="15" fill="#0d0e10"/><circle r="15" fill="none" stroke="#5c5d5f" stroke-width="5" opacity=".6"/>
+    ${[0, 70, 150, 220, 290].map((a) => `<line x1="0" y1="0" x2="${Math.cos(a * Math.PI / 180) * (34 + (a % 3) * 10)}" y2="${Math.sin(a * Math.PI / 180) * (34 + (a % 3) * 10)}" stroke="#111" stroke-width="2" opacity=".7"/>`).join('')}</g>`).join('');
+  return `
+  <defs>
+    <filter id="concrete" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.02 0.03" numOctaves="5" seed="7"/>
+      <feColorMatrix values="0 0 0 0 .08  0 0 0 0 .085  0 0 0 0 .09  0 0 0 -1.6 1.05"/>
+    </filter>
+    <filter id="spray"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="1" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7"/><feGaussianBlur stdDeviation=".7"/></filter>
+    <filter id="glow"><feGaussianBlur stdDeviation="9"/></filter>
+    <linearGradient id="coldwarm" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3a78c9" stop-opacity=".32"/><stop offset=".5" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#e08a2c" stop-opacity=".28"/></linearGradient>
+    <linearGradient id="topLight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".07"/><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient>
+    <pattern id="hazard" width="90" height="90" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="45" height="90" fill="#e3ad2a"/><rect x="45" width="45" height="90" fill="#141414"/></pattern>
+    ${grain('g2', 0.14)} ${vignette(0.85)}
+  </defs>
+  <rect width="1600" height="1600" fill="#3a3c40"/>
+  <rect width="1600" height="1600" filter="url(#concrete)" opacity=".75"/>
+  ${[400, 800, 1200].map((y) => `<line x1="0" y1="${y}" x2="1600" y2="${y}" stroke="#1a1b1d" stroke-width="5" opacity=".8"/><line x1="0" y1="${y + 4}" x2="1600" y2="${y + 4}" stroke="#4a4c50" stroke-width="2" opacity=".5"/>`).join('')}
+  <g filter="url(#spray)" fill="#e6b02f" opacity=".92">
+    <path d="M 640 1040 L 790 470 L 900 470 L 1050 1040 L 940 1040 L 910 920 L 780 920 L 750 1040 Z M 800 830 L 890 830 L 845 640 Z" fill-rule="evenodd"/>
+    <path d="M 1110 760 L 1260 760 L 1260 700 L 1370 790 L 1260 880 L 1260 820 L 1110 820 Z"/>
+  </g>
+  <g fill="#33353a"><rect x="760" y="600" width="170" height="14"/><rect x="1180" y="752" width="14" height="76"/></g>
+  <path d="M 912 1040 q 4 40 -2 70 q -3 12 4 30" stroke="#e6b02f" stroke-width="6" fill="none" opacity=".7"/>
+  <path d="M 672 1040 q -2 22 2 40" stroke="#e6b02f" stroke-width="5" fill="none" opacity=".6"/>
+  ${holes}
+  <rect x="0" y="1270" width="1600" height="90" fill="url(#hazard)" opacity=".9"/>
+  <rect x="0" y="1270" width="1600" height="90" fill="url(#topLight)"/>
+  <rect x="0" y="1360" width="1600" height="240" fill="#1b1c1e"/>
+  <line x1="-20" y1="1050" x2="1015" y2="742" stroke="#ff2a2a" stroke-width="3" opacity=".55"/>
+  <line x1="-20" y1="1050" x2="1015" y2="742" stroke="#ff2a2a" stroke-width="14" opacity=".2" filter="url(#glow)"/>
+  <circle cx="1015" cy="742" r="7" fill="#ff5a4a"/><circle cx="1015" cy="742" r="26" fill="#ff2a2a" opacity=".5" filter="url(#glow)"/>
+  <g stroke="#5dff8a" stroke-width="4" opacity=".9" stroke-linecap="square">
+    <line x1="800" y1="760" x2="800" y2="790"/><line x1="800" y1="830" x2="800" y2="860"/><line x1="750" y1="810" x2="780" y2="810"/><line x1="820" y1="810" x2="850" y2="810"/>
+  </g>
+  <rect width="1600" height="1600" fill="url(#coldwarm)"/>
+  <rect width="1600" height="1600" fill="url(#topLight)"/>
+  <rect width="1600" height="1600" fill="url(#vig)"/>
+  ${grainRect('g2')}`;
+}
+
+// ───────────── 8-ball pool ─────────────
+const BALL = { 1: '#f2c31b', 2: '#1f4fc8', 3: '#d8262b', 4: '#5b2a8c', 5: '#f07a1c', 6: '#16804a', 7: '#7a1d1d', 8: '#111' };
+function ball(x, y, n, r = 46) {
+  const base = n > 8 ? BALL[n - 8] : BALL[n] || '#f4efe6';
+  const stripe = n > 8;
+  const id = `b${n}_${Math.round(x)}`;
+  return `<g transform="translate(${x} ${y})">
+    <ellipse cx="${r * 0.35}" cy="${r * 0.55}" rx="${r * 1.05}" ry="${r * 0.7}" fill="#000" opacity=".45" filter="url(#bs)"/>
+    <clipPath id="${id}"><circle r="${r}"/></clipPath>
+    <g clip-path="url(#${id})">
+      <circle r="${r}" fill="${stripe ? '#f4efe6' : base}"/>
+      ${stripe ? `<rect x="${-r}" y="${-r * 0.52}" width="${r * 2}" height="${r * 1.04}" fill="${base}"/>` : ''}
+      ${n ? `<circle cx="${-r * 0.08}" cy="${-r * 0.1}" r="${r * 0.42}" fill="#f8f4ec"/><text x="${-r * 0.08}" y="${r * 0.06}" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="${r * 0.5}" fill="#111">${n}</text>` : ''}
+      <circle r="${r}" fill="url(#shade)"/>
+    </g>
+    <ellipse cx="${-r * 0.36}" cy="${-r * 0.42}" rx="${r * 0.2}" ry="${r * 0.13}" fill="#fff" opacity=".85" transform="rotate(-35 ${-r * 0.36} ${-r * 0.42})"/>
+  </g>`;
+}
+function poolScene() {
+  const balls = [[860, 760, 8], [930, 700, 11], [935, 830, 3], [1000, 650, 6], [1010, 770, 14], [1002, 900, 1], [1100, 610, 9], [1180, 790, 5], [760, 980, 12], [1090, 1000, 2]];
+  return `
+  <defs>
+    <radialGradient id="felt" cx="50%" cy="45%" r="70%"><stop offset="0" stop-color="#2f9a63"/><stop offset=".55" stop-color="#17663f"/><stop offset="1" stop-color="#062615"/></radialGradient>
+    <radialGradient id="shade" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a2f1a"/><stop offset=".5" stop-color="#3a1c0f"/><stop offset="1" stop-color="#1e0d06"/></linearGradient>
+    <linearGradient id="cue" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#120a06"/><stop offset=".45" stop-color="#4a2511"/><stop offset=".8" stop-color="#d9b27a"/><stop offset="1" stop-color="#ecd6ad"/></linearGradient>
+    <filter id="bs"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="feltn" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.2" numOctaves="2"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 .1  0 0 0 0 0  0 0 0 .22 0"/></filter>
+    ${grain('g3', 0.07)} ${vignette(0.7)}
+  </defs>
+  <rect width="1600" height="1600" fill="url(#felt)"/>
+  <rect width="1600" height="1600" filter="url(#feltn)"/>
+  <rect x="0" y="300" width="1600" height="110" fill="url(#wood)"/>
+  <rect x="0" y="404" width="1600" height="26" fill="#0f4d2d"/>
+  <rect x="0" y="426" width="1600" height="10" fill="#000" opacity=".35"/>
+  ${[250, 530, 1070, 1350].map((x) => `<path d="M${x} 342 l12 12 l-12 12 l-12 -12 Z" fill="#e8dcc0" opacity=".85"/>`).join('')}
+  <ellipse cx="800" cy="410" rx="74" ry="46" fill="#050505"/><ellipse cx="800" cy="398" rx="74" ry="30" fill="#1a1a1a"/>
+  <line x1="560" y1="1110" x2="860" y2="760" stroke="#fff" stroke-width="3" stroke-dasharray="10 14" opacity=".35"/>
+  ${balls.map(([x, y, n]) => ball(x, y, n)).join('')}
+  ${ball(560, 1110, 0)}
+  <g transform="translate(560 1110) rotate(130.6)">
+    <ellipse cx="560" cy="30" rx="520" ry="20" fill="#000" opacity=".35" filter="url(#bs)"/>
+    <path d="M 70 -7 L 1200 -20 L 1200 20 L 70 7 Z" fill="url(#cue)"/>
+    <rect x="62" y="-7.5" width="14" height="15" fill="#f4efe6"/>
+    <rect x="56" y="-7" width="7" height="14" rx="2" fill="#2f6fd6"/>
+    <path d="M 850 -15 L 1200 -20 L 1200 20 L 850 15 Z" fill="#0f0a08" opacity=".85"/>
+    <path d="M 860 -13 L 1000 -14.5 L 1000 -11 L 860 -10 Z" fill="#c9a34a" opacity=".8"/>
+  </g>
+  <rect width="1600" height="1600" fill="url(#vig)"/>
+  ${grainRect('g3')}`;
+}
+
+// ───────────── Cards 51 ─────────────
+const SUIT = {
+  heart: 'M0 30 C -55 -10 -40 -60 0 -32 C 40 -60 55 -10 0 30 Z',
+  spade: 'M0 -40 C 45 -5 55 25 20 28 C 10 28 4 22 3 18 L 10 40 L -10 40 L -3 18 C -4 22 -10 28 -20 28 C -55 25 -45 -5 0 -40 Z',
+  diamond: 'M0 -40 L 30 0 L 0 40 L -30 0 Z',
+  club: 'M0 -38 a 17 17 0 1 1 -0.1 0 Z M-22 -6 a 17 17 0 1 1 -0.1 0 Z M22 -6 a 17 17 0 1 1 -0.1 0 Z M -4 6 L 4 6 L 10 40 L -10 40 Z',
+};
+function card(rank, suit, angle, face) {
+  const red = suit === 'heart' || suit === 'diamond';
+  const col = red ? '#c4202c' : '#15161a';
+  const pip = (x, y, s, rot = 0) => `<path d="${SUIT[suit]}" transform="translate(${x} ${y}) scale(${s}) rotate(${rot})" fill="${col}"/>`;
+  const center = face
+    ? `<rect x="58" y="96" width="244" height="308" rx="10" fill="none" stroke="#c9a24a" stroke-width="5"/>
+       <rect x="70" y="108" width="220" height="284" rx="6" fill="${red ? '#fbe9e4' : '#eceae4'}"/>
+       <text x="180" y="300" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="190" fill="${col}">${rank}</text>
+       ${pip(180, 352, 0.6)}${pip(180, 150, 0.6, 180)}`
+    : pip(180, 250, 1.9);
+  return `<g transform="rotate(${angle} 800 1560)"><g transform="translate(620 640)">
+    <rect x="10" y="18" width="360" height="500" rx="24" fill="#000" opacity=".45" filter="url(#cs)"/>
+    <rect width="360" height="500" rx="24" fill="#f7f2e8"/>
+    <rect x="1.5" y="1.5" width="357" height="497" rx="23" fill="none" stroke="#000" stroke-opacity=".15" stroke-width="3"/>
+    <text x="36" y="72" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="54" fill="${col}">${rank}</text>${pip(36, 108, 0.42)}
+    <g transform="rotate(180 180 250)"><text x="36" y="72" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="54" fill="${col}">${rank}</text>${pip(36, 108, 0.42)}</g>
+    ${center}
+  </g></g>`;
+}
+function cardsScene() {
+  return `
+  <defs>
+    <radialGradient id="felt2" cx="50%" cy="42%" r="70%"><stop offset="0" stop-color="#8a1f2c"/><stop offset=".55" stop-color="#4d0c16"/><stop offset="1" stop-color="#16030a"/></radialGradient>
+    <pattern id="lattice" width="80" height="80" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="80" height="80" fill="none" stroke="#e0b25a" stroke-opacity=".07" stroke-width="2"/></pattern>
+    <filter id="cs"><feGaussianBlur stdDeviation="14"/></filter>
+    ${grain('g4', 0.1)} ${vignette(0.8)}
+  </defs>
+  <rect width="1600" height="1600" fill="url(#felt2)"/>
+  <rect width="1600" height="1600" fill="url(#lattice)"/>
+  <circle cx="800" cy="900" r="560" fill="none" stroke="#e0b25a" stroke-opacity=".25" stroke-width="3"/>
+  <circle cx="800" cy="900" r="545" fill="none" stroke="#e0b25a" stroke-opacity=".12" stroke-width="1.5"/>
+  ${card('9', 'heart', -30)}${card('10', 'heart', -15)}${card('J', 'heart', 0, true)}${card('Q', 'heart', 15, true)}${card('K', 'heart', 30, true)}
+  <rect width="1600" height="1600" fill="url(#vig)"/>
+  ${grainRect('g4')}`;
+}
+
+// ───────────── Icons (512, full bleed; the app rounds the corners) ─────────────
+const ICONS = {
+  pubgm: () => `<defs><linearGradient id="i" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb05a"/><stop offset="1" stop-color="#e2461f"/></linearGradient></defs>
+    <rect width="512" height="512" fill="url(#i)"/><circle cx="256" cy="300" r="190" fill="#fff" opacity=".1"/>
+    <g transform="translate(256 210) scale(1.65)"><path d="M -85 15 C -85 -75, 85 -75, 85 15 Q 68 30 51 15 Q 34 30 17 15 Q 0 30 -17 15 Q -34 30 -51 15 Q -68 30 -85 15 Z" fill="#1a0f14"/>
+    ${[-85, -40, 0, 40, 85].map((x) => `<line x1="${x}" y1="15" x2="0" y2="95" stroke="#1a0f14" stroke-width="3"/>`).join('')}
+    <g transform="translate(0 112)"><rect x="-30" y="-20" width="60" height="44" fill="#1a0f14"/><rect x="-30" y="-4" width="60" height="6" fill="#ffb05a"/><rect x="-4" y="-20" width="6" height="44" fill="#ffb05a"/></g></g>`,
+  cs2: () => `<defs><linearGradient id="i" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a3d42"/><stop offset="1" stop-color="#16171a"/></linearGradient></defs>
+    <rect width="512" height="512" fill="url(#i)"/>
+    <circle cx="256" cy="256" r="178" fill="none" stroke="#e6b02f" stroke-width="16"/>
+    <path d="M 178 370 L 232 150 L 280 150 L 334 370 L 288 370 L 276 322 L 236 322 L 224 370 Z M 244 290 L 268 290 L 256 236 Z" fill="#e6b02f" fill-rule="evenodd"/>
+    <g stroke="#e6b02f" stroke-width="16" stroke-linecap="square"><line x1="256" y1="34" x2="256" y2="88"/><line x1="256" y1="424" x2="256" y2="478"/><line x1="34" y1="256" x2="88" y2="256"/><line x1="424" y1="256" x2="478" y2="256"/></g>`,
+  pool8: () => `<defs><radialGradient id="i" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#2f9a63"/><stop offset="1" stop-color="#0a3b22"/></radialGradient>
+    <radialGradient id="shade" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".6"/></radialGradient><filter id="bs"><feGaussianBlur stdDeviation="10"/></filter></defs>
+    <rect width="512" height="512" fill="url(#i)"/>${ball(256, 246, 8, 170)}`,
+  cards51: () => `<defs><linearGradient id="i" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a3242f"/><stop offset="1" stop-color="#4d0c16"/></linearGradient></defs>
+    <rect width="512" height="512" fill="url(#i)"/>
+    <g transform="translate(256 290) rotate(-14)"><rect x="-120" y="-165" width="210" height="300" rx="20" fill="#f7f2e8"/><path d="${SUIT.spade}" transform="translate(-15 -15) scale(1.6)" fill="#15161a"/></g>
+    <g transform="translate(270 280) rotate(12)"><rect x="-80" y="-160" width="210" height="300" rx="20" fill="#000" opacity=".25" transform="translate(8 10)"/><rect x="-80" y="-160" width="210" height="300" rx="20" fill="#f7f2e8"/>
+    <text x="25" y="35" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="150" fill="#c4202c">51</text></g>`,
+};
+
+const SCENES = { pubgm: pubgScene, cs2: csScene, pool8: poolScene, cards51: cardsScene };
+let svg;
+if (kind === 'icon') svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 512 512">${ICONS[game]()}</svg>`;
+else svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 1600 1600" preserveAspectRatio="xMidYMid slice">${SCENES[game]()}</svg>`;
+document.getElementById('out').innerHTML = svg;
+document.fonts.ready.then(() => (document.title = 'ready'));
+</script>
+<link href="https://fonts.googleapis.com/css2?family=Anton&display=swap" rel="stylesheet">
+</body></html>

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
@@ -5,12 +7,13 @@ import '../core/i18n.dart';
 import '../core/nakama.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import '../widgets/intro.dart';
 import '../widgets/server_dialog.dart';
-import '../widgets/wordmark.dart';
 import 'auth/auth_flow.dart';
 import 'auth/welcome_screen.dart';
 
-/// First screen: restores the saved session (account screens if there is none).
+/// First screen: plays the intro while it restores the saved session, then opens the
+/// app (or the account screens if there is no session).
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
   @override
@@ -20,6 +23,7 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen> {
   bool _failed = false;
   bool _waking = false;
+  final Completer<void> _intro = Completer<void>();
 
   @override
   void initState() {
@@ -38,13 +42,16 @@ class _SplashScreenState extends State<SplashScreen> {
     try {
       if (!app.ready) await app.init();
       if (!app.hasSavedSession) {
+        await _intro.future;
         _go(const WelcomeScreen());
         return;
       }
       await _withWakeUp(app.resume);
+      await _intro.future;
       if (mounted) goAfterAuth(context);
     } on NakamaException catch (e) {
       if (e.code == 16) {
+        await _intro.future;
         _go(const WelcomeScreen()); // session ended: sign in again
       } else if (mounted) {
         setState(() => _failed = true);
@@ -86,21 +93,17 @@ class _SplashScreenState extends State<SplashScreen> {
         child: Padding(
           padding: const EdgeInsets.all(RxSpace.xl),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Spacer(),
-            GestureDetector(
-              onLongPress: () async {
-                if (await showServerDialog(context)) _start();
-              },
-              child: Center(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(28),
-                  child: Image.asset('assets/brand/icon.png', width: 112, height: 112),
-                ),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onLongPress: () async {
+                  if (await showServerDialog(context)) _start();
+                },
+                child: RivalXIntro(onDone: () {
+                  if (!_intro.isCompleted && mounted) setState(_intro.complete);
+                }),
               ),
             ),
-            const SizedBox(height: RxSpace.l),
-            const Center(child: Wordmark(size: 32)),
-            const Spacer(),
             if (_failed) ...[
               Text(s.t('server_down'), textAlign: TextAlign.center, style: RxText.display(20)),
               const SizedBox(height: 6),
@@ -119,11 +122,15 @@ class _SplashScreenState extends State<SplashScreen> {
                 },
               ),
             ] else
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              AnimatedOpacity(
+                opacity: _intro.isCompleted ? 1 : 0,
+                duration: const Duration(milliseconds: 300),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: RxColors.flare)),
                 const SizedBox(width: 12),
                 Flexible(child: Text(s.t(_waking ? 'waking' : 'connecting'), style: RxText.body(14, color: RxColors.muted))),
-              ]),
+                ]),
+              ),
             const SizedBox(height: RxSpace.xl),
           ]),
         ),

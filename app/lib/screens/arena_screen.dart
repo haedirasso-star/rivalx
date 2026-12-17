@@ -7,8 +7,6 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'challenge_screen.dart';
 
-const externalGames = ['pubgm', 'efootball', 'freefire'];
-
 /// Challenges for games played outside RivalX, judged by reports, evidence and referees.
 class ArenaScreen extends StatefulWidget {
   const ArenaScreen({super.key, this.initialGame, this.standalone = false});
@@ -54,7 +52,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
     final created = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _CreateSheet(initialGame: _game ?? 'pubgm'),
+      builder: (_) => _CreateSheet(initialGame: _game ?? AppScope.read(context).games.first.id),
     );
     if (created != null && mounted) {
       await AppScope.read(context).refreshProfile();
@@ -89,11 +87,11 @@ class _ArenaScreenState extends State<ArenaScreen> {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
-            for (final g in [null, ...externalGames])
+            for (final g in [null, ...AppScope.of(context).games.map((x) => x.id)])
               Padding(
                 padding: const EdgeInsetsDirectional.only(end: 8),
                 child: _Chip(
-                  label: g == null ? '·' : s.gameName(g),
+                  label: g == null ? '·' : gameLabel(context, g),
                   active: _game == g,
                   onTap: () {
                     setState(() => _game = g);
@@ -146,7 +144,7 @@ class ChallengeTile extends StatelessWidget {
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(s.gameName(c['game'] as String), style: RxText.display(15)),
+            Text(gameLabel(context, c['game'] as String), style: RxText.display(15)),
             const SizedBox(height: 3),
             Text('${s.t('by')} $creator', style: RxText.body(12, color: RxColors.muted), overflow: TextOverflow.ellipsis),
             const SizedBox(height: 6),
@@ -174,13 +172,20 @@ class _CreateSheet extends StatefulWidget {
 
 class _CreateSheetState extends State<_CreateSheet> {
   late String _game = widget.initialGame;
-  int _stake = 100;
+  int? _stake;
+  String? _mode;
   bool _busy = false;
 
   Future<void> _submit() async {
+    final g = AppScope.read(context).game(_game);
+    if (g == null) return;
     setState(() => _busy = true);
     try {
-      final res = await AppScope.read(context).rpc('challenge_create', {'game': _game, 'stake': _stake});
+      final res = await AppScope.read(context).rpc('challenge_create', {
+        'game': _game,
+        'stake': _stake ?? g.stakes.first,
+        if (g.modes.isNotEmpty) 'mode': _mode ?? g.modes.first.id,
+      });
       if (mounted) Navigator.of(context).pop(res);
     } catch (e) {
       if (!mounted) return;
@@ -192,6 +197,11 @@ class _CreateSheetState extends State<_CreateSheet> {
   @override
   Widget build(BuildContext context) {
     final s = context.s;
+    final app = AppScope.of(context);
+    final g = app.game(_game) ?? app.games.first;
+    final stake = _stake != null && g.stakes.contains(_stake) ? _stake! : g.stakes.first;
+    final modes = g.modes;
+    final mode = _mode != null && modes.any((m) => m.id == _mode) ? _mode : (modes.isNotEmpty ? modes.first.id : null);
     return Padding(
       padding: EdgeInsets.fromLTRB(RxSpace.xl, RxSpace.xl, RxSpace.xl, RxSpace.xl + MediaQuery.of(context).viewInsets.bottom),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -199,17 +209,32 @@ class _CreateSheetState extends State<_CreateSheet> {
         const SizedBox(height: RxSpace.l),
         SectionLabel(s.t('choose_game')),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final g in externalGames) _Chip(label: s.gameName(g), active: _game == g, onTap: () => setState(() => _game = g)),
+          for (final x in app.games)
+            _Chip(
+              label: x.name(s.isAr),
+              active: g.id == x.id,
+              onTap: () => setState(() {
+                _game = x.id;
+                _mode = null;
+              }),
+            ),
         ]),
+        if (modes.isNotEmpty) ...[
+          const SizedBox(height: RxSpace.l),
+          SectionLabel(s.t('match_type')),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final m in modes) _Chip(label: m.name(s.isAr), active: mode == m.id, onTap: () => setState(() => _mode = m.id)),
+          ]),
+        ],
         const SizedBox(height: RxSpace.l),
         SectionLabel(s.t('stake')),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final v in const [50, 100, 250, 500, 1000]) _Chip(label: '$v', active: _stake == v, onTap: () => setState(() => _stake = v)),
+          for (final v in g.stakes) _Chip(label: '$v', active: stake == v, onTap: () => setState(() => _stake = v)),
         ]),
         const SizedBox(height: RxSpace.m),
         Row(children: [
           Text('${s.t('prize')}  ', style: RxText.body(13, color: RxColors.muted)),
-          CoinAmount(_stake * 2 - (_stake * 2 * 10 ~/ 100), size: 14),
+          CoinAmount(stake * 2 - (stake * 2 * 10 ~/ 100), size: 14),
         ]),
         const SizedBox(height: RxSpace.m),
         Text(s.t('warning_false'), style: RxText.body(12, color: RxColors.muted)),

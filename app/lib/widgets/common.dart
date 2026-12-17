@@ -225,33 +225,64 @@ void showError(BuildContext context, Object error) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
 
-/// Game glyph: a simple drawn mark per game, so we ship no third-party logos.
+/// The game's name as the control panel spells it, in the app's language.
+String gameLabel(BuildContext context, String id) {
+  final g = AppScope.of(context).game(id);
+  return g?.name(context.s.isAr) ?? context.s.gameName(id);
+}
+
+/// Game icon from the content server; a lettered mark while it loads or if it is missing.
 class GameGlyph extends StatelessWidget {
   const GameGlyph(this.game, {super.key, this.size = 44});
   final String game;
   final double size;
   @override
   Widget build(BuildContext context) {
-    final letter = switch (game) {
-      'ludo' => 'L',
-      'domino' => 'D',
-      'cards' => 'C',
-      'pubgm' => 'PG',
-      'efootball' => 'EF',
-      'freefire' => 'FF',
-      _ => '?',
-    };
-    final level1 = game == 'ludo' || game == 'domino' || game == 'cards';
-    return Container(
+    final info = AppScope.of(context).game(game);
+    final letters = (info?.name(false) ?? game).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).take(2).map((w) => w[0].toUpperCase()).join();
+    final fallback = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: level1 ? fade(RxColors.flare, 0.12) : RxColors.surface2,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: level1 ? fade(RxColors.flare, 0.5) : RxColors.line),
+        color: RxColors.surface2,
+        borderRadius: BorderRadius.circular(size * 0.22),
+        border: Border.all(color: RxColors.line),
       ),
       alignment: Alignment.center,
-      child: Text(letter, style: RxText.score(size * 0.38, color: level1 ? RxColors.flare : RxColors.bone)),
+      child: Text(letters, style: RxText.score(size * 0.36, color: RxColors.bone)),
+    );
+    final url = info?.icon ?? '';
+    if (url.isEmpty) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.22),
+      child: Image.network(
+        url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => fallback,
+        loadingBuilder: (_, child, progress) => progress == null ? child : fallback,
+      ),
+    );
+  }
+}
+
+/// A network picture that fades in over the dark surface and never shows a broken image.
+class NetImage extends StatelessWidget {
+  const NetImage(this.url, {super.key, this.fit = BoxFit.cover});
+  final String url;
+  final BoxFit fit;
+  @override
+  Widget build(BuildContext context) {
+    const empty = ColoredBox(color: RxColors.surface2);
+    if (url.isEmpty) return empty;
+    return Image.network(
+      url,
+      fit: fit,
+      errorBuilder: (_, __, ___) => empty,
+      frameBuilder: (_, child, frame, sync) => sync
+          ? child
+          : AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 280), child: frame == null ? empty : child),
     );
   }
 }

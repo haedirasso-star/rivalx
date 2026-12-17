@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
+import 'games.dart';
 import 'nakama.dart';
 
 /// App-wide state: the signed-in session, the realtime socket, the player's profile and language.
@@ -25,8 +26,28 @@ class AppState extends ChangeNotifier {
   /// Content the control panel publishes (currency name, games, images, banners).
   Map<String, dynamic>? content;
   String get currency => ((content?['currency'] as Map?)?['code'] ?? 'UT') as String;
-  List<Map<String, dynamic>> get games =>
-      ((content?['games'] as List?) ?? const []).whereType<Map>().map((g) => g.cast<String, dynamic>()).toList();
+  /// Games switched on in the control panel (built-in list until the content arrives).
+  List<GameInfo> get games {
+    final list = ((content?['games'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((g) => GameInfo(g.cast<String, dynamic>()))
+        .where((g) => g.enabled && g.isChallenge)
+        .toList();
+    return list.isEmpty ? builtinGames : list;
+  }
+
+  GameInfo? game(String id) {
+    for (final g in games) {
+      if (g.id == id) return g;
+    }
+    for (final g in builtinGames) {
+      if (g.id == id) return g;
+    }
+    return null;
+  }
+
+  List<Map<String, dynamic>> get banners =>
+      ((content?['banners'] as List?) ?? const []).whereType<Map>().map((b) => b.cast<String, dynamic>()).where((b) => (b['image'] ?? '') != '').toList();
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();

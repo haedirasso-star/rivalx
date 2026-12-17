@@ -35,12 +35,12 @@ var RX = {
 //  level 2 = official API (none connected yet)
 //  level 3 = played outside, judged by both players' reports + evidence + referee
 var RX_GAMES = {
+    // ludo: the realtime engine stays on the server but is not offered in the app.
     ludo: { name: 'Ludo', level: 1, mode: 'realtime', players: 2 },
-    domino: { name: 'Domino', level: 1, mode: 'coming_soon', players: 2 },
-    cards: { name: 'Cards', level: 1, mode: 'coming_soon', players: 4 },
     pubgm: { name: 'PUBG Mobile', level: 3, mode: 'challenge', players: 2 },
-    efootball: { name: 'eFootball', level: 3, mode: 'challenge', players: 2 },
-    freefire: { name: 'Free Fire', level: 3, mode: 'challenge', players: 2 },
+    cs2: { name: 'Counter-Strike 2', level: 3, mode: 'challenge', players: 2 },
+    pool8: { name: '8 Ball Pool', level: 3, mode: 'challenge', players: 2 },
+    cards51: { name: 'Cards 51', level: 3, mode: 'challenge', players: 2 },
 };
 // Realtime match op codes (the Flutter app uses the same numbers).
 var OP = {
@@ -917,6 +917,7 @@ function chView(ch, viewerId, admin) {
     return {
         id: ch.id,
         game: ch.game,
+        mode: ch.mode || '',
         stake: ch.stake,
         prize: rxPrize(ch.stake, 2),
         status: ch.status,
@@ -959,10 +960,9 @@ function rpcChallengeCreate(ctx, logger, nk, payload) {
     var game = String(req.game || '');
     var stake = parseInt(req.stake, 10);
     rxRequireVerified(nk, userId);
-    if (!RX_GAMES[game] || RX_GAMES[game].mode !== 'challenge')
-        throw rxError(ERR.INVALID, 'game not available for challenges');
     if (!rxStakeAllowed(stake))
         throw rxError(ERR.INVALID, 'stake not allowed');
+    var picked = ctCheckChallenge(nk, game, String(req.mode || ''), stake);
     if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES)
         throw rxError(ERR.PERMISSION, 'trust score too low');
     var open = 0;
@@ -985,6 +985,7 @@ function rpcChallengeCreate(ctx, logger, nk, payload) {
     var ch = {
         id: id,
         game: game,
+        mode: picked.mode ? picked.mode.id : '',
         stake: stake,
         status: 'open',
         creatorId: userId,
@@ -2056,25 +2057,68 @@ function rpcGiftSend(ctx, logger, nk, payload) {
 // App content the owner edits from the dashboard: currency name, games, match modes,
 // entry amounts, posters/banners/icons and home banners. The app reads it at start,
 // so it changes without an app update.
+// Images live on the RivalX website (GitHub Pages, folder site/content). The dashboard can
+// point any image to another https address.
+var CT_IMG = 'https://haedirasso-star.github.io/rivalx/content/games/';
+function ctGame(id, name_ar, name_en, modes, description_ar, description_en, steps_ar, steps_en) {
+    return {
+        id: id, name_ar: name_ar, name_en: name_en, type: 'challenge', enabled: true,
+        icon: CT_IMG + id + '/icon.png', poster: CT_IMG + id + '/poster.jpg', banner: CT_IMG + id + '/background.jpg',
+        modes: modes, stakes: [50, 100, 250, 500, 1000],
+        description_ar: description_ar, description_en: description_en, steps_ar: steps_ar, steps_en: steps_en,
+    };
+}
+function ctMode(id, name_ar, name_en, players) {
+    return { id: id, name_ar: name_ar, name_en: name_en, players: players };
+}
+// The last steps are the same for every game: how the result is settled.
+var CT_END_AR = [
+    'خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.',
+    'الخاسر يضغط "أطلق الـ UT للفائز" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة.',
+];
+var CT_END_EN = [
+    'Take a screenshot of the final result before you leave the match.',
+    'The loser taps "Release UT to winner" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat.',
+];
+var CT_START_AR = 'اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.';
+var CT_START_EN = 'Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.';
+var CT_MATCH_AR = 'عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.';
+var CT_MATCH_EN = 'When an opponent accepts, their UT is locked too and a chat opens between you.';
 var CONTENT_DEFAULT = {
     currency: { code: 'UT', name_ar: 'يو تي', name_en: 'UT' },
     feePercent: 10,
-    banners: [],
+    banners: [
+        { image: CT_IMG + 'pubgm/background.jpg', title_ar: 'تحدَّ أي لاعب في العالم', title_en: 'Challenge anyone, anywhere', link: 'game:pubgm' },
+        { image: CT_IMG + 'pool8/background.jpg', title_ar: 'بليارد 8: الضربة الأخيرة لك', title_en: '8 Ball: take the last shot', link: 'game:pool8' },
+    ],
     games: [
-        { id: 'pubgm', name_ar: 'ببجي موبايل', name_en: 'PUBG Mobile', type: 'challenge', enabled: true, icon: '', poster: '', banner: '',
-            modes: [{ id: 'tdm_1v1', name_ar: 'مواجهة 1 ضد 1', name_en: 'TDM 1v1', players: 2 }, { id: 'tdm_2v2', name_ar: 'فريق 2 ضد 2', name_en: 'TDM 2v2', players: 4 }, { id: 'tdm_4v4', name_ar: 'فريق 4 ضد 4', name_en: 'TDM 4v4', players: 8 }],
-            stakes: [50, 100, 250, 500, 1000] },
-        { id: 'efootball', name_ar: 'إي فوتبول', name_en: 'eFootball', type: 'challenge', enabled: true, icon: '', poster: '', banner: '',
-            modes: [{ id: 'friendly_1v1', name_ar: 'مباراة 1 ضد 1', name_en: 'Match 1v1', players: 2 }], stakes: [50, 100, 250, 500, 1000] },
-        { id: 'freefire', name_ar: 'فري فاير', name_en: 'Free Fire', type: 'challenge', enabled: true, icon: '', poster: '', banner: '',
-            modes: [{ id: 'cs_1v1', name_ar: 'كلاش سكواد 1 ضد 1', name_en: 'Clash Squad 1v1', players: 2 }, { id: 'cs_4v4', name_ar: 'كلاش سكواد 4 ضد 4', name_en: 'Clash Squad 4v4', players: 8 }],
-            stakes: [50, 100, 250, 500, 1000] },
-        { id: 'ludo', name_ar: 'لودو', name_en: 'Ludo', type: 'realtime', enabled: true, icon: '', poster: '', banner: '',
-            modes: [{ id: 'classic_1v1', name_ar: 'كلاسيك 1 ضد 1', name_en: 'Classic 1v1', players: 2 }], stakes: [0, 50, 100, 250, 500, 1000] },
-        { id: 'domino', name_ar: 'دومينو', name_en: 'Domino', type: 'realtime', enabled: false, icon: '', poster: '', banner: '', modes: [], stakes: [] },
-        { id: 'cards', name_ar: 'ورق', name_en: 'Cards', type: 'realtime', enabled: false, icon: '', poster: '', banner: '', modes: [], stakes: [] },
+        ctGame('pubgm', 'ببجي موبايل', 'PUBG Mobile', [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)], 'واجه لاعباً حقيقياً في ببجي موبايل على مبلغ تحدده أنت. المباراة تُلعب داخل ببجي، و RivalX تحجز المبلغ وتحكم بالنتيجة.', 'Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.', 'العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.', 'Play Team Deathmatch with the player count you chose.'].concat(CT_END_EN)),
+        ctGame('cs2', 'كاونتر سترايك 2', 'Counter-Strike 2', [ctMode('duel_1v1', 'مواجهة 1 ضد 1', 'Duel 1v1', 2), ctMode('wingman_2v2', 'وينغمان 2 ضد 2', 'Wingman 2v2', 4), ctMode('comp_5v5', 'تنافسي 5 ضد 5', 'Competitive 5v5', 10)], 'تحدَّ لاعباً أو فريقاً في كاونتر سترايك 2 على الكمبيوتر. الأفضل يأخذ الجائزة.', 'Challenge a player or a team in Counter-Strike 2 on PC. The better side takes the prize.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.', 'اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.', 'Agree on the map and number of rounds in the chat before you start.'].concat(CT_END_EN)),
+        ctGame('pool8', 'بليارد 8', '8 Ball Pool', [ctMode('match_1v1', 'مباراة واحدة 1 ضد 1', 'Single frame 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)], 'مباراة بليارد 8 كرات ضد خصم حقيقي. دقة الضربة هي كل شيء.', 'An 8 Ball Pool match against a real opponent. Every shot counts.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في اللعبة بالـ ID الظاهر في التحدي، ثم ادعه إلى مباراة "العب مع صديق".', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in the game with the ID shown in the challenge, then invite them to a "Play with friends" match.', 'In Best of 3, the first to win two frames wins.'].concat(CT_END_EN)),
+        ctGame('cards51', 'ورق 51', 'Cards 51', [ctMode('duo_1v1', '1 ضد 1', '1v1', 2), ctMode('team_2v2', 'فريق 2 ضد 2', 'Team 2v2', 4)], 'لعبة 51 الشهيرة ضد لاعبين حقيقيين: نزّل أوراقك أولاً واربح الجولة.', 'The classic 51 rummy against real players: lay down your cards first and win the round.', [CT_START_AR, CT_MATCH_AR, 'أنشئ طاولة خاصة في تطبيق 51 الذي تتفقان عليه، وأرسل رابط الطاولة أو رقمها في المحادثة.', 'اتفقا على عدد الجولات قبل البدء؛ صاحب أقل نقاط في النهاية هو الفائز.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Create a private table in the 51 app you agree on and share its link or number in the chat.', 'Agree on the number of rounds first; the lowest score at the end wins.'].concat(CT_END_EN)),
     ],
 };
+// The game, mode and entry a player picked must exist and be switched on.
+function ctCheckChallenge(nk, gameId, modeId, stake) {
+    var games = ctLoad(nk).value.games || [];
+    for (var i = 0; i < games.length; i++) {
+        var g = games[i];
+        if (g.id !== gameId)
+            continue;
+        if (!g.enabled || g.type !== 'challenge')
+            break;
+        if (g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1)
+            throw rxError(ERR.INVALID, 'stake not allowed');
+        var modes = g.modes || [];
+        if (!modeId)
+            return { game: g, mode: modes.length ? modes[0] : null };
+        for (var m = 0; m < modes.length; m++)
+            if (modes[m].id === modeId)
+                return { game: g, mode: modes[m] };
+        throw rxError(ERR.INVALID, 'unknown match type');
+    }
+    throw rxError(ERR.INVALID, 'game not available for challenges');
+}
 function ctLoad(nk) {
     var objs = nk.storageRead([{ collection: 'content', key: 'app', userId: RX.SYSTEM_USER }]);
     if (objs.length > 0)
@@ -2108,6 +2152,14 @@ function ctValidate(c) {
             throw rxError(ERR.INVALID, 'game ' + g.id + ': type must be challenge or realtime');
         if (!ctHttpsOrEmpty(g.icon) || !ctHttpsOrEmpty(g.poster) || !ctHttpsOrEmpty(g.banner))
             throw rxError(ERR.INVALID, 'game ' + g.id + ': images must be https links');
+        if (String(g.description_ar || '').length > 600 || String(g.description_en || '').length > 600)
+            throw rxError(ERR.INVALID, 'game ' + g.id + ': description is too long (600 max)');
+        var steps = (g.steps_ar || []).concat(g.steps_en || []);
+        if (steps.length > 24)
+            throw rxError(ERR.INVALID, 'game ' + g.id + ': too many steps');
+        for (var st = 0; st < steps.length; st++)
+            if (typeof steps[st] !== 'string' || steps[st].length > 400)
+                throw rxError(ERR.INVALID, 'game ' + g.id + ': each step is text up to 400 letters');
         var stakes = g.stakes || [];
         for (var s = 0; s < stakes.length; s++)
             if (!rxStakeAllowed(Number(stakes[s])))

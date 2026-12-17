@@ -18,6 +18,7 @@ interface ChallengeReport {
 interface Challenge {
   id: string;
   game: string;
+  mode?: string;
   stake: number;
   status: string;
   creatorId: string;

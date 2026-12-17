@@ -42,6 +42,7 @@ jobs:
         run: node test/integration.mjs http://127.0.0.1:7350 defaultkey
       - name: Build the Render image and start it like Render does
         run: |
+          docker logs nakama > /tmp/nakama.log 2>&1; docker rm -f nakama  # free its ports first
           docker build -f server/render/Dockerfile -t rivalx-render .
           docker run -d --name render --network host \
             -e DATABASE_URL="postgresql://nakama:test@127.0.0.1:5432/render?sslmode=disable&channel_binding=require" \
@@ -52,5 +53,5 @@ jobs:
           docker logs render 2>&1 | grep "RivalX modules loaded"
       - if: failure()
         run: |
-          docker logs nakama 2>&1 | tail -60
+          tail -40 /tmp/nakama.log 2>/dev/null || docker logs nakama 2>&1 | tail -40
           docker logs render 2>&1 | tail -60

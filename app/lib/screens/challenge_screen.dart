@@ -72,7 +72,6 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.s;
     final c = _c;
     return Scaffold(
       appBar: AppBar(title: Text(c == null ? '' : gameLabel(context, c['game'] as String))),

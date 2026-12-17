@@ -105,7 +105,7 @@ $console = (Select-String -Path .env -Pattern '^CONSOLE_PASSWORD=(.*)').Matches[
 Say ''
 Say " Admin console: http://127.0.0.1:7351   user: admin   password: $console" 'Gray'
 Say ' To make yourself owner (all powers): put your email in .env after RIVALX_OWNERS=' 'Gray'
-Say ' then run start-rivalx.bat again. Control panel: open admin/index.html. Test mode shows email codes in the app.' 'Gray'
+Say ' then run start-rivalx.bat again. Control panel: https://haedirasso-star.github.io/rivalx/ Test mode shows email codes in the app.' 'Gray'
 Say ' Keep this computer on while testing. Stop everything with stop-rivalx.bat.' 'Gray'
 Say ''
 Read-Host ' Press Enter to close this window (the server keeps running)'

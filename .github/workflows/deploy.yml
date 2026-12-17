@@ -1,0 +1,85 @@
+name: Deploy server
+# Copies the server to the VPS over SSH and runs server/deploy/install.sh there.
+# Needs repository secrets: VPS_HOST, and VPS_PASSWORD or VPS_SSH_KEY. Optional: VPS_USER (default root), VPS_PORT, RIVALX_ADMINS.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["server/**", ".github/workflows/deploy.yml"]
+
+concurrency: deploy-server
+
+permissions:
+  contents: read
+  actions: write
+
+env:
+  RX_SERVER_KEY: ${{ secrets.RX_SERVER_KEY || 'rvx_688211901afc60456103ad4dea834506' }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the server secrets
+        id: check
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+          PASS: ${{ secrets.VPS_PASSWORD }}
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -z "$HOST" ] || { [ -z "$PASS" ] && [ -z "$KEY" ]; }; then
+            echo "::notice::Add VPS_HOST and VPS_PASSWORD (or VPS_SSH_KEY) in Settings > Secrets > Actions, then run this workflow again."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+
+      - name: Package the server
+        if: steps.check.outputs.ready == 'true'
+        run: tar -czf /tmp/rivalx-server.tgz -C server deploy rivalx.yml modules/build
+
+      - name: Copy to the VPS and install
+        if: steps.check.outputs.ready == 'true'
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+          USER_NAME: ${{ secrets.VPS_USER || 'root' }}
+          PORT: ${{ secrets.VPS_PORT || '22' }}
+          PASS: ${{ secrets.VPS_PASSWORD }}
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          ADMINS: ${{ secrets.RIVALX_ADMINS }}
+        run: |
+          set -o pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -p "$PORT" -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          if [ -n "$KEY" ]; then
+            printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+            SSH=(ssh -p "$PORT" -i ~/.ssh/id_deploy -o BatchMode=yes)
+            SCP=(scp -P "$PORT" -i ~/.ssh/id_deploy -o BatchMode=yes)
+          else
+            sudo apt-get install -y -qq sshpass >/dev/null
+            export SSHPASS="$PASS"
+            SSH=(sshpass -e ssh -p "$PORT" -o PubkeyAuthentication=no)
+            SCP=(sshpass -e scp -P "$PORT" -o PubkeyAuthentication=no)
+          fi
+          # root needs no sudo; any other user needs sudo rights on the server
+          ROOT='S=$( [ "$(id -u)" = 0 ] || echo sudo )'
+          "${SSH[@]}" "$USER_NAME@$HOST" "$ROOT; \$S mkdir -p /opt/rivalx && \$S chown \$(id -u) /opt/rivalx"
+          "${SCP[@]}" /tmp/rivalx-server.tgz "$USER_NAME@$HOST:/opt/rivalx/rivalx-server.tgz"
+          "${SSH[@]}" "$USER_NAME@$HOST" "$ROOT; cd /opt/rivalx && tar -xzf rivalx-server.tgz && rm rivalx-server.tgz && \
+            \$S env RX_SERVER_KEY='$RX_SERVER_KEY' RX_ADMINS='$ADMINS' bash deploy/install.sh" | tee /tmp/install.log
+          grep -o 'RIVALX_DOMAIN=.*' /tmp/install.log | tail -1 >> "$GITHUB_ENV"
+
+      - name: Check the live server from the internet
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          curl -fsS --max-time 15 "https://$RIVALX_DOMAIN/healthcheck"
+          echo "::notice::RivalX server is live at https://$RIVALX_DOMAIN"
+
+      - name: Build the app for this server
+        if: steps.check.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run app.yml -R "$GITHUB_REPOSITORY" -f host="$RIVALX_DOMAIN"

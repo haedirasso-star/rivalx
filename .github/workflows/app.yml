@@ -36,10 +36,17 @@ jobs:
       - name: Build APK
         env:
           RX_HOST: ${{ inputs.host || secrets.RX_HOST }}
-          RX_KEY: ${{ secrets.RX_SERVER_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          RX_KEY: ${{ secrets.RX_SERVER_KEY || 'rvx_688211901afc60456103ad4dea834506' }}
         run: |
+          # Without an explicit host, use the address the deploy workflow gives a VPS: rivalx.<ip-with-dashes>.sslip.io
+          if [ -z "$RX_HOST" ] && [ -n "$VPS_HOST" ]; then
+            IP=$(getent ahostsv4 "$VPS_HOST" | awk 'NR==1{print $1}')
+            RX_HOST="rivalx.${IP//./-}.sslip.io"
+          fi
+          echo "Building for server: ${RX_HOST:-(local development)}"
           if [ -n "$RX_HOST" ]; then
-            flutter build apk --release --dart-define=RX_HOST=$RX_HOST --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY=${RX_KEY:-defaultkey}
+            flutter build apk --release --dart-define=RX_HOST=$RX_HOST --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY=$RX_KEY
           else
             flutter build apk --release
           fi

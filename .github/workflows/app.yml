@@ -1,7 +1,6 @@
 name: Build Android app
+# Manual only: builds start from the Actions tab (Run workflow) or from the test-server workflow.
 on:
-  push:
-    paths: ["app/**", ".github/workflows/app.yml"]
   workflow_dispatch:
     inputs:
       host:

@@ -3,7 +3,7 @@
 import assert from 'node:assert';
 
 if (process.argv[2]) process.env.RX_URL = process.argv[2];
-const { BASE, call, player, treasurer } = await import('./lib.mjs');
+const { BASE, call, player, treasurer, ensureReserve } = await import('./lib.mjs');
 const tag = Date.now().toString(36);
 async function ok(session, id, body) {
   const r = await call(session, id, body);
@@ -19,6 +19,7 @@ let n = 0;
 const pass = (t) => console.log('  ok  ' + t, ++n && '');
 
 const T = await treasurer();
+await ensureReserve(T, 10000);
 const P = await player(`pl_${tag}@rivalx.test`, 'pl_' + tag);
 const X = await player(`ot_${tag}@rivalx.test`, 'ot_' + tag);
 

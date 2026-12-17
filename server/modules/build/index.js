@@ -90,37 +90,93 @@ function rxIndexOf(list, value) {
             return i;
     return -1;
 }
-function rxIsAdmin(ctx, nk, userId) {
-    return rxInEnvList(ctx, nk, 'RIVALX_ADMINS', userId);
+// Roles. Each role lists user IDs or emails (an email counts once that account has verified it).
+// Lists come from runtime variables (bootstrap) plus the roles the owner sets in the dashboard.
+//   owner        everything, including minting UT and changing roles and content
+//   treasurer    send UT from the reserve (gifts, awards, corrections)
+//   referee      judge disputes, ban players, see matches
+//   distributor  streamers / tournament hosts: give UT from their own balance to players
+//   content      edit games, images and banners
+var ROLE_ENV = {
+    owner: 'RIVALX_OWNERS',
+    treasurer: 'RIVALX_TREASURERS',
+    referee: 'RIVALX_ADMINS',
+    distributor: 'RIVALX_DISTRIBUTORS',
+    content: 'RIVALX_CONTENT',
+};
+var ROLE_NAMES = ['owner', 'treasurer', 'referee', 'distributor', 'content'];
+function rxRoleLists(ctx, nk) {
+    var out = {};
+    var stored = {};
+    try {
+        var objs = nk.storageRead([{ collection: 'admin', key: 'roles', userId: RX.SYSTEM_USER }]);
+        if (objs.length > 0)
+            stored = objs[0].value;
+    }
+    catch (e) { }
+    for (var i = 0; i < ROLE_NAMES.length; i++) {
+        var role = ROLE_NAMES[i];
+        var list = [];
+        var raw = ((ctx.env && ctx.env[ROLE_ENV[role]]) || '').split(',');
+        for (var j = 0; j < raw.length; j++) {
+            var e = raw[j].replace(/\s/g, '').toLowerCase();
+            if (e)
+                list.push(e);
+        }
+        var st = stored[role] || [];
+        for (var k = 0; k < st.length; k++) {
+            var v = String(st[k]).replace(/\s/g, '').toLowerCase();
+            if (v && rxIndexOf(list, v) === -1)
+                list.push(v);
+        }
+        out[role] = list;
+    }
+    return out;
 }
-function rxIsTreasurer(ctx, nk, userId) {
-    return rxInEnvList(ctx, nk, 'RIVALX_TREASURERS', userId);
-}
-// Entries are user IDs or emails. An email counts only once that account has verified it.
-function rxInEnvList(ctx, nk, name, userId) {
-    var raw = (ctx.env && ctx.env[name]) || '';
-    var ids = raw.split(',');
+function rxRolesOf(ctx, nk, userId) {
+    var lists = rxRoleLists(ctx, nk);
     var email = null;
-    for (var i = 0; i < ids.length; i++) {
-        var entry = ids[i].replace(/\s/g, '').toLowerCase();
-        if (!entry)
-            continue;
-        if (entry === userId)
-            return true;
-        if (entry.indexOf('@') > 0) {
-            if (email === null) {
-                try {
-                    email = String(nk.accountGetId(userId).email || '').toLowerCase();
+    var mine = [];
+    for (var i = 0; i < ROLE_NAMES.length; i++) {
+        var role = ROLE_NAMES[i];
+        var list = lists[role];
+        for (var j = 0; j < list.length; j++) {
+            var entry = list[j];
+            var match = entry === userId;
+            if (!match && entry.indexOf('@') > 0) {
+                if (email === null) {
+                    try {
+                        email = String(nk.accountGetId(userId).email || '').toLowerCase();
+                    }
+                    catch (e) {
+                        email = '';
+                    }
                 }
-                catch (e) {
-                    email = '';
-                }
+                match = !!email && entry === email && axIsVerified(nk, userId);
             }
-            if (email && entry === email && axIsVerified(nk, userId))
-                return true;
+            if (match) {
+                mine.push(role);
+                break;
+            }
         }
     }
-    return false;
+    return mine;
+}
+function rxHasRole(ctx, nk, userId, role) {
+    var mine = rxRolesOf(ctx, nk, userId);
+    return rxIndexOf(mine, 'owner') !== -1 || rxIndexOf(mine, role) !== -1;
+}
+function rxIsAdmin(ctx, nk, userId) {
+    return rxHasRole(ctx, nk, userId, 'referee');
+}
+function rxIsTreasurer(ctx, nk, userId) {
+    return rxHasRole(ctx, nk, userId, 'treasurer');
+}
+function rxRequireRole(ctx, nk, role) {
+    var userId = rxRequireUser(ctx);
+    if (!rxHasRole(ctx, nk, userId, role))
+        throw rxError(ERR.PERMISSION, role + 's only');
+    return userId;
 }
 // Cryptographically random integer in [min, max], built from the server's UUIDv4 generator
 // (crypto/rand under the hood). Rejection sampling keeps every value equally likely.
@@ -329,27 +385,104 @@ function ludoAutoMove(state) {
     }
     return best;
 }
-// Coins. Every change goes through nk.walletUpdate, which is atomic, refuses a negative
-// balance and writes a ledger entry. The app can read balances but can never write them.
+// The bank. UT has a fixed supply: the owner mints an amount once into the RESERVE, and from then on
+// every unit only moves between accounts, never appears or disappears:
+//
+//   RESERVE  (platform)  --grant/award-->  players / streamers  --entry-->  ESCROW  --prize-->  winner
+//                         <--correction--                                   ESCROW  --fee-->   RESERVE
+//                                                                           ESCROW  --refund-> player
+//
+// RESERVE and ESCROW are keys of the system account's wallet; players hold "coins" in their own.
+// Every movement is one atomic multi-wallet update with a ledger entry on each side, so at any moment:
+//
+//   supply = reserve + escrow + (sum of every player's balance)
+//
+// bankStatus() checks that equation; the dashboard shows it.
+var BANK_RESERVE = 'reserve';
+var BANK_ESCROW = 'escrow';
+function bankKey(endpoint) {
+    if (endpoint === BANK_RESERVE || endpoint === BANK_ESCROW)
+        return { userId: RX.SYSTEM_USER, key: endpoint };
+    return { userId: endpoint, key: RX.CURRENCY };
+}
+// Applies all moves at once. Throws (and changes nothing) if any balance would go below zero.
+function bankMove(nk, moves, meta, counters) {
+    var wallets = {};
+    function add(userId, key, delta) {
+        if (!wallets[userId])
+            wallets[userId] = {};
+        wallets[userId][key] = (wallets[userId][key] || 0) + delta;
+    }
+    for (var i = 0; i < moves.length; i++) {
+        var m = moves[i];
+        if (!(m.amount > 0) || m.amount !== Math.floor(m.amount))
+            continue;
+        var f = bankKey(m.from);
+        var t = bankKey(m.to);
+        add(f.userId, f.key, -m.amount);
+        add(t.userId, t.key, m.amount);
+    }
+    if (counters)
+        for (var c in counters)
+            add(RX.SYSTEM_USER, c, counters[c]);
+    var updates = [];
+    for (var uid in wallets) {
+        var cs = {};
+        var any = false;
+        for (var k in wallets[uid]) {
+            if (wallets[uid][k] !== 0) {
+                cs[k] = wallets[uid][k];
+                any = true;
+            }
+        }
+        if (any)
+            updates.push({ userId: uid, changeset: cs, metadata: meta });
+    }
+    if (updates.length === 0)
+        return;
+    nk.multiUpdate(null, null, null, updates, true);
+}
+function bankSystemWallet(nk) {
+    var w = nk.accountGetId(RX.SYSTEM_USER).wallet || {};
+    return w;
+}
+function bankStatus(nk) {
+    var w = bankSystemWallet(nk);
+    var rows = nk.sqlQuery("SELECT COALESCE(SUM((wallet::jsonb->>'" + RX.CURRENCY + "')::bigint),0) AS s, COUNT(*) AS n FROM users WHERE id <> $1", [RX.SYSTEM_USER]);
+    var circulating = Number(rows[0]['s']) || 0;
+    var supply = w['supply'] || 0;
+    var reserve = w[BANK_RESERVE] || 0;
+    var escrow = w[BANK_ESCROW] || 0;
+    return {
+        supply: supply,
+        reserve: reserve,
+        escrow: escrow,
+        circulating: circulating,
+        balanced: supply === reserve + escrow + circulating,
+        difference: supply - (reserve + escrow + circulating),
+        feesTotal: w['feesTotal'] || 0,
+        grantedTotal: w['grantedTotal'] || 0,
+        returnedTotal: w['returnedTotal'] || 0,
+        accounts: Number(rows[0]['n']) || 0,
+    };
+}
 function rxBalance(nk, userId) {
     var acc = nk.accountGetId(userId);
     var w = acc.wallet || {};
     return typeof w[RX.CURRENCY] === 'number' ? w[RX.CURRENCY] : 0;
 }
-function rxCredit(nk, userId, amount, meta) {
+// Entry fee: player -> escrow. Throws when the balance is too low.
+function rxEscrow(nk, userId, amount, meta) {
     if (amount <= 0)
         return;
-    var cs = {};
-    cs[RX.CURRENCY] = amount;
-    nk.walletUpdate(userId, cs, meta, true);
+    meta.reason = meta.reason || 'escrow';
+    bankMove(nk, [{ from: userId, to: BANK_ESCROW, amount: amount }], meta);
 }
-// Throws when the balance is too low (Nakama rejects a negative result).
-function rxDebit(nk, userId, amount, meta) {
+// Escrow -> player (refund of a stake).
+function rxRelease(nk, userId, amount, meta) {
     if (amount <= 0)
         return;
-    var cs = {};
-    cs[RX.CURRENCY] = -amount;
-    nk.walletUpdate(userId, cs, meta, true);
+    bankMove(nk, [{ from: BANK_ESCROW, to: userId, amount: amount }], meta);
 }
 function rxStakeAllowed(stake) {
     return rxIndexOf(RX.ALLOWED_STAKES, stake) !== -1;
@@ -359,11 +492,16 @@ function rxPrize(stake, players) {
     var pot = stake * players;
     return pot - Math.floor((pot * RX.RAKE_PERCENT) / 100);
 }
-// Pay the winner of a finished game and update everyone's rating.
+// Pay the winner from escrow, return the fee to the reserve, and update ratings.
 function rxSettle(nk, logger, ref, game, stake, players, winnerId) {
+    var pot = stake * players.length;
     var prize = rxPrize(stake, players.length);
-    if (stake > 0)
-        rxCredit(nk, winnerId, prize, { reason: 'prize', ref: ref, game: game });
+    if (stake > 0) {
+        bankMove(nk, [
+            { from: BANK_ESCROW, to: winnerId, amount: prize },
+            { from: BANK_ESCROW, to: BANK_RESERVE, amount: pot - prize },
+        ], { reason: 'prize', ref: ref, game: game }, { feesTotal: pot - prize });
+    }
     for (var i = 0; i < players.length; i++) {
         if (players[i] === winnerId)
             continue;
@@ -378,8 +516,11 @@ function rxSettle(nk, logger, ref, game, stake, players, winnerId) {
     return prize;
 }
 function rxRefundAll(nk, ref, stake, paid, reason) {
+    var moves = [];
     for (var i = 0; i < paid.length; i++)
-        rxCredit(nk, paid[i], stake, { reason: reason, ref: ref });
+        moves.push({ from: BANK_ESCROW, to: paid[i], amount: stake });
+    if (moves.length)
+        bankMove(nk, moves, { reason: reason, ref: ref });
 }
 // Ratings per game, stored per player and mirrored to a public leaderboard.
 function rxLeaderboardId(game) {
@@ -466,7 +607,7 @@ function ludoMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
         if (rxIndexOf(state.paid, p.userId) === -1) {
             try {
                 // Entry fee goes into escrow: it leaves the wallet now and comes back only as a prize or refund.
-                rxDebit(nk, p.userId, state.stake, { reason: 'escrow', ref: matchId, game: 'ludo' });
+                rxEscrow(nk, p.userId, state.stake, { reason: 'escrow', ref: matchId, game: 'ludo' });
                 state.paid.push(p.userId);
             }
             catch (e) {
@@ -836,7 +977,7 @@ function rpcChallengeCreate(ctx, logger, nk, payload) {
         throw rxError(ERR.FAILED_PRECONDITION, 'you already have 3 active challenges');
     var id = nk.uuidv4();
     try {
-        rxDebit(nk, userId, stake, { reason: 'escrow', ref: 'ch:' + id, game: game });
+        rxEscrow(nk, userId, stake, { reason: 'escrow', ref: 'ch:' + id, game: game });
     }
     catch (e) {
         throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
@@ -864,7 +1005,7 @@ function rpcChallengeCreate(ctx, logger, nk, payload) {
         chSave(nk, ch, '*');
     }
     catch (e) {
-        rxCredit(nk, userId, stake, { reason: 'refund_error', ref: 'ch:' + id });
+        rxRelease(nk, userId, stake, { reason: 'refund_error', ref: 'ch:' + id });
         throw e;
     }
     return JSON.stringify(chView(ch, userId, false));
@@ -925,7 +1066,7 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
     ch.acceptedAt = Date.now();
     ch.reportDeadline = ch.acceptedAt + RX.REPORT_WINDOW_MS;
     try {
-        rxDebit(nk, userId, ch.stake, { reason: 'escrow', ref: 'ch:' + ch.id, game: ch.game });
+        rxEscrow(nk, userId, ch.stake, { reason: 'escrow', ref: 'ch:' + ch.id, game: ch.game });
     }
     catch (e) {
         throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
@@ -934,7 +1075,7 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
         chSave(nk, ch, loaded.version); // fails if two people accept at the same moment
     }
     catch (e) {
-        rxCredit(nk, userId, ch.stake, { reason: 'refund_race', ref: 'ch:' + ch.id });
+        rxRelease(nk, userId, ch.stake, { reason: 'refund_race', ref: 'ch:' + ch.id });
         throw e;
     }
     return JSON.stringify(chView(ch, userId, false));
@@ -951,7 +1092,7 @@ function rpcChallengeCancel(ctx, logger, nk, payload) {
     ch.status = 'cancelled';
     ch.resolvedAt = Date.now();
     chSave(nk, ch, loaded.version);
-    rxCredit(nk, userId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id });
+    rxRelease(nk, userId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id });
     return JSON.stringify(chView(ch, userId, false));
 }
 function rpcChallengeReport(ctx, logger, nk, payload) {
@@ -1062,7 +1203,6 @@ function rxWelcome(ctx, logger, nk, data) {
         nk.storageWrite([
             { collection: 'profile', key: 'main', userId: ctx.userId, value: { trust: RX.TRUST_START }, version: '*', permissionRead: 2, permissionWrite: 0 },
         ]);
-        rxCredit(nk, ctx.userId, RX.WELCOME_COINS, { reason: 'welcome' });
     }
     catch (e) {
         logger.warn('welcome skipped for %s: %s', ctx.userId, String(e));
@@ -1543,11 +1683,17 @@ function rpcTreasuryGrant(ctx, logger, nk, payload) {
         if (amount > 0)
             trReserveDaily(nk, by, amount);
         var meta = { reason: kind, by: by, byName: ctx.username || '', note: note, requestId: requestId };
-        if (amount > 0)
-            rxCredit(nk, target.userId, amount, meta);
+        if (amount > 0) {
+            try {
+                bankMove(nk, [{ from: BANK_RESERVE, to: target.userId, amount: amount }], meta, { grantedTotal: amount });
+            }
+            catch (e) {
+                throw rxError(ERR.FAILED_PRECONDITION, 'the reserve does not have that many coins (mint more first)');
+            }
+        }
         else {
             try {
-                rxDebit(nk, target.userId, -amount, meta);
+                bankMove(nk, [{ from: target.userId, to: BANK_RESERVE, amount: -amount }], meta, { returnedTotal: -amount });
             }
             catch (e) {
                 throw rxError(ERR.FAILED_PRECONDITION, 'the account does not have that many coins');
@@ -1603,6 +1749,394 @@ function rpcTreasuryAudit(ctx, logger, nk, payload) {
         maxPerGrant: RX.TREASURY_MAX_PER_GRANT,
     });
 }
+// Control panel API (used by the admin dashboard, never by the player app).
+// Every call checks the caller's role on the server; the dashboard only hides what you cannot use.
+function adAudit(nk, ctx, kind, fields) {
+    var at = Date.now();
+    var entry = {
+        id: nk.uuidv4(),
+        kind: kind,
+        amount: 0,
+        userId: '',
+        username: '',
+        by: ctx.userId || '',
+        byName: ctx.username || '',
+        note: '',
+        at: at,
+    };
+    for (var k in fields)
+        entry[k] = fields[k];
+    var key = String(9999999999999 - at) + '-' + String(entry.id).substr(0, 8);
+    nk.storageWrite([{ collection: TR_AUDIT, key: key, userId: RX.SYSTEM_USER, value: entry, version: '*', permissionRead: 0, permissionWrite: 0 }]);
+}
+// Claims a request id once; returns the earlier result if it was already done.
+function adClaim(nk, requestId, by) {
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(requestId))
+        throw rxError(ERR.INVALID, 'requestId (8-64 letters/digits) required');
+    try {
+        nk.storageWrite([{ collection: TR_REQUESTS, key: requestId, userId: RX.SYSTEM_USER, value: { by: by, at: Date.now(), state: 'pending' }, version: '*', permissionRead: 0, permissionWrite: 0 }]);
+        return null;
+    }
+    catch (e) {
+        var prev = nk.storageRead([{ collection: TR_REQUESTS, key: requestId, userId: RX.SYSTEM_USER }]);
+        if (prev.length > 0 && prev[0].value['result'])
+            return prev[0].value['result'];
+        throw rxError(ERR.ALREADY_EXISTS, 'this request is already being processed');
+    }
+}
+function adDone(nk, requestId, by, result) {
+    nk.storageWrite([{ collection: TR_REQUESTS, key: requestId, userId: RX.SYSTEM_USER, value: { by: by, at: Date.now(), state: 'done', result: result }, permissionRead: 0, permissionWrite: 0 }]);
+}
+function adFree(nk, requestId) {
+    nk.storageDelete([{ collection: TR_REQUESTS, key: requestId, userId: RX.SYSTEM_USER }]);
+}
+function adStaff(ctx, nk) {
+    var userId = rxRequireUser(ctx);
+    var roles = rxRolesOf(ctx, nk, userId);
+    if (roles.length === 0)
+        throw rxError(ERR.PERMISSION, 'staff only');
+    return { userId: userId, roles: roles };
+}
+function rpcAdminMe(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var roles = rxRolesOf(ctx, nk, userId);
+    var acc = nk.accountGetId(userId);
+    return JSON.stringify({ userId: userId, username: acc.user.username, email: acc.email, roles: roles, coins: rxBalance(nk, userId) });
+}
+function rpcAdminOverview(ctx, logger, nk, payload) {
+    adStaff(ctx, nk);
+    var bank = bankStatus(nk);
+    var users = nk.sqlQuery("SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE create_time > now() - interval '1 day') AS today, COUNT(*) FILTER (WHERE disable_time > '1970-01-02') AS banned FROM users WHERE id <> $1", [RX.SYSTEM_USER])[0];
+    var counts = { open: 0, live: 0, disputed: 0, resolved: 0, cancelled: 0, void: 0 };
+    var held = 0;
+    var cursor = undefined;
+    for (var page = 0; page < 20; page++) {
+        var res = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100, cursor);
+        var objs = res.objects || [];
+        for (var i = 0; i < objs.length; i++) {
+            var ch = objs[i].value;
+            counts[ch.status] = (counts[ch.status] || 0) + 1;
+            if (ch.status === 'open')
+                held += ch.stake;
+            if (ch.status === 'live' || ch.status === 'disputed')
+                held += ch.stake * 2;
+        }
+        if (!res.cursor)
+            break;
+        cursor = res.cursor;
+    }
+    var matches = nk.matchList(100, true, null, null, null, '');
+    var recent = nk.storageList(RX.SYSTEM_USER, TR_AUDIT, 10).objects || [];
+    var recentOut = [];
+    for (var r = 0; r < recent.length; r++)
+        recentOut.push(recent[r].value);
+    return JSON.stringify({
+        bank: bank,
+        users: { total: Number(users['total']), today: Number(users['today']), banned: Number(users['banned']) },
+        challenges: counts,
+        challengeEscrow: held,
+        liveMatches: matches.length,
+        recent: recentOut,
+    });
+}
+function rpcBankMint(ctx, logger, nk, payload) {
+    var by = rxRequireRole(ctx, nk, 'owner');
+    var req = rxParse(payload);
+    var amount = Number(req.amount);
+    if (!(amount > 0) || amount !== Math.floor(amount) || amount > 100000000)
+        throw rxError(ERR.INVALID, 'amount must be a whole number from 1 to 100,000,000');
+    var note = String(req.note || '').substr(0, 200);
+    if (note.replace(/\s/g, '').length < 3)
+        throw rxError(ERR.INVALID, 'a note explaining the reason is required');
+    var requestId = String(req.requestId || '');
+    var prev = adClaim(nk, requestId, by);
+    if (prev)
+        return JSON.stringify({ duplicate: true, bank: prev });
+    try {
+        bankMove(nk, [], { reason: 'mint', by: by, note: note, requestId: requestId }, { supply: amount, reserve: amount });
+    }
+    catch (e) {
+        adFree(nk, requestId);
+        throw e;
+    }
+    var bank = bankStatus(nk);
+    adAudit(nk, ctx, 'mint', { amount: amount, note: note, requestId: requestId, balanceAfter: bank.reserve });
+    adDone(nk, requestId, by, bank);
+    logger.info('mint %d by %s (%s)', amount, by, note);
+    return JSON.stringify({ duplicate: false, bank: bank });
+}
+function rpcBankStatus(ctx, logger, nk, payload) {
+    adStaff(ctx, nk);
+    return JSON.stringify(bankStatus(nk));
+}
+function rpcAdminUserSearch(ctx, logger, nk, payload) {
+    var me = adStaff(ctx, nk);
+    var req = rxParse(payload);
+    var q = String(req.query || '').replace(/^\s+|\s+$/g, '');
+    var like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%'; // match _ and % literally
+    var rows = nk.sqlQuery("SELECT id, username, email, COALESCE((wallet::jsonb->>'" + RX.CURRENCY + "')::bigint,0) AS coins, disable_time > '1970-01-02' AS banned, create_time " +
+        'FROM users WHERE id <> $1 AND ($2 = \'\' OR username ILIKE $3 OR email ILIKE $3 OR id::text = $2) ORDER BY create_time DESC LIMIT 30', [RX.SYSTEM_USER, q, like]);
+    var out = [];
+    var showEmail = rxIndexOf(me.roles, 'distributor') === -1 || me.roles.length > 1;
+    for (var i = 0; i < rows.length; i++) {
+        out.push({
+            userId: String(rows[i]['id']),
+            username: rows[i]['username'],
+            email: showEmail ? rows[i]['email'] : '',
+            coins: Number(rows[i]['coins']),
+            banned: rows[i]['banned'] === true,
+            createdAt: rows[i]['create_time'],
+        });
+    }
+    return JSON.stringify({ users: out });
+}
+function rpcAdminUserGet(ctx, logger, nk, payload) {
+    var me = adStaff(ctx, nk);
+    if (!rxHasRole(ctx, nk, me.userId, 'treasurer') && !rxHasRole(ctx, nk, me.userId, 'referee'))
+        throw rxError(ERR.PERMISSION, 'treasurers and referees only');
+    var req = rxParse(payload);
+    var user = trFindUser(nk, String(req.query || req.userId || ''));
+    var acc = nk.accountGetId(user.userId);
+    var priv = axAccount(nk, user.userId).value;
+    var check = trVerifyWallet(nk, user.userId);
+    var mine = [];
+    var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+    for (var i = 0; i < objs.length; i++) {
+        var ch = objs[i].value;
+        if (ch.creatorId === user.userId || ch.opponentId === user.userId)
+            mine.push(chView(ch, me.userId, true));
+    }
+    var banned = nk.sqlQuery("SELECT disable_time > '1970-01-02' AS b FROM users WHERE id = $1", [user.userId]);
+    return JSON.stringify({
+        userId: user.userId,
+        username: user.username,
+        email: acc.email,
+        emailVerified: priv['emailVerified'] === true,
+        phone: priv['phone'] || '',
+        createdAt: user.createTime,
+        banned: banned.length > 0 && banned[0]['b'] === true,
+        roles: rxRolesOf(ctx, nk, user.userId),
+        coins: check.balance,
+        verified: check.ok,
+        ledgerSum: check.ledgerSum,
+        ledgerEntries: check.entries,
+        trust: rxTrust(nk, user.userId).trust,
+        recent: trRecent(nk, user.userId, 30),
+        challenges: mine,
+    });
+}
+function rpcAdminUserBan(ctx, logger, nk, payload) {
+    var by = rxRequireRole(ctx, nk, 'referee');
+    var req = rxParse(payload);
+    var user = trFindUser(nk, String(req.userId || ''));
+    if (user.userId === by)
+        throw rxError(ERR.INVALID, 'you cannot ban yourself');
+    var note = String(req.note || '').substr(0, 200);
+    if (note.replace(/\s/g, '').length < 3)
+        throw rxError(ERR.INVALID, 'a note explaining the reason is required');
+    if (req.banned === true)
+        nk.usersBanId([user.userId]);
+    else
+        nk.usersUnbanId([user.userId]);
+    adAudit(nk, ctx, req.banned === true ? 'ban' : 'unban', { userId: user.userId, username: user.username, note: note });
+    return JSON.stringify({ userId: user.userId, banned: req.banned === true });
+}
+function rpcAdminChallenges(ctx, logger, nk, payload) {
+    var by = rxRequireRole(ctx, nk, 'referee');
+    var req = rxParse(payload);
+    var status = String(req.status || '');
+    var game = String(req.game || '');
+    var q = String(req.query || '').toLowerCase();
+    var out = [];
+    var cursor = undefined;
+    for (var page = 0; page < 20; page++) {
+        var res = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100, cursor);
+        var objs = res.objects || [];
+        for (var i = 0; i < objs.length; i++) {
+            var ch = objs[i].value;
+            if (status && ch.status !== status)
+                continue;
+            if (game && ch.game !== game)
+                continue;
+            if (q && ch.id.indexOf(q) !== 0 && ch.creatorName.toLowerCase().indexOf(q) === -1 && String(ch.opponentName || '').toLowerCase().indexOf(q) === -1)
+                continue;
+            out.push(chView(ch, by, true));
+        }
+        if (!res.cursor)
+            break;
+        cursor = res.cursor;
+    }
+    out.sort(function (a, b) {
+        return b.createdAt - a.createdAt;
+    });
+    return JSON.stringify({ challenges: out.slice(0, 200) });
+}
+function rpcAdminMatches(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'referee');
+    var list = nk.matchList(100, true, null, null, null, '');
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+        var label = {};
+        try {
+            label = JSON.parse(list[i].label || '{}');
+        }
+        catch (e) { }
+        out.push({ matchId: list[i].matchId, size: list[i].size, game: label.game || '', stake: label.stake || 0 });
+    }
+    return JSON.stringify({ matches: out });
+}
+function rpcRolesGet(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'owner');
+    var objs = nk.storageRead([{ collection: 'admin', key: 'roles', userId: RX.SYSTEM_USER }]);
+    var stored = objs.length > 0 ? objs[0].value : {};
+    var fromEnv = {};
+    for (var i = 0; i < ROLE_NAMES.length; i++) {
+        var r = ROLE_NAMES[i];
+        fromEnv[r] = ((ctx.env && ctx.env[ROLE_ENV[r]]) || '').split(',').filter(function (x) {
+            return x.replace(/\s/g, '') !== '';
+        });
+    }
+    return JSON.stringify({ roles: ROLE_NAMES, stored: stored, fromServerSettings: fromEnv });
+}
+function rpcRolesSet(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'owner');
+    var req = rxParse(payload);
+    var role = String(req.role || '');
+    if (rxIndexOf(ROLE_NAMES, role) === -1)
+        throw rxError(ERR.INVALID, 'unknown role');
+    var entries = [];
+    var raw = req.entries || [];
+    for (var i = 0; i < raw.length && i < 100; i++) {
+        var v = String(raw[i]).replace(/\s/g, '').toLowerCase();
+        if (v && rxIndexOf(entries, v) === -1)
+            entries.push(v);
+    }
+    var objs = nk.storageRead([{ collection: 'admin', key: 'roles', userId: RX.SYSTEM_USER }]);
+    var stored = objs.length > 0 ? objs[0].value : {};
+    stored[role] = entries;
+    nk.storageWrite([{ collection: 'admin', key: 'roles', userId: RX.SYSTEM_USER, value: stored, version: objs.length > 0 ? objs[0].version : '*', permissionRead: 0, permissionWrite: 0 }]);
+    adAudit(nk, ctx, 'roles', { note: role + ': ' + entries.join(', ') });
+    return JSON.stringify({ role: role, entries: entries });
+}
+// Streamers and tournament hosts: give UT from their own balance (never from the reserve).
+function rpcGiftSend(ctx, logger, nk, payload) {
+    var by = rxRequireRole(ctx, nk, 'distributor');
+    var req = rxParse(payload);
+    var amount = Number(req.amount);
+    if (!(amount > 0) || amount !== Math.floor(amount) || amount > RX.TREASURY_MAX_PER_GRANT)
+        throw rxError(ERR.INVALID, 'amount must be a whole number within the limit');
+    var note = String(req.note || '').substr(0, 200);
+    if (note.replace(/\s/g, '').length < 3)
+        throw rxError(ERR.INVALID, 'a note explaining the reason is required');
+    var target = trFindUser(nk, String(req.to || ''));
+    if (target.userId === by)
+        throw rxError(ERR.INVALID, 'you cannot send to yourself');
+    if (!axIsVerified(nk, target.userId))
+        throw rxError(ERR.FAILED_PRECONDITION, 'that player has not verified their email');
+    var requestId = String(req.requestId || '');
+    var prev = adClaim(nk, requestId, by);
+    if (prev)
+        return JSON.stringify({ duplicate: true, entry: prev });
+    try {
+        bankMove(nk, [{ from: by, to: target.userId, amount: amount }], { reason: 'gift', by: by, byName: ctx.username || '', note: note, requestId: requestId });
+    }
+    catch (e) {
+        adFree(nk, requestId);
+        throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins in your balance');
+    }
+    var entry = { kind: 'distributor_gift', amount: amount, userId: target.userId, username: target.username, note: note, requestId: requestId, balanceAfter: rxBalance(nk, by) };
+    adAudit(nk, ctx, 'distributor_gift', entry);
+    adDone(nk, requestId, by, entry);
+    try {
+        nk.notificationSend(target.userId, 'coins', { amount: amount, kind: 'gift', note: note, from: ctx.username || '' }, RX.NOTIFY_COINS_RECEIVED, null, true);
+    }
+    catch (e) { }
+    return JSON.stringify({ duplicate: false, entry: entry });
+}
+// App content the owner edits from the dashboard: currency name, games, match modes,
+// entry amounts, posters/banners/icons and home banners. The app reads it at start,
+// so it changes without an app update.
+var CONTENT_DEFAULT = {
+    currency: { code: 'UT', name_ar: 'يو تي', name_en: 'UT' },
+    feePercent: 10,
+    banners: [],
+    games: [
+        { id: 'pubgm', name_ar: 'ببجي موبايل', name_en: 'PUBG Mobile', type: 'challenge', enabled: true, icon: '', poster: '', banner: '',
+            modes: [{ id: 'tdm_1v1', name_ar: 'مواجهة 1 ضد 1', name_en: 'TDM 1v1', players: 2 }, { id: 'tdm_2v2', name_ar: 'فريق 2 ضد 2', name_en: 'TDM 2v2', players: 4 }, { id: 'tdm_4v4', name_ar: 'فريق 4 ضد 4', name_en: 'TDM 4v4', players: 8 }],
+            stakes: [50, 100, 250, 500, 1000] },
+        { id: 'efootball', name_ar: 'إي فوتبول', name_en: 'eFootball', type: 'challenge', enabled: true, icon: '', poster: '', banner: '',
+            modes: [{ id: 'friendly_1v1', name_ar: 'مباراة 1 ضد 1', name_en: 'Match 1v1', players: 2 }], stakes: [50, 100, 250, 500, 1000] },
+        { id: 'freefire', name_ar: 'فري فاير', name_en: 'Free Fire', type: 'challenge', enabled: true, icon: '', poster: '', banner: '',
+            modes: [{ id: 'cs_1v1', name_ar: 'كلاش سكواد 1 ضد 1', name_en: 'Clash Squad 1v1', players: 2 }, { id: 'cs_4v4', name_ar: 'كلاش سكواد 4 ضد 4', name_en: 'Clash Squad 4v4', players: 8 }],
+            stakes: [50, 100, 250, 500, 1000] },
+        { id: 'ludo', name_ar: 'لودو', name_en: 'Ludo', type: 'realtime', enabled: true, icon: '', poster: '', banner: '',
+            modes: [{ id: 'classic_1v1', name_ar: 'كلاسيك 1 ضد 1', name_en: 'Classic 1v1', players: 2 }], stakes: [0, 50, 100, 250, 500, 1000] },
+        { id: 'domino', name_ar: 'دومينو', name_en: 'Domino', type: 'realtime', enabled: false, icon: '', poster: '', banner: '', modes: [], stakes: [] },
+        { id: 'cards', name_ar: 'ورق', name_en: 'Cards', type: 'realtime', enabled: false, icon: '', poster: '', banner: '', modes: [], stakes: [] },
+    ],
+};
+function ctLoad(nk) {
+    var objs = nk.storageRead([{ collection: 'content', key: 'app', userId: RX.SYSTEM_USER }]);
+    if (objs.length > 0)
+        return { value: objs[0].value, version: objs[0].version };
+    return { value: CONTENT_DEFAULT, version: '*' };
+}
+function ctHttpsOrEmpty(v) {
+    var s = String(v || '');
+    return s === '' || (s.indexOf('https://') === 0 && s.length <= 500);
+}
+// Light validation so a typo in the dashboard cannot break the app.
+function ctValidate(c) {
+    if (!c || typeof c !== 'object')
+        throw rxError(ERR.INVALID, 'content must be an object');
+    if (!c.currency || !/^[A-Z]{2,5}$/.test(String(c.currency.code || '')))
+        throw rxError(ERR.INVALID, 'currency code: 2-5 capital letters, e.g. UT');
+    var games = c.games;
+    if (!games || !games.length)
+        throw rxError(ERR.INVALID, 'at least one game is required');
+    var ids = [];
+    for (var i = 0; i < games.length; i++) {
+        var g = games[i];
+        if (!/^[a-z0-9_]{2,24}$/.test(String(g.id || '')))
+            throw rxError(ERR.INVALID, 'game id: lowercase letters, digits, _');
+        if (rxIndexOf(ids, g.id) !== -1)
+            throw rxError(ERR.INVALID, 'duplicate game id ' + g.id);
+        ids.push(g.id);
+        if (!g.name_ar || !g.name_en)
+            throw rxError(ERR.INVALID, 'game ' + g.id + ': Arabic and English names are required');
+        if (g.type !== 'challenge' && g.type !== 'realtime')
+            throw rxError(ERR.INVALID, 'game ' + g.id + ': type must be challenge or realtime');
+        if (!ctHttpsOrEmpty(g.icon) || !ctHttpsOrEmpty(g.poster) || !ctHttpsOrEmpty(g.banner))
+            throw rxError(ERR.INVALID, 'game ' + g.id + ': images must be https links');
+        var stakes = g.stakes || [];
+        for (var s = 0; s < stakes.length; s++)
+            if (!rxStakeAllowed(Number(stakes[s])))
+                throw rxError(ERR.INVALID, 'game ' + g.id + ': entry ' + stakes[s] + ' is not allowed');
+    }
+    var banners = c.banners || [];
+    for (var b = 0; b < banners.length; b++)
+        if (!ctHttpsOrEmpty(banners[b].image))
+            throw rxError(ERR.INVALID, 'banner images must be https links');
+}
+function rpcContentGet(ctx, logger, nk, payload) {
+    rxRequireUser(ctx);
+    var c = ctLoad(nk);
+    return JSON.stringify({ content: c.value, version: c.version });
+}
+function rpcContentSet(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'content');
+    var req = rxParse(payload);
+    var content = req.content;
+    ctValidate(content);
+    var cur = ctLoad(nk);
+    if (req.version && cur.version !== '*' && req.version !== cur.version)
+        throw rxError(ERR.ABORTED, 'content changed since you opened it; reload');
+    var acks = nk.storageWrite([{ collection: 'content', key: 'app', userId: RX.SYSTEM_USER, value: content, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
+    // Keep the previous version so a mistake can be undone.
+    nk.storageWrite([{ collection: 'content_history', key: String(9999999999999 - Date.now()), userId: RX.SYSTEM_USER, value: cur.value, permissionRead: 0, permissionWrite: 0 }]);
+    adAudit(nk, ctx, 'content', { note: 'content updated (' + content.games.length + ' games)' });
+    return JSON.stringify({ version: acks[0].version });
+}
 // Entry point. Nakama calls InitModule once when the server starts.
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
@@ -1632,6 +2166,20 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('treasury_lookup', rpcTreasuryLookup);
     initializer.registerRpc('treasury_grant', rpcTreasuryGrant);
     initializer.registerRpc('treasury_audit', rpcTreasuryAudit);
+    initializer.registerRpc('admin_me', rpcAdminMe);
+    initializer.registerRpc('admin_overview', rpcAdminOverview);
+    initializer.registerRpc('bank_mint', rpcBankMint);
+    initializer.registerRpc('bank_status', rpcBankStatus);
+    initializer.registerRpc('admin_user_search', rpcAdminUserSearch);
+    initializer.registerRpc('admin_user_get', rpcAdminUserGet);
+    initializer.registerRpc('admin_user_ban', rpcAdminUserBan);
+    initializer.registerRpc('admin_challenges', rpcAdminChallenges);
+    initializer.registerRpc('admin_matches', rpcAdminMatches);
+    initializer.registerRpc('roles_get', rpcRolesGet);
+    initializer.registerRpc('roles_set', rpcRolesSet);
+    initializer.registerRpc('gift_send', rpcGiftSend);
+    initializer.registerRpc('content_get', rpcContentGet);
+    initializer.registerRpc('content_set', rpcContentSet);
     initializer.registerMatch('ludo', {
         matchInit: ludoMatchInit,
         matchJoinAttempt: ludoMatchJoinAttempt,

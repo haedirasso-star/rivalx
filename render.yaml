@@ -33,6 +33,12 @@ services:
         value: ""
       - key: RIVALX_TREASURERS
         value: ""
+      - key: RIVALX_OWNERS
+        value: ""
+      - key: RIVALX_DISTRIBUTORS
+        value: ""
+      - key: RIVALX_CONTENT
+        value: ""
       - key: TURNSTILE_SECRET
         sync: false
       - key: RESEND_API_KEY

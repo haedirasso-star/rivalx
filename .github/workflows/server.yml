@@ -33,7 +33,7 @@ jobs:
       - name: Check the local compose file
         run: |
           cd server/local
-          printf 'DB_PASSWORD=x\nSERVER_KEY=k\nHTTP_KEY=h\nSESSION_KEY=s\nREFRESH_KEY=r\nCONSOLE_PASSWORD=c\nRIVALX_ADMINS=\nRIVALX_TREASURERS=\n' > .env
+          printf 'DB_PASSWORD=x\nSERVER_KEY=k\nHTTP_KEY=h\nSESSION_KEY=s\nREFRESH_KEY=r\nCONSOLE_PASSWORD=c\nRIVALX_ADMINS=\nRIVALX_TREASURERS=\nRIVALX_OWNERS=\nRIVALX_DISTRIBUTORS=\nRIVALX_CONTENT=\n' > .env
           docker compose -f docker-compose.local.yml --env-file .env config -q
           rm .env
       - name: Build and unit-test the game logic
@@ -48,7 +48,7 @@ jobs:
           docker run -d --name nakama --network host \
             -v ${{ github.workspace }}/server/modules/build:/nakama/data/modules \
             --entrypoint /bin/sh heroiclabs/nakama:3.25.0 -ecx \
-            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --database.address nakama:test@127.0.0.1:5432/nakama --runtime.js_entrypoint index.js --session.token_expiry_sec 7200 --runtime.env RIVALX_DEV=1 --runtime.env RIVALX_TREASURERS=treasurer@rivalx.test"
+            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --database.address nakama:test@127.0.0.1:5432/nakama --runtime.js_entrypoint index.js --session.token_expiry_sec 7200 --runtime.env RIVALX_DEV=1 --runtime.env RIVALX_OWNERS=treasurer@rivalx.test"
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:7350/healthcheck && break; sleep 2; done
       - name: Accounts (sign-up rules, email verification, password reset)
         working-directory: server/modules
@@ -59,6 +59,9 @@ jobs:
       - name: Treasury (gifts, awards, corrections, audit)
         working-directory: server/modules
         run: node test/treasury.mjs
+      - name: Bank (fixed UT supply, mint, roles, control panel, content)
+        working-directory: server/modules
+        run: node test/bank.mjs
       - name: Build the Render image and start it like Render does
         run: |
           docker logs nakama > /tmp/nakama.log 2>&1; docker rm -f nakama  # free its ports first

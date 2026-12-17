@@ -21,6 +21,9 @@ exec "$NAKAMA" --config "$DATA/rivalx.yml" \
   --console.password "${CONSOLE_PASSWORD:?CONSOLE_PASSWORD missing}" \
   --runtime.env "RIVALX_ADMINS=${RIVALX_ADMINS:-}" \
   --runtime.env "RIVALX_TREASURERS=${RIVALX_TREASURERS:-}" \
+  --runtime.env "RIVALX_OWNERS=${RIVALX_OWNERS:-}" \
+  --runtime.env "RIVALX_DISTRIBUTORS=${RIVALX_DISTRIBUTORS:-}" \
+  --runtime.env "RIVALX_CONTENT=${RIVALX_CONTENT:-}" \
   --runtime.env "RIVALX_DEV=${RIVALX_DEV:-0}" \
   --runtime.env "TURNSTILE_SECRET=${TURNSTILE_SECRET:-}" \
   --runtime.env "RESEND_API_KEY=${RESEND_API_KEY:-}" \

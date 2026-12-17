@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/nakama.dart';
 import '../core/theme.dart';
@@ -61,10 +62,13 @@ class CoinAmount extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = signed && amount > 0 ? '+$amount' : '$amount';
+    final code = AppScope.of(context).currency;
     return Row(mainAxisSize: MainAxisSize.min, children: [
       CoinMark(size: size * 0.95),
       SizedBox(width: size * 0.35),
       Text(text, style: RxText.mono(size, color: color)),
+      SizedBox(width: size * 0.3),
+      Text(code, style: RxText.mono(size * 0.62, color: color.withAlpha(153))),
     ]);
   }
 }

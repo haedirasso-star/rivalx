@@ -40,6 +40,9 @@ if (-not (Test-Path .env)) {
     "CONSOLE_PASSWORD=$(NewSecret)",
     "RIVALX_ADMINS=",
     "RIVALX_TREASURERS=",
+    "RIVALX_OWNERS=",
+    "RIVALX_DISTRIBUTORS=",
+    "RIVALX_CONTENT=",
     "RIVALX_DEV=1",
     "TURNSTILE_SECRET=",
     "RESEND_API_KEY=",
@@ -101,8 +104,8 @@ if ($url) {
 $console = (Select-String -Path .env -Pattern '^CONSOLE_PASSWORD=(.*)').Matches[0].Groups[1].Value
 Say ''
 Say " Admin console: http://127.0.0.1:7351   user: admin   password: $console" 'Gray'
-Say ' To make yourself treasurer and referee: put your email in .env after RIVALX_TREASURERS=' 'Gray'
-Say ' and RIVALX_ADMINS=, then run start-rivalx.bat again. Test mode shows email codes in the app.' 'Gray'
+Say ' To make yourself owner (all powers): put your email in .env after RIVALX_OWNERS=' 'Gray'
+Say ' then run start-rivalx.bat again. Control panel: open admin/index.html. Test mode shows email codes in the app.' 'Gray'
 Say ' Keep this computer on while testing. Stop everything with stop-rivalx.bat.' 'Gray'
 Say ''
 Read-Host ' Press Enter to close this window (the server keeps running)'

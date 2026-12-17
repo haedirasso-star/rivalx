@@ -32,7 +32,6 @@ function rxWelcome(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunti
     nk.storageWrite([
       { collection: 'profile', key: 'main', userId: ctx.userId, value: { trust: RX.TRUST_START }, version: '*', permissionRead: 2, permissionWrite: 0 },
     ]);
-    rxCredit(nk, ctx.userId, RX.WELCOME_COINS, { reason: 'welcome' });
   } catch (e) {
     logger.warn('welcome skipped for %s: %s', ctx.userId, String(e));
   }

@@ -62,7 +62,16 @@ export async function treasurer() {
   return player('treasurer@rivalx.test', 'treasurer1');
 }
 
+// Makes sure the reserve can cover `amount` (mints a test supply if needed). The test
+// treasurer is also owner (RIVALX_OWNERS=treasurer@rivalx.test).
+export async function ensureReserve(t, amount) {
+  const bank = await rpc(t, 'bank_status');
+  if (bank.reserve >= amount) return bank;
+  return (await rpc(t, 'bank_mint', { amount: 1000000, note: 'test supply', requestId: 'mint-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) })).bank;
+}
+
 export async function fund(t, s, amount) {
+  await ensureReserve(t, amount);
   return rpc(t, 'treasury_grant', {
     userId: s.userId,
     amount,

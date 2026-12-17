@@ -1,0 +1,127 @@
+// The bank and the control-panel API. Needs RIVALX_DEV=1 and
+// RIVALX_OWNERS=treasurer@rivalx.test (the test owner is also treasurer and referee).
+import assert from 'node:assert';
+import { rpc, call, player, treasurer, fund, ensureReserve, ok, passed } from './lib.mjs';
+
+const tag = Date.now().toString(36);
+const O = await treasurer(); // owner
+const req = (p) => p + '-' + tag + '-' + Math.random().toString(36).slice(2, 7);
+
+async function balanced(label) {
+  const b = await rpc(O, 'bank_status');
+  assert.strictEqual(b.balanced, true, `${label}: supply ${b.supply} != reserve ${b.reserve} + escrow ${b.escrow} + players ${b.circulating}`);
+  return b;
+}
+
+console.log('Fixed supply');
+const me = await rpc(O, 'admin_me');
+assert(me.roles.includes('owner'));
+const b0 = await ensureReserve(O, 1);
+const m = await rpc(O, 'bank_mint', { amount: 5000, note: 'season 1 supply', requestId: req('mint') });
+assert.strictEqual(m.bank.supply, b0.supply + 5000);
+assert.strictEqual(m.bank.reserve, b0.reserve + 5000);
+await balanced('after mint');
+ok('owner mints 5,000 UT into the reserve; supply = reserve + escrow + players');
+
+const P = await player(`bp_${tag}@rivalx.test`, 'bp_' + tag);
+const Q = await player(`bq_${tag}@rivalx.test`, 'bq_' + tag);
+assert.match((await call(P, 'bank_mint', { amount: 1, note: 'hack', requestId: req('h') })).body.message, /owners only/);
+assert.match((await call(P, 'admin_overview')).body.message, /staff only/);
+ok('players cannot mint or open the control panel');
+
+const before = await rpc(O, 'bank_status');
+await fund(O, P, 300);
+const after = await balanced('after grant');
+assert.strictEqual(after.reserve, before.reserve - 300);
+assert.strictEqual(after.circulating, before.circulating + 300);
+ok('a treasury gift moves 300 UT from the reserve to the player; nothing is created');
+
+const ch = await rpc(P, 'challenge_create', { game: 'pubgm', stake: 100 });
+let b = await balanced('after escrow');
+assert(b.escrow >= 100);
+await fund(O, Q, 100);
+await rpc(Q, 'challenge_accept', { id: ch.id });
+await rpc(P, 'challenge_report', { id: ch.id, winner: 'me' });
+const fees0 = (await rpc(O, 'bank_status')).feesTotal;
+await rpc(Q, 'challenge_report', { id: ch.id, winner: 'opponent' });
+b = await balanced('after settle');
+assert.strictEqual(b.feesTotal, fees0 + 20);
+assert.strictEqual((await rpc(P, 'profile_get')).coins, 300 - 100 + 180);
+ok('challenge: stakes held in escrow, winner gets 180, the 20 fee returns to the reserve; still balanced');
+
+const big = await call(O, 'treasury_grant', { userId: P.userId, amount: 100000, kind: 'gift', note: 'too much?', requestId: req('big') });
+const st = await rpc(O, 'bank_status');
+if (st.reserve < 100000) assert.match(big.body.message, /reserve does not have/);
+ok('a gift larger than the reserve is refused (the reserve is the only source)');
+
+console.log('Streamers (distributors)');
+const S = await player(`st_${tag}@rivalx.test`, 'st_' + tag);
+assert.match((await call(S, 'gift_send', { to: P.username, amount: 10, note: 'live gift', requestId: req('g') })).body.message, /distributors only/);
+const roles = await rpc(O, 'roles_get');
+const dist = (roles.stored.distributor || []).concat([S.email]);
+await rpc(O, 'roles_set', { role: 'distributor', entries: dist });
+await fund(O, S, 1000);
+const pBefore = (await rpc(P, 'profile_get')).coins;
+const g1 = await rpc(S, 'gift_send', { to: P.username, amount: 150, note: 'TikTok live winner', requestId: 'live-' + tag });
+const g2 = await rpc(S, 'gift_send', { to: P.username, amount: 150, note: 'TikTok live winner', requestId: 'live-' + tag });
+assert.strictEqual(g1.duplicate, false);
+assert.strictEqual(g2.duplicate, true);
+assert.strictEqual((await rpc(P, 'profile_get')).coins, pBefore + 150);
+assert.strictEqual((await rpc(S, 'profile_get')).coins, 850);
+assert.match((await call(S, 'gift_send', { to: P.username, amount: 5000, note: 'too much', requestId: req('g') })).body.message, /not enough coins/);
+await balanced('after streamer gifts');
+ok('a streamer gives 150 UT from their own balance (once, even if sent twice); cannot give more than they hold');
+
+console.log('Control panel');
+const found = await rpc(O, 'admin_user_search', { query: 'bp_' + tag });
+assert.strictEqual(found.users.length, 1);
+assert.strictEqual(found.users[0].email, `bp_${tag}@rivalx.test`);
+const byEmail = await rpc(O, 'admin_user_search', { query: `bq_${tag}@` });
+assert.strictEqual(byEmail.users[0].userId, Q.userId);
+ok('search users by username, email or ID');
+
+const detail = await rpc(O, 'admin_user_get', { query: P.userId });
+assert.strictEqual(detail.verified, true);
+assert.strictEqual(detail.emailVerified, true);
+assert(detail.challenges.some((c) => c.id === ch.id));
+ok('user page: balance checked against its ledger, email status, challenges');
+
+await rpc(O, 'admin_user_ban', { userId: Q.userId, banned: true, note: 'cheating report' });
+assert.strictEqual((await rpc(O, 'admin_user_get', { query: Q.userId })).banned, true);
+await rpc(O, 'admin_user_ban', { userId: Q.userId, banned: false, note: 'appeal accepted' });
+ok('ban and unban with a reason (logged)');
+
+const list = await rpc(O, 'admin_challenges', { query: 'bp_' + tag });
+assert(list.challenges.some((c) => c.id === ch.id && c.reports));
+ok('search challenges by player; referees see both reports');
+
+const ov = await rpc(O, 'admin_overview');
+assert.strictEqual(ov.bank.balanced, true);
+assert(ov.users.total >= 3 && ov.challenges.resolved >= 1 && ov.recent.length > 0);
+ok('overview: bank totals, users, challenges by status, recent actions');
+
+console.log('Content');
+const c0 = await rpc(P, 'content_get');
+assert.strictEqual(c0.content.currency.code, 'UT');
+assert(c0.content.games.some((g) => g.id === 'pubgm' && g.modes.length >= 1));
+assert.match((await call(P, 'content_set', { content: c0.content })).body.message, /contents only/);
+const bad = JSON.parse(JSON.stringify(c0.content));
+bad.games[0].poster = 'http://insecure.example/p.jpg';
+assert.match((await call(O, 'content_set', { content: bad })).body.message, /https/);
+const good = JSON.parse(JSON.stringify(c0.content));
+good.games[0].poster = 'https://cdn.example.com/pubg.jpg';
+good.banners = [{ image: 'https://cdn.example.com/b1.jpg', title_ar: 'بطولة', title_en: 'Cup', link: '' }];
+const saved = await rpc(O, 'content_set', { content: good, version: c0.version });
+assert.match((await call(O, 'content_set', { content: good, version: c0.version })).body.message, /changed since/);
+const c1 = await rpc(P, 'content_get');
+assert.strictEqual(c1.content.games[0].poster, 'https://cdn.example.com/pubg.jpg');
+assert.strictEqual(c1.version, saved.version);
+ok('content: players read it, only content editors change it, bad links refused, no overwriting newer edits');
+
+const audit = await rpc(O, 'treasury_audit');
+const kinds = new Set(audit.entries.map((e) => e.kind));
+for (const k of ['mint', 'gift', 'distributor_gift', 'ban', 'unban', 'roles', 'content']) assert(kinds.has(k), 'audit has ' + k);
+ok('every action is in the audit log: mint, gifts, streamer gifts, bans, roles, content');
+
+await balanced('end');
+passed('bank and control-panel checks');

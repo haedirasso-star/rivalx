@@ -6,9 +6,7 @@ import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/server_dialog.dart';
-import 'referee_screen.dart';
 import 'splash_screen.dart';
-import 'treasury_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -120,23 +118,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ]),
           ),
           const SizedBox(height: RxSpace.xl),
-          if (app.isTreasurer) ...[
-            RxButton(
-              label: s.t('treasury'),
-              icon: Icons.account_balance_outlined,
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TreasuryScreen())),
-            ),
-            const SizedBox(height: RxSpace.m),
-          ],
-          if (app.isReferee) ...[
-            RxButton(
-              label: s.t('referee_panel'),
-              secondary: true,
-              icon: Icons.gavel_rounded,
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RefereeScreen())),
-            ),
-            const SizedBox(height: RxSpace.xl),
-          ],
           SectionLabel(s.t('account')),
           Panel(
             padding: EdgeInsets.zero,

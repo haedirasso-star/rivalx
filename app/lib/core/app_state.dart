@@ -21,8 +21,12 @@ class AppState extends ChangeNotifier {
   String get userId => session?.userId ?? '';
   int get coins => (profile?['coins'] ?? 0) as int;
   String get username => (profile?['username'] ?? session?.username ?? '') as String;
-  bool get isReferee => (profile?['isReferee'] ?? false) == true;
-  bool get isTreasurer => (profile?['isTreasurer'] ?? false) == true;
+
+  /// Content the control panel publishes (currency name, games, images, banners).
+  Map<String, dynamic>? content;
+  String get currency => ((content?['currency'] as Map?)?['code'] ?? 'UT') as String;
+  List<Map<String, dynamic>> get games =>
+      ((content?['games'] as List?) ?? const []).whereType<Map>().map((g) => g.cast<String, dynamic>()).toList();
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
@@ -151,6 +155,16 @@ class AppState extends ChangeNotifier {
   Future<void> refreshProfile() async {
     profile = await rpc('profile_get');
     notifyListeners();
+    refreshContent();
+  }
+
+  /// Best effort: the app keeps working with its built-in defaults if this fails.
+  Future<void> refreshContent() async {
+    try {
+      final r = await rpc('content_get');
+      content = (r['content'] as Map?)?.cast<String, dynamic>();
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<NakamaSocket> socket() async {

@@ -33,6 +33,21 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('treasury_grant', rpcTreasuryGrant);
   initializer.registerRpc('treasury_audit', rpcTreasuryAudit);
 
+  initializer.registerRpc('admin_me', rpcAdminMe);
+  initializer.registerRpc('admin_overview', rpcAdminOverview);
+  initializer.registerRpc('bank_mint', rpcBankMint);
+  initializer.registerRpc('bank_status', rpcBankStatus);
+  initializer.registerRpc('admin_user_search', rpcAdminUserSearch);
+  initializer.registerRpc('admin_user_get', rpcAdminUserGet);
+  initializer.registerRpc('admin_user_ban', rpcAdminUserBan);
+  initializer.registerRpc('admin_challenges', rpcAdminChallenges);
+  initializer.registerRpc('admin_matches', rpcAdminMatches);
+  initializer.registerRpc('roles_get', rpcRolesGet);
+  initializer.registerRpc('roles_set', rpcRolesSet);
+  initializer.registerRpc('gift_send', rpcGiftSend);
+  initializer.registerRpc('content_get', rpcContentGet);
+  initializer.registerRpc('content_set', rpcContentSet);
+
   initializer.registerMatch('ludo', {
     matchInit: ludoMatchInit,
     matchJoinAttempt: ludoMatchJoinAttempt,

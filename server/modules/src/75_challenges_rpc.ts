@@ -117,7 +117,7 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
 
   var id = nk.uuidv4();
   try {
-    rxDebit(nk, userId, stake, { reason: 'escrow', ref: 'ch:' + id, game: game });
+    rxEscrow(nk, userId, stake, { reason: 'escrow', ref: 'ch:' + id, game: game });
   } catch (e) {
     throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
   }
@@ -143,7 +143,7 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   try {
     chSave(nk, ch, '*');
   } catch (e) {
-    rxCredit(nk, userId, stake, { reason: 'refund_error', ref: 'ch:' + id });
+    rxRelease(nk, userId, stake, { reason: 'refund_error', ref: 'ch:' + id });
     throw e;
   }
   return JSON.stringify(chView(ch, userId, false));
@@ -201,14 +201,14 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   ch.acceptedAt = Date.now();
   ch.reportDeadline = ch.acceptedAt + RX.REPORT_WINDOW_MS;
   try {
-    rxDebit(nk, userId, ch.stake, { reason: 'escrow', ref: 'ch:' + ch.id, game: ch.game });
+    rxEscrow(nk, userId, ch.stake, { reason: 'escrow', ref: 'ch:' + ch.id, game: ch.game });
   } catch (e) {
     throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
   }
   try {
     chSave(nk, ch, loaded.version); // fails if two people accept at the same moment
   } catch (e) {
-    rxCredit(nk, userId, ch.stake, { reason: 'refund_race', ref: 'ch:' + ch.id });
+    rxRelease(nk, userId, ch.stake, { reason: 'refund_race', ref: 'ch:' + ch.id });
     throw e;
   }
   return JSON.stringify(chView(ch, userId, false));
@@ -224,7 +224,7 @@ function rpcChallengeCancel(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   ch.status = 'cancelled';
   ch.resolvedAt = Date.now();
   chSave(nk, ch, loaded.version);
-  rxCredit(nk, userId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id });
+  rxRelease(nk, userId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id });
   return JSON.stringify(chView(ch, userId, false));
 }
 

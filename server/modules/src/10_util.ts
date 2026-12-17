@@ -37,35 +37,93 @@ function rxIndexOf(list: any[], value: any): number {
   return -1;
 }
 
+// Roles. Each role lists user IDs or emails (an email counts once that account has verified it).
+// Lists come from runtime variables (bootstrap) plus the roles the owner sets in the dashboard.
+//   owner        everything, including minting UT and changing roles and content
+//   treasurer    send UT from the reserve (gifts, awards, corrections)
+//   referee      judge disputes, ban players, see matches
+//   distributor  streamers / tournament hosts: give UT from their own balance to players
+//   content      edit games, images and banners
+var ROLE_ENV: { [role: string]: string } = {
+  owner: 'RIVALX_OWNERS',
+  treasurer: 'RIVALX_TREASURERS',
+  referee: 'RIVALX_ADMINS',
+  distributor: 'RIVALX_DISTRIBUTORS',
+  content: 'RIVALX_CONTENT',
+};
+var ROLE_NAMES = ['owner', 'treasurer', 'referee', 'distributor', 'content'];
+
+function rxRoleLists(ctx: nkruntime.Context, nk: nkruntime.Nakama): { [role: string]: string[] } {
+  var out: { [role: string]: string[] } = {};
+  var stored: { [k: string]: any } = {};
+  try {
+    var objs = nk.storageRead([{ collection: 'admin', key: 'roles', userId: RX.SYSTEM_USER }]);
+    if (objs.length > 0) stored = objs[0].value;
+  } catch (e) {}
+  for (var i = 0; i < ROLE_NAMES.length; i++) {
+    var role = ROLE_NAMES[i];
+    var list: string[] = [];
+    var raw = ((ctx.env && ctx.env[ROLE_ENV[role]]) || '').split(',');
+    for (var j = 0; j < raw.length; j++) {
+      var e = raw[j].replace(/\s/g, '').toLowerCase();
+      if (e) list.push(e);
+    }
+    var st = stored[role] || [];
+    for (var k = 0; k < st.length; k++) {
+      var v = String(st[k]).replace(/\s/g, '').toLowerCase();
+      if (v && rxIndexOf(list, v) === -1) list.push(v);
+    }
+    out[role] = list;
+  }
+  return out;
+}
+
+function rxRolesOf(ctx: nkruntime.Context, nk: nkruntime.Nakama, userId: string): string[] {
+  var lists = rxRoleLists(ctx, nk);
+  var email: string | null = null;
+  var mine: string[] = [];
+  for (var i = 0; i < ROLE_NAMES.length; i++) {
+    var role = ROLE_NAMES[i];
+    var list = lists[role];
+    for (var j = 0; j < list.length; j++) {
+      var entry = list[j];
+      var match = entry === userId;
+      if (!match && entry.indexOf('@') > 0) {
+        if (email === null) {
+          try {
+            email = String(nk.accountGetId(userId).email || '').toLowerCase();
+          } catch (e) {
+            email = '';
+          }
+        }
+        match = !!email && entry === email && axIsVerified(nk, userId);
+      }
+      if (match) {
+        mine.push(role);
+        break;
+      }
+    }
+  }
+  return mine;
+}
+
+function rxHasRole(ctx: nkruntime.Context, nk: nkruntime.Nakama, userId: string, role: string): boolean {
+  var mine = rxRolesOf(ctx, nk, userId);
+  return rxIndexOf(mine, 'owner') !== -1 || rxIndexOf(mine, role) !== -1;
+}
+
 function rxIsAdmin(ctx: nkruntime.Context, nk: nkruntime.Nakama, userId: string): boolean {
-  return rxInEnvList(ctx, nk, 'RIVALX_ADMINS', userId);
+  return rxHasRole(ctx, nk, userId, 'referee');
 }
 
 function rxIsTreasurer(ctx: nkruntime.Context, nk: nkruntime.Nakama, userId: string): boolean {
-  return rxInEnvList(ctx, nk, 'RIVALX_TREASURERS', userId);
+  return rxHasRole(ctx, nk, userId, 'treasurer');
 }
 
-// Entries are user IDs or emails. An email counts only once that account has verified it.
-function rxInEnvList(ctx: nkruntime.Context, nk: nkruntime.Nakama, name: string, userId: string): boolean {
-  var raw = (ctx.env && ctx.env[name]) || '';
-  var ids = raw.split(',');
-  var email: string | null = null;
-  for (var i = 0; i < ids.length; i++) {
-    var entry = ids[i].replace(/\s/g, '').toLowerCase();
-    if (!entry) continue;
-    if (entry === userId) return true;
-    if (entry.indexOf('@') > 0) {
-      if (email === null) {
-        try {
-          email = String(nk.accountGetId(userId).email || '').toLowerCase();
-        } catch (e) {
-          email = '';
-        }
-      }
-      if (email && entry === email && axIsVerified(nk, userId)) return true;
-    }
-  }
-  return false;
+function rxRequireRole(ctx: nkruntime.Context, nk: nkruntime.Nakama, role: string): string {
+  var userId = rxRequireUser(ctx);
+  if (!rxHasRole(ctx, nk, userId, role)) throw rxError(ERR.PERMISSION, role + 's only');
+  return userId;
 }
 
 // Cryptographically random integer in [min, max], built from the server's UUIDv4 generator

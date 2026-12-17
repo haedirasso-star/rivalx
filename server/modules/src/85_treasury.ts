@@ -157,10 +157,15 @@ function rpcTreasuryGrant(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
   try {
     if (amount > 0) trReserveDaily(nk, by, amount);
     var meta = { reason: kind, by: by, byName: ctx.username || '', note: note, requestId: requestId };
-    if (amount > 0) rxCredit(nk, target.userId, amount, meta);
-    else {
+    if (amount > 0) {
       try {
-        rxDebit(nk, target.userId, -amount, meta);
+        bankMove(nk, [{ from: BANK_RESERVE, to: target.userId, amount: amount }], meta, { grantedTotal: amount });
+      } catch (e) {
+        throw rxError(ERR.FAILED_PRECONDITION, 'the reserve does not have that many coins (mint more first)');
+      }
+    } else {
+      try {
+        bankMove(nk, [{ from: target.userId, to: BANK_RESERVE, amount: -amount }], meta, { returnedTotal: -amount });
       } catch (e) {
         throw rxError(ERR.FAILED_PRECONDITION, 'the account does not have that many coins');
       }

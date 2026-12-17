@@ -3,66 +3,69 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../core/theme.dart';
 import 'engine.dart';
 
-/// Where everything sits on the board, from the player's side: home (1-6) bottom right,
-/// 7-12 bottom left, 13-18 top left, 19-24 top right; the bar in the middle and the
-/// bear-off tray on the right edge.
+const _hl = Color(0xFF55E06E); // movable checkers and where they can go
+
+/// Where everything sits on the board, from the player's side (landscape): a velvet tray at
+/// each end, home (1-6) bottom right, 7-12 bottom left, 13-18 top left, 19-24 top right,
+/// the bar in the middle. My borne-off checkers go to the right tray, theirs to the left.
 class TwGeom {
   TwGeom(Size size)
       : w = size.width,
         h = size.height {
-    frame = w * 0.025;
+    frame = math.min(h * 0.045, w * 0.03);
     final inner = w - frame * 2;
-    col = inner / 14.1; // 12 points + bar (0.9) + tray (1.2)
-    barW = col * 0.9;
-    trayW = col * 1.2;
-    left = frame;
+    col = inner / 15.3; // tray 1.15 + 6 + bar 1.0 + 6 + tray 1.15
+    trayW = col * 1.15;
+    barW = col * 1.0;
+    left = frame + trayW;
     top = frame;
     fieldH = h - frame * 2;
-    halfH = (fieldH - col * 1.3) / 2;
-    checker = math.min(col * 0.94, halfH / 5.2);
+    halfH = (fieldH - col * 0.9) / 2;
+    checker = math.min(col * 0.92, halfH / 5.05);
   }
   final double w, h;
   late final double frame, col, barW, trayW, left, top, fieldH, halfH, checker;
 
   double get barX => left + col * 6;
-  double get trayX => left + col * 12 + barW;
+  double get rightX => barX + barW;
+  double get trayRX => rightX + col * 6;
   double get midY => top + fieldH / 2;
+  Rect get leftField => Rect.fromLTWH(left, top, col * 6, fieldH);
+  Rect get rightField => Rect.fromLTWH(rightX, top, col * 6, fieldH);
 
-  /// Left edge of a point's column.
   double colX(int p) {
-    if (p >= 1 && p <= 6) return barX + barW + (6 - p) * col;
+    if (p >= 1 && p <= 6) return rightX + (6 - p) * col;
     if (p >= 7 && p <= 12) return left + (12 - p) * col;
     if (p >= 13 && p <= 18) return left + (p - 13) * col;
-    return barX + barW + (p - 19) * col;
+    return rightX + (p - 19) * col;
   }
 
   bool isTop(int p) => p >= 13;
 
-  /// Centre of the i-th checker (from the edge) on a point; a stack shows five, then a number.
   Offset checkerAt(int p, int i) {
     final cx = colX(p) + col / 2;
     final dy = math.min(i, 4) * checker + checker / 2;
     return isTop(p) ? Offset(cx, top + dy) : Offset(cx, top + fieldH - dy);
   }
 
-  /// Where my (true) or their (false) checkers wait on the bar.
   Offset barAt(bool mine, int i) {
     final cx = barX + barW / 2;
-    final dy = checker * (0.8 + i * 0.85);
+    final dy = checker * (0.85 + i * 0.85);
     return mine ? Offset(cx, midY - dy) : Offset(cx, midY + dy);
   }
 
   Rect trayRect(bool mine) => mine
-      ? Rect.fromLTWH(trayX + 4, midY + col * 0.4, trayW - 8, halfH)
-      : Rect.fromLTWH(trayX + 4, top + col * 0.05, trayW - 8, halfH);
+      ? Rect.fromLTWH(trayRX + col * 0.12, midY + col * 0.35, trayW - col * 0.24, halfH - col * 0.1)
+      : Rect.fromLTWH(frame + col * 0.12, top + col * 0.08, trayW - col * 0.24, halfH - col * 0.1);
 
-  /// Which point (1-24), 25 = bar, 0 = tray, or -1, is under a finger.
+  Rect trayColumn(bool right) => right ? Rect.fromLTWH(trayRX, top, trayW, fieldH) : Rect.fromLTWH(frame, top, trayW, fieldH);
+
   int hit(Offset o) {
-    if (o.dx >= trayX) return 0;
-    if (o.dx >= barX && o.dx < barX + barW) return 25;
+    if (o.dx >= trayRX) return 0;
+    if (o.dx < left) return -1;
+    if (o.dx >= barX && o.dx < rightX) return 25;
     final topHalf = o.dy < midY;
     for (var p = 1; p <= 24; p++) {
       if (isTop(p) != topHalf) continue;
@@ -72,7 +75,6 @@ class TwGeom {
     return -1;
   }
 
-  /// Where a checker leaving or arriving at a place is drawn (for the slide animation).
   Offset slot(int p, bool mine, int count) {
     if (p == 25) return barAt(mine, count);
     if (p <= 0) {
@@ -81,9 +83,16 @@ class TwGeom {
     }
     return checkerAt(p, math.min(count, 4));
   }
+
+  /// Where a player's dice come to rest: on the thrower's half, on the middle line.
+  Offset diceRest(bool mine, int i) {
+    final f = mine ? rightField : leftField;
+    return Offset(f.left + f.width * (0.36 + i * 0.26), midY + (i == 0 ? -col * 0.18 : col * 0.2));
+  }
 }
 
-/// The interactive board. Tap a checker then its destination, or drag it there.
+/// The interactive board. Tap a checker then its destination, or drag it there. The dice
+/// are thrown onto the board and roll to a stop.
 class TawlaBoard extends StatefulWidget {
   const TawlaBoard({super.key, required this.view, required this.onMove, required this.onSound});
   final TawlaView view;
@@ -96,15 +105,20 @@ class TawlaBoard extends StatefulWidget {
 class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
   int? _from;
   Offset? _drag;
-  late final AnimationController _slide = AnimationController(vsync: this, duration: const Duration(milliseconds: 380));
+  late final AnimationController _slide = AnimationController(vsync: this, duration: const Duration(milliseconds: 360));
   late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+  late final AnimationController _throw = AnimationController(vsync: this, duration: const Duration(milliseconds: 1050));
   _Flight? _flight;
   int _lastMoveNo = -1;
+  bool _throwMine = true;
+  final _rnd = math.Random();
+  List<double> _spin = [0, 0];
 
   @override
   void initState() {
     super.initState();
     _lastMoveNo = widget.view.moveNo;
+    _throw.value = 1;
   }
 
   @override
@@ -120,6 +134,13 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
         widget.onSound(l.to <= 0 ? 'tw_off' : (l.hit ? 'tw_hit' : 'tw_move'));
         if (l.hit) HapticFeedback.mediumImpact();
       }
+      if (l != null && (l.kind == 'roll' || l.kind == 'blocked')) {
+        _throwMine = l.seat == v.seat;
+        _spin = [(_rnd.nextDouble() - .5) * 1.2, (_rnd.nextDouble() - .5) * 1.2];
+        _throw.forward(from: 0);
+        widget.onSound('tw_roll');
+      }
+      if (l != null && l.kind == 'undo') widget.onSound('tw_move');
       _from = null;
     }
   }
@@ -128,15 +149,16 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
   void dispose() {
     _slide.dispose();
     _pulse.dispose();
+    _throw.dispose();
     super.dispose();
   }
 
+  bool get _canMove => widget.view.myTurn && widget.view.phase == 'move';
   Set<int> get _sources => {for (final m in widget.view.legal) m.from};
   Set<int> _targetsFrom(int f) => {for (final m in widget.view.legal) if (m.from == f) m.to};
 
   void _tap(Offset o, TwGeom g) {
-    final v = widget.view;
-    if (!v.myTurn || v.phase != 'move') return;
+    if (!_canMove) return;
     final p = g.hit(o);
     if (_from != null && _targetsFrom(_from!).contains(p)) {
       widget.onMove(_from!, p);
@@ -146,7 +168,6 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
     if (_sources.contains(p)) {
       HapticFeedback.selectionClick();
       final targets = _targetsFrom(p);
-      // only one place to go: move straight away
       if (targets.length == 1) {
         widget.onMove(p, targets.first);
         setState(() => _from = null);
@@ -169,8 +190,7 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) => _tap(d.localPosition, g),
           onPanStart: (d) {
-            final v = widget.view;
-            if (!v.myTurn || v.phase != 'move') return;
+            if (!_canMove) return;
             final p = g.hit(d.localPosition);
             if (_sources.contains(p)) {
               HapticFeedback.selectionClick();
@@ -194,26 +214,85 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
               setState(() => _from = null);
             }
           },
-          child: AnimatedBuilder(
-            animation: Listenable.merge([_slide, _pulse]),
-            builder: (_, __) => CustomPaint(
-              size: size,
-              painter: _BoardPainter(
-                g: g,
-                v: widget.view,
-                from: _from,
-                targets: _from == null ? const {} : _targetsFrom(_from!),
-                sources: widget.view.myTurn && widget.view.phase == 'move' && _from == null ? _sources : const {},
-                pulse: _pulse.value,
-                drag: _drag,
-                flight: _slide.isAnimating ? _flight : null,
-                flightT: Curves.easeInOutCubic.transform(_slide.value),
+          child: Stack(children: [
+            RepaintBoundary(child: CustomPaint(size: size, painter: _StaticBoard(g))),
+            AnimatedBuilder(
+              animation: Listenable.merge([_slide, _pulse]),
+              builder: (_, __) => CustomPaint(
+                size: size,
+                painter: _PiecesPainter(
+                  g: g,
+                  v: widget.view,
+                  from: _from,
+                  targets: _from == null ? const {} : _targetsFrom(_from!),
+                  sources: _canMove && _from == null ? _sources : const {},
+                  pulse: _pulse.value,
+                  drag: _drag,
+                  flight: _slide.isAnimating ? _flight : null,
+                  flightT: Curves.easeInOutCubic.transform(_slide.value),
+                ),
               ),
             ),
-          ),
+            AnimatedBuilder(animation: _throw, builder: (_, __) => _dice(g)),
+          ]),
         );
       }),
     );
+  }
+
+  /// Both dice: thrown from the thrower's tray, bouncing and spinning to a stop.
+  Widget _dice(TwGeom g) {
+    final v = widget.view;
+    if (v.rolled.length < 2) return const SizedBox.shrink();
+    final blocked = v.last?.kind == 'blocked';
+    if (v.phase != 'move' && v.phase != 'confirm' && !blocked) return const SizedBox.shrink();
+    final t = _throw.value;
+    final size = g.col * 0.72;
+    final left = List.of(v.dice);
+    final used = <bool>[];
+    for (final d in v.rolled) {
+      final i = left.indexOf(d);
+      used.add(i < 0);
+      if (i >= 0) left.removeAt(i);
+    }
+    final doubles = v.rolled[0] == v.rolled[1];
+    final settled = t >= 1;
+    return Stack(children: [
+      for (var i = 0; i < 2; i++)
+        () {
+          final rest = g.diceRest(_throwMine, i);
+          // start just above the thrower's tray, travel with decaying bounces
+          final start = Offset(_throwMine ? g.trayRX + g.trayW * 0.2 : g.frame + g.trayW * 0.8, g.midY + (i == 0 ? g.col * 1.6 : -g.col * 1.4));
+          final e = Curves.easeOutCubic.transform(t);
+          final p = Offset.lerp(start, rest, e)!;
+          final bounce = (1 - t) * (1 - t) * math.sin(t * math.pi * 3.2).abs() * g.col * 0.9;
+          final angle = (1 - e) * (i == 0 ? 9.0 : -8.0) + (settled ? _spin[i] * 0.3 : 0);
+          final face = t < 0.82 ? 1 + ((t * 40).floor() + i * 3) % 6 : v.rolled[i];
+          final dim = settled && v.phase != 'roll' && !doubles && used[i];
+          return Positioned(
+            left: p.dx - size / 2,
+            top: p.dy - size / 2 - bounce,
+            child: Transform.rotate(
+              angle: angle,
+              child: Opacity(opacity: dim ? 0.4 : 1, child: DieFace(value: face, size: size * (1 + bounce / (g.col * 6)), lift: bounce)),
+            ),
+          );
+        }(),
+      if (doubles && settled && v.phase == 'move')
+        Positioned(
+          left: g.diceRest(_throwMine, 1).dx + size * 0.75,
+          top: g.midY - size * 0.55,
+          child: Column(children: [
+            for (var k = 0; k < 4; k++)
+              Container(
+                width: size * 0.17,
+                height: size * 0.17,
+                margin: EdgeInsets.symmetric(vertical: size * 0.03),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: k < v.dice.length ? const Color(0xFFFFE08A) : const Color(0x44000000)),
+              ),
+          ]),
+        ),
+    ]);
   }
 }
 
@@ -223,8 +302,212 @@ class _Flight {
   final bool mine, hit;
 }
 
-class _BoardPainter extends CustomPainter {
-  _BoardPainter({
+/// The wooden case, the fields, points, bar and trays (drawn once).
+class _StaticBoard extends CustomPainter {
+  _StaticBoard(this.g);
+  final TwGeom g;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outer = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(g.frame * 1.2));
+    canvas.drawRRect(outer.shift(Offset(0, g.frame * 0.35)), Paint()
+      ..color = const Color(0xAA000000)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, g.frame * 0.8));
+    // the case: polished reddish wood with a light bevel
+    canvas.drawRRect(
+      outer,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF9A4E26), Color(0xFF6E3215), Color(0xFF4A1F0C)],
+        ).createShader(Offset.zero & size),
+    );
+    _grain(canvas, Offset.zero & size, const Color(0x22000000), 70, 3);
+    canvas.drawRRect(outer.deflate(1.2), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..color = const Color(0x66FFC890));
+    final innerEdge = RRect.fromRectAndRadius(Rect.fromLTRB(g.frame * 0.55, g.frame * 0.55, g.w - g.frame * 0.55, g.h - g.frame * 0.55), Radius.circular(g.frame * 0.5));
+    canvas.drawRRect(innerEdge, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = g.frame * 0.3
+      ..color = const Color(0x55000000));
+
+    // velvet trays at both ends
+    for (final right in [false, true]) {
+      final r = g.trayColumn(right);
+      final rr = RRect.fromRectAndRadius(r, Radius.circular(g.col * 0.12));
+      canvas.drawRRect(
+        rr,
+        Paint()
+          ..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2B5296), Color(0xFF173365), Color(0xFF2B5296)]).createShader(r),
+      );
+      _innerShadow(canvas, rr, g.col * 0.25);
+      // a wooden divider across the middle of the tray
+      final div = Rect.fromLTWH(r.left, g.midY - g.col * 0.42, r.width, g.col * 0.84);
+      canvas.drawRect(div, Paint()..shader = const LinearGradient(colors: [Color(0xFF5E2A12), Color(0xFF8A4421), Color(0xFF5E2A12)]).createShader(div));
+      canvas.drawRRect(rr, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = const Color(0x88D9A35A));
+    }
+
+    // the two playing fields: honey-coloured planks
+    for (final f in [g.leftField, g.rightField]) {
+      canvas.drawRect(
+        f,
+        Paint()
+          ..shader = const RadialGradient(center: Alignment(0, -0.1), radius: 0.9, colors: [Color(0xFFE9A35A), Color(0xFFD38440), Color(0xFFB3652A)]).createShader(f),
+      );
+      canvas.save();
+      canvas.clipRect(f);
+      _grain(canvas, f, const Color(0x1F7A3A0E), 46, 7);
+      _ornament(canvas, f);
+      canvas.restore();
+      _innerShadow(canvas, RRect.fromRectAndRadius(f, Radius.zero), g.col * 0.3);
+    }
+    for (var p = 1; p <= 24; p++) {
+      _point(canvas, p);
+    }
+    // the bar with brass hinges
+    final bar = Rect.fromLTWH(g.barX, g.top - g.frame * 0.4, g.barW, g.fieldH + g.frame * 0.8);
+    canvas.drawRect(bar, Paint()..shader = const LinearGradient(colors: [Color(0xFF3E1A0A), Color(0xFF7A3A1A), Color(0xFF3E1A0A)]).createShader(bar));
+    _grain(canvas, bar, const Color(0x22000000), 8, 11);
+    for (final y in [g.top + g.fieldH * 0.17, g.top + g.fieldH * 0.83]) {
+      final r = Rect.fromCenter(center: Offset(bar.center.dx, y), width: g.barW * 0.5, height: g.col * 1.1);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(r, Radius.circular(g.col * 0.08)),
+        Paint()..shader = const LinearGradient(colors: [Color(0xFFFFE6A3), Color(0xFFC28F34), Color(0xFF7A5516)]).createShader(r),
+      );
+      for (final dy in [-0.3, 0.0, 0.3]) {
+        canvas.drawCircle(Offset(r.center.dx, r.center.dy + dy * r.height), g.col * 0.045, Paint()..color = const Color(0xFF5A3A0C));
+      }
+    }
+    // brass corner caps and side latches
+    final cap = Paint()..shader = const LinearGradient(colors: [Color(0xFFFFE6A3), Color(0xFFB8862C)]).createShader(Offset.zero & size);
+    final cs = g.frame * 1.6;
+    for (final c in [Offset.zero, Offset(g.w - cs, 0), Offset(0, g.h - cs), Offset(g.w - cs, g.h - cs)]) {
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(c.dx, c.dy, cs, cs), Radius.circular(cs * 0.35)), cap);
+    }
+    for (final x in [0.0, g.w - g.frame * 0.35]) {
+      for (final y in [g.h * 0.3, g.h * 0.7]) {
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, y - g.frame * 0.6, g.frame * 0.35, g.frame * 1.2), const Radius.circular(2)), cap);
+      }
+    }
+  }
+
+  void _grain(Canvas canvas, Rect r, Color color, int lines, int seed) {
+    final rnd = math.Random(seed);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = color;
+    for (var i = 0; i < lines; i++) {
+      final x0 = r.left + rnd.nextDouble() * r.width;
+      final amp = 2 + rnd.nextDouble() * 4;
+      final path = Path()..moveTo(x0, r.top);
+      for (var y = r.top; y <= r.bottom; y += 14) {
+        path.lineTo(x0 + math.sin(y / (30 + i % 7 * 6) + i) * amp, y);
+      }
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  void _innerShadow(Canvas canvas, RRect rr, double blur) {
+    canvas.save();
+    canvas.clipRRect(rr);
+    canvas.drawRRect(rr.inflate(blur * 0.6), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = blur
+      ..color = const Color(0x77000000)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur * 0.6));
+    canvas.restore();
+  }
+
+  /// A carved lens-shaped ornament across the middle of each field (an original motif).
+  void _ornament(Canvas canvas, Rect f) {
+    final c = Offset(f.center.dx, g.midY);
+    final w = f.width * 0.86, h = g.col * 0.95;
+    final lens = Path()
+      ..moveTo(c.dx - w / 2, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy - h, c.dx + w / 2, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy + h, c.dx - w / 2, c.dy)
+      ..close();
+    final dark = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = g.col * 0.05
+      ..color = const Color(0x557A3A0E);
+    final light = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = g.col * 0.03
+      ..color = const Color(0x40FFE2B0);
+    canvas.drawPath(lens.shift(const Offset(0, 1)), light);
+    canvas.drawPath(lens, dark);
+    final inner = Path()
+      ..moveTo(c.dx - w * 0.3, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy - h * 0.55, c.dx + w * 0.3, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy + h * 0.55, c.dx - w * 0.3, c.dy)
+      ..close();
+    canvas.drawPath(inner, dark);
+    canvas.drawCircle(c, h * 0.42, Paint()..color = const Color(0x22000000));
+    canvas.drawCircle(c, h * 0.42, dark);
+    canvas.drawCircle(c.translate(0, 1), h * 0.42, light);
+    canvas.drawCircle(c, h * 0.2, dark);
+  }
+
+  void _point(Canvas canvas, int p) {
+    final x = g.colX(p);
+    final top = g.isTop(p);
+    final baseY = top ? g.top : g.top + g.fieldH;
+    final tipY = top ? g.top + g.halfH * 0.95 : g.top + g.fieldH - g.halfH * 0.95;
+    final inset = g.col * 0.06;
+    final path = Path()
+      ..moveTo(x + inset, baseY)
+      ..lineTo(x + g.col - inset, baseY)
+      ..lineTo(x + g.col / 2, tipY)
+      ..close();
+    final light = p % 2 == 0;
+    final rect = Rect.fromLTRB(x, math.min(baseY, tipY), x + g.col, math.max(baseY, tipY));
+    canvas.drawPath(path.shift(const Offset(0.8, 1.2)), Paint()..color = const Color(0x40000000));
+    canvas.drawPath(
+      path,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: light ? const [Color(0xFFE7B877), Color(0xFFF8DBA6), Color(0xFFE2AE68)] : const [Color(0xFF7E2A12), Color(0xFFA9431F), Color(0xFF762410)],
+        ).createShader(rect),
+    );
+    // a centre line and an inlaid diamond near the base, like real inlay work
+    final cx = x + g.col / 2;
+    final line = Paint()
+      ..strokeWidth = 0.8
+      ..color = light ? const Color(0x33A0591F) : const Color(0x33FFD8A0);
+    canvas.drawLine(Offset(cx, baseY), Offset(cx, tipY), line);
+    final dy = top ? 1.0 : -1.0;
+    final dc = Offset(cx, baseY + dy * g.col * 0.55);
+    final d = g.col * 0.11;
+    final diamond = Path()
+      ..moveTo(dc.dx, dc.dy - d * 1.5)
+      ..lineTo(dc.dx + d, dc.dy)
+      ..lineTo(dc.dx, dc.dy + d * 1.5)
+      ..lineTo(dc.dx - d, dc.dy)
+      ..close();
+    canvas.drawPath(diamond, Paint()..color = light ? const Color(0xFF8E3A17) : const Color(0xFFF4CF94));
+    canvas.drawPath(path, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.7
+      ..color = const Color(0x55401404));
+  }
+
+  @override
+  bool shouldRepaint(_StaticBoard o) => o.g.w != g.w || o.g.h != g.h;
+}
+
+/// The checkers, highlights and the moving checker (drawn every frame while animating).
+class _PiecesPainter extends CustomPainter {
+  _PiecesPainter({
     required this.g,
     required this.v,
     required this.from,
@@ -247,14 +530,10 @@ class _BoardPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    _frame(canvas, size);
-    for (var p = 1; p <= 24; p++) {
-      _point(canvas, p);
+    // where the selected checker may go: the point lights up
+    for (final t in targets) {
+      _targetGlow(canvas, t);
     }
-    _bar(canvas);
-    _trays(canvas);
-
-    // checkers on points
     for (var p = 1; p <= 24; p++) {
       var mine = v.mine[p];
       var theirs = v.theirs[p];
@@ -268,352 +547,195 @@ class _BoardPainter extends CustomPainter {
       }
       final n = math.max(mine, theirs);
       final isMine = mine > 0;
-      for (var i = 0; i < math.min(n, 5); i++) {
-        final dragging = drag != null && from == p && isMine && i == math.min(n, 5) - 1;
-        if (dragging) continue;
-        _checker(canvas, g.checkerAt(p, i), isMine, glow: i == math.min(n, 5) - 1 && (sources.contains(p) || from == p) && isMine);
+      final shown = math.min(n, 5);
+      for (var i = 0; i < shown; i++) {
+        final topOne = i == shown - 1;
+        if (drag != null && from == p && isMine && topOne) continue;
+        final lit = topOne && isMine && (sources.contains(p) || from == p);
+        _checker(canvas, g.checkerAt(p, i), isMine, lit: lit, selected: from == p && topOne);
       }
       if (n > 5) _count(canvas, g.checkerAt(p, 4), n, isMine);
     }
-    // the bar
     for (var i = 0; i < v.bar[0]; i++) {
       if (drag != null && from == 25 && i == v.bar[0] - 1) continue;
-      _checker(canvas, g.barAt(true, i), true, glow: i == v.bar[0] - 1 && (sources.contains(25) || from == 25));
+      final top = i == v.bar[0] - 1;
+      _checker(canvas, g.barAt(true, i), true, lit: top && (sources.contains(25) || from == 25), selected: top && from == 25);
     }
     for (var i = 0; i < v.bar[1]; i++) {
       _checker(canvas, g.barAt(false, i), false);
     }
-    // borne off, as edge-on slabs
     _offStack(canvas, true, v.off[0] - (flight != null && flight!.to <= 0 && flight!.mine ? 1 : 0));
     _offStack(canvas, false, v.off[1] - (flight != null && flight!.to <= 0 && !flight!.mine ? 1 : 0));
-
-    // where the selected checker may go
     for (final t in targets) {
-      _target(canvas, t);
+      _targetMark(canvas, t);
     }
-
-    // the checker in flight
     final f = flight;
     if (f != null) {
       final a = f.from == 25 ? g.barAt(f.mine, 0) : g.slot(f.from, f.mine, math.max(0, (f.mine ? v.mine : v.theirs)[f.from.clamp(1, 24)]));
       final b = f.to <= 0 ? g.slot(0, f.mine, 0) : g.checkerAt(f.to, math.min(4, math.max(0, (f.mine ? v.mine[f.to] : v.theirs[f.to]) - 1)));
-      final lift = math.sin(flightT * math.pi) * g.checker * 0.6;
+      final lift = math.sin(flightT * math.pi) * g.checker * 0.7;
       final pos = Offset.lerp(a, b, flightT)! - Offset(0, lift);
-      _checker(canvas, pos, f.mine, scale: 1 + math.sin(flightT * math.pi) * 0.18, shadowLift: lift);
+      _checker(canvas, pos, f.mine, scale: 1 + math.sin(flightT * math.pi) * 0.16, shadowLift: lift);
     }
-    // dragged checker follows the finger
-    if (drag != null && from != null) _checker(canvas, drag! - Offset(0, g.checker * 0.6), true, scale: 1.2, glow: true, shadowLift: g.checker * 0.5);
+    if (drag != null && from != null) _checker(canvas, drag! - Offset(0, g.checker * 0.7), true, scale: 1.18, selected: true, shadowLift: g.checker * 0.5);
   }
 
-  void _frame(Canvas canvas, Size size) {
-    final r = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(g.frame * 1.6));
-    canvas.drawRRect(r.shift(const Offset(0, 6)), Paint()
-      ..color = const Color(0x99000000)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12));
-    canvas.drawRRect(
-      r,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF6B4226), Color(0xFF3E2414), Color(0xFF2A170C)],
-        ).createShader(Offset.zero & size),
-    );
-    // wood grain
-    final rnd = math.Random(3);
-    final grain = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.7;
-    for (var i = 0; i < 60; i++) {
-      final y = rnd.nextDouble() * size.height;
-      grain.color = Colors.black.withAlpha(18 + rnd.nextInt(20));
-      final path = Path()..moveTo(0, y);
-      for (var x = 0.0; x <= size.width; x += 20) {
-        path.lineTo(x, y + math.sin(x / 40 + i) * 2.5);
-      }
-      canvas.drawPath(path, grain);
-    }
-    // the two playing fields: dark leather
-    for (final rect in [
-      Rect.fromLTWH(g.left, g.top, g.col * 6, g.fieldH),
-      Rect.fromLTWH(g.barX + g.barW, g.top, g.col * 6, g.fieldH),
-    ]) {
-      canvas.drawRect(
-        rect,
-        Paint()
-          ..shader = const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF233127), Color(0xFF1A251D), Color(0xFF233127)],
-          ).createShader(rect),
-      );
-      canvas.drawRect(rect, Paint()
+  void _targetGlow(Canvas canvas, int t) {
+    if (t <= 0) {
+      final r = g.trayRect(true);
+      canvas.drawRRect(RRect.fromRectAndRadius(r.inflate(2), Radius.circular(g.col * 0.1)), Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
-        ..color = const Color(0x66D9B36A));
+        ..strokeWidth = 3
+        ..color = _hl.withAlpha((150 + 100 * pulse).round()));
+      return;
     }
-  }
-
-  void _point(Canvas canvas, int p) {
-    final x = g.colX(p);
-    final top = g.isTop(p);
-    final baseY = top ? g.top : g.top + g.fieldH;
-    final tipY = top ? g.top + g.halfH * 0.92 : g.top + g.fieldH - g.halfH * 0.92;
-    final path = Path()
-      ..moveTo(x + 1, baseY)
-      ..lineTo(x + g.col - 1, baseY)
-      ..lineTo(x + g.col / 2, tipY)
-      ..close();
-    final light = p % 2 == 0;
-    final rect = Rect.fromLTRB(x, math.min(baseY, tipY), x + g.col, math.max(baseY, tipY));
-    canvas.drawPath(
-      path,
+    final x = g.colX(t);
+    final top = g.isTop(t);
+    final r = Rect.fromLTWH(x + 2, top ? g.top : g.top + g.fieldH - g.halfH, g.col - 4, g.halfH);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(r, Radius.circular(g.col * 0.2)),
       Paint()
         ..shader = LinearGradient(
           begin: top ? Alignment.topCenter : Alignment.bottomCenter,
           end: top ? Alignment.bottomCenter : Alignment.topCenter,
-          colors: light ? const [Color(0xFFF1E4C6), Color(0xFFCDB689)] : const [Color(0xFFA8322C), Color(0xFF6A1A17)],
-        ).createShader(rect),
+          colors: [_hl.withAlpha((70 + 50 * pulse).round()), _hl.withAlpha(0)],
+        ).createShader(r),
     );
-    canvas.drawPath(path, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8
-      ..color = const Color(0x55000000));
   }
 
-  void _bar(Canvas canvas) {
-    final rect = Rect.fromLTWH(g.barX, g.top - g.frame * 0.3, g.barW, g.fieldH + g.frame * 0.6);
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = const LinearGradient(colors: [Color(0xFF2A170C), Color(0xFF5A3720), Color(0xFF2A170C)]).createShader(rect),
-    );
-    // brass hinges
-    for (final y in [g.top + g.fieldH * 0.18, g.top + g.fieldH * 0.82]) {
-      final r = Rect.fromCenter(center: Offset(rect.center.dx, y), width: g.barW * 0.55, height: g.col * 0.9);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(r, const Radius.circular(3)),
-        Paint()..shader = const LinearGradient(colors: [Color(0xFFFFE39A), Color(0xFFB8862C), Color(0xFF7A5516)]).createShader(r),
-      );
-    }
-  }
-
-  void _trays(Canvas canvas) {
-    for (final mine in [true, false]) {
-      final r = g.trayRect(mine);
-      final rr = RRect.fromRectAndRadius(r, const Radius.circular(6));
-      canvas.drawRRect(rr, Paint()..color = const Color(0xFF1B100A));
-      canvas.drawRRect(rr, Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = const Color(0x55D9B36A));
-      if (mine && targets.contains(0)) {
-        canvas.drawRRect(rr.inflate(2), Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..color = RxColors.flare.withAlpha((140 + 110 * pulse).round()));
-      }
-    }
-  }
-
-  void _offStack(Canvas canvas, bool mine, int n) {
-    final r = g.trayRect(mine);
-    final slabH = math.min(6.0, (r.height - 8) / 15);
-    for (var i = 0; i < n; i++) {
-      final y = mine ? r.bottom - 4 - (i + 1) * slabH : r.top + 4 + i * slabH;
-      final s = Rect.fromLTWH(r.left + 3, y, r.width - 6, slabH - 1);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(s, const Radius.circular(2)),
-        Paint()..color = mine ? const Color(0xFFEDE6D8) : const Color(0xFF26262C),
-      );
-      canvas.drawLine(s.topLeft, s.topRight, Paint()
-        ..strokeWidth = 0.6
-        ..color = mine ? const Color(0xFFFFFFFF) : const Color(0xFF55555E));
-    }
-  }
-
-  void _target(Canvas canvas, int t) {
-    if (t <= 0) return; // tray glow is drawn with the tray
+  void _targetMark(Canvas canvas, int t) {
+    if (t <= 0) return;
     final n = math.max(v.mine[t], v.theirs[t] == 1 ? 0 : v.theirs[t]);
     final c = g.checkerAt(t, math.min(n, 4));
-    final p = Paint()
-      ..color = RxColors.flare.withAlpha((90 + 120 * pulse).round())
+    final r = g.checker / 2;
+    // a ghost checker in green where it would land
+    canvas.drawCircle(c, r * 0.94, Paint()..color = _hl.withAlpha((90 + 70 * pulse).round()));
+    canvas.drawCircle(c, r * 0.94, Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-    canvas.drawCircle(c, g.checker * 0.46, p);
-    canvas.drawCircle(c, g.checker * 0.18, Paint()..color = RxColors.flare.withAlpha((120 + 100 * pulse).round()));
+      ..strokeWidth = 2
+      ..color = Colors.white.withAlpha(200));
     if (v.theirs[t] == 1) {
-      // landing here hits a blot
-      canvas.drawCircle(g.checkerAt(t, 0), g.checker * 0.52, Paint()
+      canvas.drawCircle(g.checkerAt(t, 0), r * 1.05, Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = const Color(0xFFFF3B30).withAlpha((150 + 100 * pulse).round()));
+        ..strokeWidth = 2.5
+        ..color = const Color(0xFFFF3B30).withAlpha((160 + 90 * pulse).round()));
     }
   }
 
-  void _checker(Canvas canvas, Offset c, bool mine, {bool glow = false, double scale = 1, double shadowLift = 0}) {
-    final r = g.checker / 2 * scale;
-    canvas.drawCircle(c + Offset(0, r * 0.18 + shadowLift * 0.5), r, Paint()
-      ..color = const Color(0x8C000000)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.25 + shadowLift * 0.2));
-    if (glow) {
-      canvas.drawCircle(c, r * 1.2, Paint()
-        ..color = RxColors.flare.withAlpha((90 + 90 * pulse).round())
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.4));
+  void _checker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, double scale = 1, double shadowLift = 0}) {
+    final r = g.checker / 2 * 0.97 * scale;
+    canvas.drawCircle(c + Offset(r * 0.06, r * 0.16 + shadowLift * 0.5), r, Paint()
+      ..color = const Color(0x99000000)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.22 + shadowLift * 0.2));
+    if (selected) {
+      canvas.drawCircle(c, r * 1.28, Paint()
+        ..color = _hl.withAlpha(150)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.35));
     }
     final rect = Rect.fromCircle(center: c, radius: r);
+    // outer ring (the edge of the piece)
     canvas.drawCircle(
       c,
       r,
       Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-0.35, -0.4),
-          colors: mine ? const [Color(0xFFFFFFFF), Color(0xFFEDE6D8), Color(0xFFB3AA98)] : const [Color(0xFF5A5A62), Color(0xFF1D1D22), Color(0xFF060608)],
-          stops: const [0, .55, 1],
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: mine ? const [Color(0xFFFFFFFF), Color(0xFFA9A9A9)] : const [Color(0xFFC9CED6), Color(0xFF4A4E57)],
         ).createShader(rect),
     );
-    // gold rim and an engraved inner ring
-    canvas.drawCircle(c, r * 0.93, Paint()
+    // the face
+    final face = r * 0.84;
+    canvas.drawCircle(
+      c,
+      face,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.3, -0.35),
+          colors: lit
+              ? const [Color(0xFFB8FFC4), Color(0xFF63D97A), Color(0xFF2E9A48)]
+              : (mine ? const [Color(0xFFFFFFFF), Color(0xFFF0F0F0), Color(0xFFCFCFCF)] : const [Color(0xFF55555E), Color(0xFF26262C), Color(0xFF0C0C0F)]),
+          stops: const [0, .55, 1],
+        ).createShader(Rect.fromCircle(center: c, radius: face)),
+    );
+    // turned rings on the face
+    final ring = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = r * 0.09
-      ..color = const Color(0xCCD4A64A));
-    canvas.drawCircle(c, r * 0.58, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = r * 0.07
-      ..color = mine ? const Color(0x33000000) : const Color(0x33FFFFFF));
-    canvas.drawCircle(c + Offset(-r * 0.3, -r * 0.35), r * 0.16, Paint()..color = Colors.white.withAlpha(mine ? 140 : 60));
+      ..strokeWidth = r * 0.05
+      ..color = lit ? const Color(0x55FFFFFF) : (mine ? const Color(0x22000000) : const Color(0x33FFFFFF));
+    canvas.drawCircle(c, face * 0.72, ring);
+    canvas.drawCircle(c, face * 0.42, ring);
+    // gloss
+    final gloss = Path()..addOval(Rect.fromCenter(center: c + Offset(-r * 0.18, -r * 0.38), width: r * 1.1, height: r * 0.55));
+    canvas.drawPath(gloss, Paint()..color = Colors.white.withAlpha(mine || lit ? 90 : 38));
+  }
+
+  void _offStack(Canvas canvas, bool mine, int n) {
+    final r = g.trayRect(mine);
+    final slabH = math.min(g.col * 0.22, (r.height - 6) / 15);
+    for (var i = 0; i < n; i++) {
+      final y = mine ? r.bottom - 3 - (i + 1) * slabH : r.top + 3 + i * slabH;
+      final s = Rect.fromLTWH(r.left + 2, y, r.width - 4, slabH - 1);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(s, Radius.circular(slabH * 0.4)),
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: mine ? const [Color(0xFFFFFFFF), Color(0xFFBDBDBD)] : const [Color(0xFF55555E), Color(0xFF111114)],
+          ).createShader(s),
+      );
+    }
   }
 
   void _count(Canvas canvas, Offset c, int n, bool mine) {
     final tp = TextPainter(
-      text: TextSpan(text: '$n', style: TextStyle(fontSize: g.checker * 0.42, fontWeight: FontWeight.w900, color: mine ? const Color(0xFF6A4A12) : const Color(0xFFE8C468))),
+      text: TextSpan(text: '$n', style: TextStyle(fontSize: g.checker * 0.42, fontWeight: FontWeight.w900, color: mine ? const Color(0xFF3A3A3A) : const Color(0xFFF2F2F2))),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, c - Offset(tp.width / 2, tp.height / 2));
   }
 
   @override
-  bool shouldRepaint(_BoardPainter o) => true;
+  bool shouldRepaint(_PiecesPainter o) => true;
 }
 
-/// Two dice with pips; they tumble for a moment when rolled. Used dice fade.
-class TwDice extends StatefulWidget {
-  const TwDice({super.key, required this.rolled, required this.remaining, required this.rollKey, this.size = 44});
-  final List<int> rolled;
-  final List<int> remaining;
-  final int rollKey;
-  final double size;
-  @override
-  State<TwDice> createState() => _TwDiceState();
-}
-
-class _TwDiceState extends State<TwDice> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
-  final _rnd = math.Random();
-
-  @override
-  void initState() {
-    super.initState();
-    _a.forward(from: 0);
-  }
-
-  @override
-  void didUpdateWidget(TwDice old) {
-    super.didUpdateWidget(old);
-    if (old.rollKey != widget.rollKey) _a.forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _a.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.rolled.length < 2) return const SizedBox.shrink();
-    final doubles = widget.rolled[0] == widget.rolled[1];
-    // which dice are still to be used (a double shows 4 small marks)
-    final left = List.of(widget.remaining);
-    final used = <bool>[];
-    for (final d in widget.rolled) {
-      final i = left.indexOf(d);
-      used.add(i < 0);
-      if (i >= 0) left.removeAt(i);
-    }
-    return AnimatedBuilder(
-      animation: _a,
-      builder: (_, __) {
-        final t = _a.value;
-        final rolling = t < 0.75;
-        return Row(mainAxisSize: MainAxisSize.min, children: [
-          for (var i = 0; i < 2; i++)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 5),
-              child: Transform.translate(
-                offset: Offset(0, rolling ? -math.sin(t * math.pi * 3).abs() * 10 : 0),
-                child: Transform.rotate(
-                  angle: rolling ? (1 - t) * (i == 0 ? 6 : -5) : 0,
-                  child: Opacity(
-                    opacity: !rolling && used[i] && !doubles ? 0.35 : 1,
-                    child: _Die(value: rolling ? 1 + _rnd.nextInt(6) : widget.rolled[i], size: widget.size),
-                  ),
-                ),
-              ),
-            ),
-          if (doubles && !rolling)
-            Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                for (var k = 0; k < 4; k++)
-                  Container(
-                    width: 7,
-                    height: 7,
-                    margin: const EdgeInsets.symmetric(vertical: 1.5),
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: k < widget.remaining.length ? RxColors.gold : const Color(0x33FFFFFF)),
-                  ),
-              ]),
-            ),
-        ]);
-      },
-    );
-  }
-}
-
-class _Die extends StatelessWidget {
-  const _Die({required this.value, required this.size});
+/// One die, ivory with rounded corners and drilled pips.
+class DieFace extends StatelessWidget {
+  const DieFace({super.key, required this.value, required this.size, this.lift = 0});
   final int value;
   final double size;
+  final double lift;
   static const _p = {
     1: [[.5, .5]],
-    2: [[.25, .25], [.75, .75]],
+    2: [[.27, .27], [.73, .73]],
     3: [[.25, .25], [.5, .5], [.75, .75]],
-    4: [[.25, .25], [.75, .25], [.25, .75], [.75, .75]],
+    4: [[.27, .27], [.73, .27], [.27, .73], [.73, .73]],
     5: [[.25, .25], [.75, .25], [.5, .5], [.25, .75], [.75, .75]],
-    6: [[.27, .22], [.73, .22], [.27, .5], [.73, .5], [.27, .78], [.73, .78]],
+    6: [[.28, .22], [.72, .22], [.28, .5], [.72, .5], [.28, .78], [.72, .78]],
   };
   @override
   Widget build(BuildContext context) {
+    final v = value.clamp(1, 6);
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.2),
-        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFFFFF), Color(0xFFE6E0D4)]),
-        boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 8, offset: Offset(0, 4))],
+        borderRadius: BorderRadius.circular(size * 0.22),
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFFFFF), Color(0xFFF1EEE6), Color(0xFFD5D0C4)]),
+        boxShadow: [BoxShadow(color: const Color(0x99000000), blurRadius: 4 + lift * 0.4, offset: Offset(lift * 0.15, 3 + lift * 0.6))],
       ),
       child: Stack(children: [
-        for (final p in _p[value]!)
+        for (final p in _p[v]!)
           Positioned(
-            left: p[0] * size - size * 0.09,
-            top: p[1] * size - size * 0.09,
+            left: p[0] * size - size * 0.085,
+            top: p[1] * size - size * 0.085,
             child: Container(
-              width: size * 0.18,
-              height: size * 0.18,
-              decoration: BoxDecoration(
+              width: size * 0.17,
+              height: size * 0.17,
+              decoration: const BoxDecoration(
                 shape: BoxShape.circle,
-                color: value == 1 ? const Color(0xFFB3261E) : const Color(0xFF1A1A1E),
-                boxShadow: const [BoxShadow(color: Color(0x55FFFFFF), offset: Offset(0.5, 0.8))],
+                gradient: RadialGradient(center: Alignment(0.3, 0.3), colors: [Color(0xFF3A3A40), Color(0xFF0E0E12)]),
               ),
             ),
           ),

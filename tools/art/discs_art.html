@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000;overflow:hidden}svg{display:block}</style></head><body>
+<div id="out"></div>
+<script>
+// RivalX 3 Discs artwork (original): a square honey-wood table, three gold-rimmed discs, two dice.
+const q = new URLSearchParams(location.search);
+const kind = q.get('kind'), W = +q.get('w'), H = +q.get('h');
+const defs = `<defs>
+  <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6B4226"/><stop offset=".5" stop-color="#3E2414"/><stop offset="1" stop-color="#2A170C"/></linearGradient>
+  <linearGradient id="field" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#233127"/><stop offset=".5" stop-color="#1A251D"/><stop offset="1" stop-color="#233127"/></linearGradient>
+  <linearGradient id="ivoryP" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F1E4C6"/><stop offset="1" stop-color="#CDB689"/></linearGradient>
+  <linearGradient id="redP" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A8322C"/><stop offset="1" stop-color="#6A1A17"/></linearGradient>
+  <radialGradient id="pearl" cx="32%" cy="30%" r="80%"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#EDE6D8"/><stop offset="1" stop-color="#B3AA98"/></radialGradient>
+  <radialGradient id="onyx" cx="32%" cy="30%" r="80%"><stop offset="0" stop-color="#5A5A62"/><stop offset=".55" stop-color="#1D1D22"/><stop offset="1" stop-color="#060608"/></radialGradient>
+  <linearGradient id="die" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#E6E0D4"/></linearGradient>
+  <radialGradient id="lamp" cx="50%" cy="35%" r="65%"><stop offset="0" stop-color="#FFD9A0" stop-opacity=".25"/><stop offset="1" stop-color="#FFD9A0" stop-opacity="0"/></radialGradient>
+  <radialGradient id="vig" cx="50%" cy="50%" r="72%"><stop offset="55%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".75"/></radialGradient>
+  <filter id="sh"><feGaussianBlur stdDeviation="5"/></filter>
+</defs>`;
+const checker = (x, y, r, mine) => `<circle cx="${x + r * .1}" cy="${y + r * .22}" r="${r}" fill="#000" opacity=".55" filter="url(#sh)"/>
+  <circle cx="${x}" cy="${y}" r="${r}" fill="url(#${mine ? 'pearl' : 'onyx'})"/>
+  <circle cx="${x}" cy="${y}" r="${r * .93}" fill="none" stroke="#D4A64A" stroke-opacity=".8" stroke-width="${r * .09}"/>
+  <circle cx="${x}" cy="${y}" r="${r * .58}" fill="none" stroke="${mine ? '#000' : '#fff'}" stroke-opacity=".2" stroke-width="${r * .07}"/>
+  <circle cx="${x - r * .3}" cy="${y - r * .35}" r="${r * .16}" fill="#fff" opacity="${mine ? .55 : .25}"/>`;
+const PIPS = {1: [[.5, .5]], 2: [[.25, .25], [.75, .75]], 3: [[.25, .25], [.5, .5], [.75, .75]], 4: [[.25, .25], [.75, .25], [.25, .75], [.75, .75]], 5: [[.25, .25], [.75, .25], [.5, .5], [.25, .75], [.75, .75]], 6: [[.27, .22], [.73, .22], [.27, .5], [.73, .5], [.27, .78], [.73, .78]]};
+const die = (x, y, s, v, rot) => `<g transform="translate(${x} ${y}) rotate(${rot}) translate(${-s / 2} ${-s / 2})">
+  <rect x="${s * .05}" y="${s * .12}" width="${s}" height="${s}" rx="${s * .2}" fill="#000" opacity=".55" filter="url(#sh)"/>
+  <rect width="${s}" height="${s}" rx="${s * .2}" fill="url(#die)"/>
+  ${PIPS[v].map(([a, b]) => `<circle cx="${a * s}" cy="${b * s}" r="${s * .09}" fill="${v === 1 ? '#B3261E' : '#1A1A1E'}"/>`).join('')}</g>`;
+function gold(x,y,r){return `<circle cx="${x+r*.08}" cy="${y+r*.22}" r="${r}" fill="#000" opacity=".55" filter="url(#sh)"/>
+  <circle cx="${x}" cy="${y}" r="${r}" fill="#C8901E"/><circle cx="${x}" cy="${y}" r="${r*.9}" fill="url(#pearl)"/>
+  <circle cx="${x}" cy="${y}" r="${r*.42}" fill="none" stroke="#A8781E" stroke-opacity=".45" stroke-width="${r*.06}"/>
+  <circle cx="${x-r*.3}" cy="${y-r*.35}" r="${r*.16}" fill="#fff" opacity=".6"/>`}
+function board() {
+  let g = `<defs><radialGradient id="honey" cx="50%" cy="45%" r="70%"><stop offset="0" stop-color="#E9A35A"/><stop offset=".6" stop-color="#D38440"/><stop offset="1" stop-color="#B3652A"/></radialGradient></defs>
+  <rect width="1600" height="1600" fill="#0A111E"/><rect width="1600" height="1600" fill="url(#lamp)"/>
+  <rect x="230" y="230" width="1140" height="1140" rx="60" fill="url(#wood)"/>
+  <rect x="290" y="290" width="1020" height="1020" rx="24" fill="url(#honey)"/>`;
+  for (let i = 0; i < 40; i++) { const x = 300 + (i * 97) % 1000; g += `<path d="M ${x} 290 Q ${x+18} 800 ${x-6} 1310" stroke="#7A3A0E" stroke-opacity=".12" fill="none" stroke-width="3"/>`; }
+  g += `<circle cx="800" cy="800" r="200" fill="#000" opacity=".1"/><circle cx="800" cy="800" r="200" fill="none" stroke="#7A3A0E" stroke-opacity=".45" stroke-width="6"/><circle cx="800" cy="800" r="236" fill="none" stroke="#7A3A0E" stroke-opacity=".35" stroke-width="5"/>`;
+  g += gold(800, 700, 100) + gold(700, 870, 100) + gold(900, 870, 100);
+  g += die(560, 1100, 150, 6, -16) + die(1040, 1120, 150, 6, 14);
+  g += `<rect width="1600" height="1600" fill="url(#vig)"/>`;
+  return g;
+}
+function icon() {
+  return `<defs><linearGradient id="ib" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9A4E26"/><stop offset="1" stop-color="#3A1808"/></linearGradient></defs>
+    <rect width="512" height="512" fill="url(#ib)"/><circle cx="256" cy="230" r="220" fill="#FFD9A0" opacity=".1"/>
+    ${gold(256, 170, 88)}${gold(165, 320, 88)}${gold(347, 320, 88)}${die(385, 160, 110, 6, 18)}`;
+}
+const svg = kind === 'icon'
+  ? `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 512 512">${defs}${icon()}</svg>`
+  : `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 1600 1600" preserveAspectRatio="xMidYMid slice">${defs}${board()}</svg>`;
+document.getElementById('out').innerHTML = svg;
+</script></body></html>

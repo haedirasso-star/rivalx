@@ -713,6 +713,7 @@ function twNew(rand, target) {
         last: null,
         moves: 0,
         turnMoves: [],
+        turnStart: null,
     };
     return st;
 }
@@ -734,6 +735,7 @@ function twClone(st) {
         last: st.last,
         moves: st.moves,
         turnMoves: st.turnMoves.slice(),
+        turnStart: st.turnStart,
     };
 }
 function twAllHome(st, p) {
@@ -881,6 +883,7 @@ function twRoll(st, p, rand) {
     st.dice = a === b ? [a, a, a, a] : [a, b];
     st.phase = 'move';
     st.turnMoves = [];
+    st.turnStart = { board: st.board.slice(), bar: st.bar.slice(), off: st.off.slice(), dice: st.dice.slice() };
     st.moves++;
     st.last = { seat: p, kind: 'roll', from: 0, to: 0, hit: false, dice: [a, b] };
     if (twLegal(st, p).length === 0) {
@@ -913,14 +916,43 @@ function twMove(st, p, from, to) {
         twEndGame(st, p);
         return '';
     }
+    // every die used (or no more moves): the player confirms with "done" or takes it back
     if (st.dice.length === 0 || twLegal(st, p).length === 0)
-        twEndTurn(st);
+        st.phase = 'confirm';
+    return '';
+}
+// Ends the turn after the last move.
+function twDone(st, p) {
+    if (st.turn !== p)
+        return 'not_your_turn';
+    if (st.phase !== 'confirm')
+        return 'not_done_yet';
+    st.moves++;
+    twEndTurn(st);
+    return '';
+}
+// Takes back every move of this turn (before "done").
+function twUndo(st, p) {
+    if (st.turn !== p)
+        return 'not_your_turn';
+    if ((st.phase !== 'move' && st.phase !== 'confirm') || !st.turnStart || !st.turnMoves.length)
+        return 'nothing_to_undo';
+    st.board = st.turnStart.board.slice();
+    st.bar = st.turnStart.bar.slice();
+    st.off = st.turnStart.off.slice();
+    st.dice = st.turnStart.dice.slice();
+    st.turnMoves = [];
+    st.phase = 'move';
+    st.moves++;
+    st.last = { seat: p, kind: 'undo', from: 0, to: 0, hit: false, dice: st.rolled };
     return '';
 }
 function twEndTurn(st) {
     st.turn = 1 - st.turn;
     st.phase = 'roll';
     st.dice = [];
+    st.turnMoves = [];
+    st.turnStart = null;
 }
 function twEndGame(st, w) {
     var l = 1 - w;
@@ -972,6 +1004,8 @@ function twPips(st, p) {
 function twAutoStep(st, p, rand) {
     if (st.phase === 'roll')
         return twRoll(st, p, rand);
+    if (st.phase === 'confirm')
+        return twDone(st, p);
     var legal = twLegal(st, p);
     if (!legal.length) {
         twEndTurn(st);
@@ -1029,6 +1063,7 @@ function twView(st, seat) {
         pips: [twPips(st, seat), twPips(st, 1 - seat)],
         last: st.last ? { seat: st.last.seat, kind: st.last.kind, from: st.last.seat === seat ? st.last.from : (st.last.from === 25 ? 25 : st.last.from <= 0 ? 0 : 25 - st.last.from), to: st.last.seat === seat ? st.last.to : (st.last.to <= 0 ? 0 : 25 - st.last.to), hit: st.last.hit, dice: st.last.dice } : null,
         legal: twLegal(st, seat),
+        canUndo: st.turn === seat && (st.phase === 'move' || st.phase === 'confirm') && st.turnMoves.length > 0,
         moveNo: st.moves,
     };
 }
@@ -2598,7 +2633,7 @@ var TWL = {
     MAX_TIMEOUTS: 3,
     ROUND_PAUSE_MS: 6000,
 };
-var TOP = { STATE: 31, ROLL: 32, MOVE: 33, OVER: 34, ERROR: 35, EMOTE: 36 };
+var TOP = { STATE: 31, ROLL: 32, MOVE: 33, OVER: 34, ERROR: 35, EMOTE: 36, DONE: 37, UNDO: 38 };
 function twRand(nk) {
     return function (n) {
         return rxRandomInt(nk, 0, n - 1);
@@ -2722,7 +2757,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             }
             continue;
         }
-        if (eng.phase !== 'roll' && eng.phase !== 'move')
+        if (eng.phase !== 'roll' && eng.phase !== 'move' && eng.phase !== 'confirm')
             continue;
         var err = '';
         if (m.opCode === TOP.ROLL) {
@@ -2737,6 +2772,16 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             if (!err)
                 state.deadline = eng.turn !== turnBefore ? now + TWL.TURN_MS : Math.max(state.deadline, now + TWL.MOVE_GRACE_MS);
         }
+        else if (m.opCode === TOP.DONE) {
+            err = twDone(eng, seat);
+            if (!err)
+                state.deadline = now + TWL.TURN_MS;
+        }
+        else if (m.opCode === TOP.UNDO) {
+            err = twUndo(eng, seat);
+            if (!err)
+                state.deadline = Math.max(state.deadline, now + TWL.MOVE_GRACE_MS);
+        }
         else
             err = 'unknown';
         if (err) {
@@ -2746,7 +2791,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         state.timeouts[seat] = 0;
         changed = true;
     }
-    if ((eng.phase === 'roll' || eng.phase === 'move') && now > state.deadline) {
+    if ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && now > state.deadline) {
         var who = eng.turn;
         state.timeouts[who]++;
         if (state.timeouts[who] >= TWL.MAX_TIMEOUTS) {
@@ -2755,7 +2800,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         }
         // the clock ran out: the server finishes the turn for the player
         var guard = 0;
-        while ((eng.phase === 'roll' || eng.phase === 'move') && eng.turn === who && guard++ < 10)
+        while ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && eng.turn === who && guard++ < 10)
             twAutoStep(eng, who, twRand(nk));
         state.deadline = now + TWL.TURN_MS;
         changed = true;
@@ -4698,6 +4743,26 @@ var CONTENT_DEFAULT = {
                 'When the match ends the prize goes to the winner automatically. Leaving for more than 45 seconds loses the match.',
             ],
         },
+        {
+            id: 'discs3', name_ar: '3 أقراص', name_en: '3 Discs', type: 'realtime', enabled: true, practice_only: true,
+            icon: CT_IMG + 'discs3/icon.png', poster: CT_IMG + 'discs3/poster.jpg', banner: CT_IMG + 'discs3/background.jpg',
+            modes: [ctMode('single', 'جولة واحدة', 'One round', 2), ctMode('bo3_2', 'أفضل من 3', 'Best of 3', 2)],
+            stakes: [50],
+            description_ar: 'لعبة زار سريعة على طاولة مربعة: ثلاثة أقراص في الوسط، وكل رمية قد تجلب لك قرصاً أو تأخذه منك. من يجمع الأقراص الثلاثة يربح. للعب المجاني ضد الكمبيوتر.',
+            description_en: 'A quick dice game at a square table: three discs in the middle, and every throw can win you a disc or lose one. Hold all three to win. Free to play against the computer.',
+            steps_ar: [
+                'ترمي أنت ثم خصمك بالتناوب، رمية واحدة لكل دور.',
+                'دبل 3 أو دبل 5 أو دبل 6: تأخذ قرصين. 5 و6: تأخذ قرصاً واحداً.',
+                'دبل 1 أو دبل 2 أو دبل 4 أو 1 و2: يأخذ خصمك قرصين. أي رمية أخرى لا شيء.',
+                'الأقراص تؤخذ من الوسط أولاً ثم من الخصم. من تصبح الأقراص الثلاثة بجانبه يربح الجولة.',
+            ],
+            steps_en: [
+                'You and your opponent take turns, one throw each.',
+                'Double 3, double 5 or double 6: take two discs. 5 and 6: take one disc.',
+                'Double 1, double 2, double 4 or 1 and 2: your opponent takes two. Any other throw does nothing.',
+                'Discs come from the middle first, then from the opponent. Whoever holds all three wins the round.',
+            ],
+        },
         ctGame('pubgm', 'PUBG MOBILE', 'PUBG MOBILE', [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)], 'واجه لاعباً حقيقياً في PUBG MOBILE على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.', 'Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.', 'العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.', 'Play Team Deathmatch with the player count you chose.'].concat(CT_END_EN)),
         ctGame('cs2', 'Counter-Strike 2', 'Counter-Strike 2', [ctMode('duel_1v1', 'مواجهة 1 ضد 1', 'Duel 1v1', 2), ctMode('wingman_2v2', 'وينغمان 2 ضد 2', 'Wingman 2v2', 4), ctMode('comp_5v5', 'تنافسي 5 ضد 5', 'Competitive 5v5', 10)], 'تحدَّ لاعباً أو فريقاً في Counter-Strike 2 (الجيل الجديد من CS:GO) على الكمبيوتر. الأفضل يأخذ الجائزة.', 'Challenge a player or a team in Counter-Strike 2 (the successor of CS:GO) on PC. The better side takes the prize.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.', 'اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.', 'Agree on the map and number of rounds in the chat before you start.'].concat(CT_END_EN)),
         ctGame('pool8', '8 Ball Pool', '8 Ball Pool', [ctMode('match_1v1', 'مباراة واحدة 1 ضد 1', 'Single frame 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)], 'مباراة 8 Ball Pool ضد خصم حقيقي. دقة الضربة هي كل شيء.', 'An 8 Ball Pool match against a real opponent. Every shot counts.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في اللعبة بالـ ID الظاهر في التحدي، ثم ادعه إلى مباراة "العب مع صديق".', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in the game with the ID shown in the challenge, then invite them to a "Play with friends" match.', 'In Best of 3, the first to win two frames wins.'].concat(CT_END_EN)),
@@ -4748,8 +4813,8 @@ function ctCheckChallenge(nk, gameId, modeId, stake) {
         var g = games[i];
         if (g.id !== gameId)
             continue;
-        if (!g.enabled)
-            break;
+        if (!g.enabled || g.practice_only)
+            break; // practice-only games (pure luck) are never played for UT
         if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1))
             break;
         // the game's amounts are suggestions; any whole amount 1-1000 is fine unless the game fixes them
@@ -4784,7 +4849,7 @@ function ctLoad(nk) {
         var games = v.games || [];
         for (var d = 0; d < CONTENT_DEFAULT.games.length; d++) {
             var def = CONTENT_DEFAULT.games[d];
-            if (rxIndexOf(CT_ENGINES, def.id) === -1)
+            if (rxIndexOf(CT_ENGINES, def.id) === -1 && def.id !== 'discs3')
                 continue;
             var have = false;
             for (var h = 0; h < games.length; h++) {

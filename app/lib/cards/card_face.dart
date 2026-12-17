@@ -114,140 +114,37 @@ class _FacePainter extends CustomPainter {
     if (cdIsJoker(id)) {
       _joker(canvas, size);
     } else {
+      // big, readable index (it stays visible when cards overlap) and a large suit
       final suit = cdSuit(id), rank = cdRank(id);
       final ink = cardInk(id);
-      _corner(canvas, size, rankLabel(rank), suit, ink);
-      canvas.save();
-      canvas.translate(w, h);
-      canvas.rotate(math.pi);
-      if (w >= 46) _corner(canvas, size, rankLabel(rank), suit, ink);
-      canvas.restore();
+      final label = rankLabel(rank);
+      final tp = TextPainter(
+        text: TextSpan(text: label, style: TextStyle(fontFamily: 'Anton', fontSize: w * (label == '10' ? .34 : .38), color: ink, height: 1, letterSpacing: label == '10' ? -1.5 : 0)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final cx = w * .2;
+      tp.paint(canvas, Offset(math.max(w * .05, cx - tp.width / 2), w * .06));
+      final s1 = w * .22;
+      canvas.drawPath(suitPath(suit, Rect.fromCenter(center: Offset(cx, w * .06 + tp.height + s1 * .62), width: s1, height: s1)), Paint()..color = ink);
+      final big = w * .5;
+      final bc = Offset(w * .66, h * .7);
       if (rank >= 11) {
-        _court(canvas, size, rank, suit, ink);
-      } else if (rank == 1) {
-        final s = w * (suit == 0 ? .5 : .4);
-        canvas.drawPath(suitPath(suit, Rect.fromCenter(center: Offset(w * .55, h * .55), width: s, height: s)), Paint()..color = ink);
-      } else if (w >= 50) {
-        _pips(canvas, size, rank, suit, ink);
-      } else {
-        final s = w * .42;
-        canvas.drawPath(suitPath(suit, Rect.fromCenter(center: Offset(w * .58, h * .6), width: s, height: s)), Paint()..color = ink);
+        // court cards: a small gold crown over the big suit
+        final cw = big * .62, chh = big * .26, cy = bc.dy - big * .78;
+        final crown = Path()
+          ..moveTo(bc.dx - cw / 2, cy + chh)
+          ..lineTo(bc.dx - cw / 2, cy)
+          ..lineTo(bc.dx - cw / 4, cy + chh * .55)
+          ..lineTo(bc.dx, cy - chh * .2)
+          ..lineTo(bc.dx + cw / 4, cy + chh * .55)
+          ..lineTo(bc.dx + cw / 2, cy)
+          ..lineTo(bc.dx + cw / 2, cy + chh)
+          ..close();
+        canvas.drawPath(crown, Paint()..color = _gold);
       }
+      canvas.drawPath(suitPath(suit, Rect.fromCenter(center: bc, width: big, height: big)), Paint()..color = ink);
     }
     if (dim) canvas.drawRRect(rr, Paint()..color = const Color(0x8C000000));
-  }
-
-  void _corner(Canvas canvas, Size size, String label, int suit, Color ink) {
-    final w = size.width;
-    final fs = w * (label == '10' ? .27 : .3);
-    final tp = TextPainter(
-      text: TextSpan(text: label, style: TextStyle(fontFamily: 'Anton', fontSize: fs, color: ink, height: 1, letterSpacing: label == '10' ? -1 : 0)),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final cx = w * .17;
-    tp.paint(canvas, Offset(cx - tp.width / 2, w * .07));
-    final s = w * .19;
-    canvas.drawPath(suitPath(suit, Rect.fromCenter(center: Offset(cx, w * .07 + tp.height + s * .62), width: s, height: s)), Paint()..color = ink);
-  }
-
-  // classic pip layouts on a 3 × 7 grid inside the corner indexes
-  static const _layout = {
-    2: [(1, 0), (1, 6)],
-    3: [(1, 0), (1, 3), (1, 6)],
-    4: [(0, 0), (2, 0), (0, 6), (2, 6)],
-    5: [(0, 0), (2, 0), (1, 3), (0, 6), (2, 6)],
-    6: [(0, 0), (2, 0), (0, 3), (2, 3), (0, 6), (2, 6)],
-    7: [(0, 0), (2, 0), (1, 1.5), (0, 3), (2, 3), (0, 6), (2, 6)],
-    8: [(0, 0), (2, 0), (1, 1.5), (0, 3), (2, 3), (1, 4.5), (0, 6), (2, 6)],
-    9: [(0, 0), (2, 0), (0, 2), (2, 2), (1, 3), (0, 4), (2, 4), (0, 6), (2, 6)],
-    10: [(0, 0), (2, 0), (1, 1), (0, 2), (2, 2), (0, 4), (2, 4), (1, 5), (0, 6), (2, 6)],
-  };
-
-  void _pips(Canvas canvas, Size size, int rank, int suit, Color ink) {
-    final w = size.width, h = size.height;
-    final left = w * .33, right = w * .79, top = h * .16, bottom = h * .84;
-    final s = w * .2;
-    final paint = Paint()..color = ink;
-    for (final (col, row) in _layout[rank]!) {
-      final cx = left + (right - left) * col / 2;
-      final cy = top + (bottom - top) * row / 6;
-      final rect = Rect.fromCenter(center: Offset(cx, cy), width: s, height: s);
-      if (row > 3) {
-        canvas.save();
-        canvas.translate(cx, cy);
-        canvas.rotate(math.pi);
-        canvas.translate(-cx, -cy);
-        canvas.drawPath(suitPath(suit, rect), paint);
-        canvas.restore();
-      } else {
-        canvas.drawPath(suitPath(suit, rect), paint);
-      }
-    }
-  }
-
-  // J Q K: a framed panel with the letter, a small crown and the suit (original design)
-  void _court(Canvas canvas, Size size, int rank, int suit, Color ink) {
-    final w = size.width, h = size.height;
-    final panel = Rect.fromLTRB(w * .3, h * .1, w * .9, h * .9);
-    final red = ink == _red;
-    final pr = RRect.fromRectAndRadius(panel, Radius.circular(w * .06));
-    canvas.drawRRect(
-      pr,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: red ? const [Color(0xFFF7E3D6), Color(0xFFEBC9B5)] : const [Color(0xFFDDE4F0), Color(0xFFC2CCDD)],
-        ).createShader(panel),
-    );
-    canvas.drawRRect(pr, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * .022
-      ..color = _gold);
-    canvas.drawRRect(pr.deflate(w * .035), Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * .008
-      ..color = ink.withAlpha(120));
-    final cx = panel.center.dx;
-    // crown (K), tiara (Q) or feathered cap (J)
-    final crown = Path();
-    final cy = panel.top + panel.height * .2;
-    final cw = panel.width * .5, ch = panel.height * .1;
-    if (rank == 13) {
-      crown
-        ..moveTo(cx - cw / 2, cy + ch)
-        ..lineTo(cx - cw / 2, cy)
-        ..lineTo(cx - cw / 4, cy + ch * .55)
-        ..lineTo(cx, cy - ch * .25)
-        ..lineTo(cx + cw / 4, cy + ch * .55)
-        ..lineTo(cx + cw / 2, cy)
-        ..lineTo(cx + cw / 2, cy + ch)
-        ..close();
-    } else if (rank == 12) {
-      crown
-        ..moveTo(cx - cw / 2, cy + ch)
-        ..quadraticBezierTo(cx - cw / 2, cy - ch * .1, cx, cy - ch * .3)
-        ..quadraticBezierTo(cx + cw / 2, cy - ch * .1, cx + cw / 2, cy + ch)
-        ..close();
-    } else {
-      crown
-        ..moveTo(cx - cw / 2, cy + ch)
-        ..quadraticBezierTo(cx - cw * .4, cy, cx + cw * .1, cy - ch * .1)
-        ..quadraticBezierTo(cx + cw * .55, cy - ch * .6, cx + cw / 2, cy + ch)
-        ..close();
-    }
-    canvas.drawPath(crown, Paint()..color = _gold);
-    canvas.drawPath(crown, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * .01
-      ..color = const Color(0xFF8A6420));
-    final tp = TextPainter(
-      text: TextSpan(text: rankLabel(rank), style: TextStyle(fontFamily: 'Anton', fontSize: panel.height * .38, color: ink, height: 1)),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, Offset(cx - tp.width / 2, panel.top + panel.height * .34));
-    final s = panel.width * .32;
-    canvas.drawPath(suitPath(suit, Rect.fromCenter(center: Offset(cx, panel.bottom - panel.height * .16), width: s, height: s)), Paint()..color = ink);
   }
 
   void _joker(Canvas canvas, Size size) {

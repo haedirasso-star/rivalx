@@ -33,6 +33,7 @@ interface TawlaState {
   last: { seat: number; kind: string; from: number; to: number; hit: boolean; dice: number[] } | null;
   moves: number;
   turnMoves: TawlaMove[];
+  turnStart: { board: number[]; bar: number[]; off: number[]; dice: number[] } | null; // for undo
 }
 
 function twAbs(p: number, r: number): number {
@@ -82,6 +83,7 @@ function twNew(rand: (n: number) => number, target: number): TawlaState {
     last: null,
     moves: 0,
     turnMoves: [],
+    turnStart: null,
   };
   return st;
 }
@@ -104,6 +106,7 @@ function twClone(st: TawlaState): TawlaState {
     last: st.last,
     moves: st.moves,
     turnMoves: st.turnMoves.slice(),
+    turnStart: st.turnStart,
   };
 }
 
@@ -228,6 +231,7 @@ function twRoll(st: TawlaState, p: number, rand: (n: number) => number): string 
   st.dice = a === b ? [a, a, a, a] : [a, b];
   st.phase = 'move';
   st.turnMoves = [];
+  st.turnStart = { board: st.board.slice(), bar: st.bar.slice(), off: st.off.slice(), dice: st.dice.slice() };
   st.moves++;
   st.last = { seat: p, kind: 'roll', from: 0, to: 0, hit: false, dice: [a, b] };
   if (twLegal(st, p).length === 0) {
@@ -257,7 +261,32 @@ function twMove(st: TawlaState, p: number, from: number, to: number): string {
     twEndGame(st, p);
     return '';
   }
-  if (st.dice.length === 0 || twLegal(st, p).length === 0) twEndTurn(st);
+  // every die used (or no more moves): the player confirms with "done" or takes it back
+  if (st.dice.length === 0 || twLegal(st, p).length === 0) st.phase = 'confirm';
+  return '';
+}
+
+// Ends the turn after the last move.
+function twDone(st: TawlaState, p: number): string {
+  if (st.turn !== p) return 'not_your_turn';
+  if (st.phase !== 'confirm') return 'not_done_yet';
+  st.moves++;
+  twEndTurn(st);
+  return '';
+}
+
+// Takes back every move of this turn (before "done").
+function twUndo(st: TawlaState, p: number): string {
+  if (st.turn !== p) return 'not_your_turn';
+  if ((st.phase !== 'move' && st.phase !== 'confirm') || !st.turnStart || !st.turnMoves.length) return 'nothing_to_undo';
+  st.board = st.turnStart.board.slice();
+  st.bar = st.turnStart.bar.slice();
+  st.off = st.turnStart.off.slice();
+  st.dice = st.turnStart.dice.slice();
+  st.turnMoves = [];
+  st.phase = 'move';
+  st.moves++;
+  st.last = { seat: p, kind: 'undo', from: 0, to: 0, hit: false, dice: st.rolled };
   return '';
 }
 
@@ -265,6 +294,8 @@ function twEndTurn(st: TawlaState): void {
   st.turn = 1 - st.turn;
   st.phase = 'roll';
   st.dice = [];
+  st.turnMoves = [];
+  st.turnStart = null;
 }
 
 function twEndGame(st: TawlaState, w: number): void {
@@ -312,6 +343,7 @@ function twPips(st: TawlaState, p: number): number {
 // each step (hit, make points, run home).
 function twAutoStep(st: TawlaState, p: number, rand: (n: number) => number): string {
   if (st.phase === 'roll') return twRoll(st, p, rand);
+  if (st.phase === 'confirm') return twDone(st, p);
   var legal = twLegal(st, p);
   if (!legal.length) {
     twEndTurn(st);
@@ -365,6 +397,7 @@ function twView(st: TawlaState, seat: number): { [k: string]: any } {
     pips: [twPips(st, seat), twPips(st, 1 - seat)],
     last: st.last ? { seat: st.last.seat, kind: st.last.kind, from: st.last.seat === seat ? st.last.from : (st.last.from === 25 ? 25 : st.last.from <= 0 ? 0 : 25 - st.last.from), to: st.last.seat === seat ? st.last.to : (st.last.to <= 0 ? 0 : 25 - st.last.to), hit: st.last.hit, dice: st.last.dice } : null,
     legal: twLegal(st, seat),
+    canUndo: st.turn === seat && (st.phase === 'move' || st.phase === 'confirm') && st.turnMoves.length > 0,
     moveNo: st.moves,
   };
 }

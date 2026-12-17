@@ -10,7 +10,7 @@ var TWL = {
   MAX_TIMEOUTS: 3,
   ROUND_PAUSE_MS: 6000,
 };
-var TOP = { STATE: 31, ROLL: 32, MOVE: 33, OVER: 34, ERROR: 35, EMOTE: 36 };
+var TOP = { STATE: 31, ROLL: 32, MOVE: 33, OVER: 34, ERROR: 35, EMOTE: 36, DONE: 37, UNDO: 38 };
 
 interface TawlaMatchState {
   challengeId: string;
@@ -150,7 +150,7 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
       }
       continue;
     }
-    if (eng.phase !== 'roll' && eng.phase !== 'move') continue;
+    if (eng.phase !== 'roll' && eng.phase !== 'move' && eng.phase !== 'confirm') continue;
     var err = '';
     if (m.opCode === TOP.ROLL) {
       err = twRoll(eng, seat, twRand(nk));
@@ -160,6 +160,12 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
       var turnBefore = eng.turn;
       err = twMove(eng, seat, parseInt(req.from, 10), parseInt(req.to, 10));
       if (!err) state.deadline = eng.turn !== turnBefore ? now + TWL.TURN_MS : Math.max(state.deadline, now + TWL.MOVE_GRACE_MS);
+    } else if (m.opCode === TOP.DONE) {
+      err = twDone(eng, seat);
+      if (!err) state.deadline = now + TWL.TURN_MS;
+    } else if (m.opCode === TOP.UNDO) {
+      err = twUndo(eng, seat);
+      if (!err) state.deadline = Math.max(state.deadline, now + TWL.MOVE_GRACE_MS);
     } else err = 'unknown';
     if (err) {
       dispatcher.broadcastMessage(TOP.ERROR, JSON.stringify({ code: err }), [m.sender]);
@@ -168,7 +174,7 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     state.timeouts[seat] = 0;
     changed = true;
   }
-  if ((eng.phase === 'roll' || eng.phase === 'move') && now > state.deadline) {
+  if ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && now > state.deadline) {
     var who = eng.turn;
     state.timeouts[who]++;
     if (state.timeouts[who] >= TWL.MAX_TIMEOUTS) {
@@ -177,7 +183,7 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     }
     // the clock ran out: the server finishes the turn for the player
     var guard = 0;
-    while ((eng.phase === 'roll' || eng.phase === 'move') && eng.turn === who && guard++ < 10) twAutoStep(eng, who, twRand(nk));
+    while ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && eng.turn === who && guard++ < 10) twAutoStep(eng, who, twRand(nk));
     state.deadline = now + TWL.TURN_MS;
     changed = true;
   }

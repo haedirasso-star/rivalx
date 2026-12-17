@@ -90,6 +90,7 @@ function bot(session, sock, seatName) {
     acted = body.moveNo;
     moves++;
     if (body.phase === 'roll') sock.raw({ match_data_send: { match_id: chA.matchId, op_code: '32', data: b64({}) } });
+    else if (body.phase === 'confirm') sock.raw({ match_data_send: { match_id: chA.matchId, op_code: '37', data: b64({}) } });
     else if (body.phase === 'move' && body.legal.length) {
       const mv = body.legal[Math.floor(Math.random() * body.legal.length)];
       sock.raw({ match_data_send: { match_id: chA.matchId, op_code: '33', data: b64({ from: mv.from, to: mv.to }) } });

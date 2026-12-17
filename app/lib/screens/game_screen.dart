@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../domino/domino_entry.dart';
 import '../tawla/tawla_entry.dart';
 import '../cards/cards_entry.dart';
+import '../discs/discs_entry.dart';
 import '../widgets/common.dart';
 import 'arena_screen.dart';
 import 'challenge_screen.dart';
@@ -112,6 +113,7 @@ class _GameScreenState extends State<GameScreen> {
     final stake = _stake ?? g.stakes.first;
     final prize = stake * 2 - (stake * 2 * 10 ~/ 100);
     final steps = g.steps(ar);
+    final practice = g.practiceOnly;
     final top = MediaQuery.of(context).padding.top;
 
     return Scaffold(
@@ -182,6 +184,8 @@ class _GameScreenState extends State<GameScreen> {
                           final m = modes.where((x) => x.id == mode);
                           if (g.id == 'tawla') {
                             openTawlaPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target);
+                          } else if (g.id == 'discs3') {
+                            openDiscsPractice(context, level: _level, need: (mode ?? '').contains('bo3') ? 2 : 1);
                           } else if (g.id == 'cards51') {
                             openCardsPractice(context, variant: (mode ?? '').startsWith('kon') ? 'kon' : 'c51', need: (mode ?? '').contains('bo3') ? 2 : 1, level: _level);
                           } else {
@@ -192,7 +196,7 @@ class _GameScreenState extends State<GameScreen> {
                     ]),
                   ),
                   const SizedBox(height: RxSpace.xl),
-                  SectionLabel(s.t('dom_challenge_title')),
+                  if (!practice) SectionLabel(s.t('dom_challenge_title')),
                 ],
                 if (modes.isNotEmpty) ...[
                   SectionLabel(s.t('match_type')),
@@ -208,6 +212,7 @@ class _GameScreenState extends State<GameScreen> {
                   const SizedBox(height: RxSpace.l),
                 ],
 
+                if (!practice) ...[
                 SectionLabel(s.t('entry')),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   for (final v in g.stakes) _Pick(label: '$v', active: stake == v, mono: true, onTap: () => setState(() => _stake = v)),
@@ -228,6 +233,7 @@ class _GameScreenState extends State<GameScreen> {
                   const Spacer(),
                   CoinAmount(app.coins, size: 13, color: RxColors.muted),
                 ]),
+                ],
 
                 if (steps.isNotEmpty) ...[
                   const SizedBox(height: RxSpace.xl),
@@ -246,6 +252,7 @@ class _GameScreenState extends State<GameScreen> {
                   ),
                 ],
 
+                if (!practice) ...[
                 const SizedBox(height: RxSpace.xl),
                 SectionLabel(s.t('open_for_game')),
                 if (_open.isEmpty)
@@ -262,6 +269,7 @@ class _GameScreenState extends State<GameScreen> {
                         },
                       ),
                     ),
+                ],
               ]),
             ),
           ]),
@@ -281,6 +289,7 @@ class _GameScreenState extends State<GameScreen> {
           ),
         ),
         // Start button, always in reach
+        if (!practice)
         Positioned(
           left: 0,
           right: 0,

@@ -305,6 +305,23 @@ test('bearing off: exact die, or a higher die from the highest point', () => {
   assert(!legal.some((m) => m.from === 2 && m.to === 0 && m.die === 6), 'not from 2 while 3 is occupied');
 });
 
+test('after the last die the turn waits for "done"; undo takes the whole turn back', () => {
+  const st = S.twNew(rnd(12), 1);
+  st.turn = 0; st.phase = 'roll';
+  S.twRoll(st, 0, (() => { const q = [2, 0]; return () => q.shift(); })()); // dice 3 and 1
+  const before = Array.from(st.board);
+  const l1 = S.twLegal(st, 0)[0];
+  assert.strictEqual(S.twMove(st, 0, l1.from, l1.to), '');
+  const l2 = S.twLegal(st, 0)[0];
+  assert.strictEqual(S.twMove(st, 0, l2.from, l2.to), '');
+  assert.strictEqual(st.phase, 'confirm'); assert.strictEqual(st.turn, 0);
+  assert.strictEqual(S.twDone(st, 1), 'not_your_turn');
+  assert.strictEqual(S.twUndo(st, 0), '');
+  assert.deepStrictEqual(Array.from(st.board), before); assert.strictEqual(st.dice.length, 2); assert.strictEqual(st.phase, 'move');
+  S.twMove(st, 0, l1.from, l1.to); const l3 = S.twLegal(st, 0)[0]; S.twMove(st, 0, l3.from, l3.to);
+  assert.strictEqual(S.twDone(st, 0), ''); assert.strictEqual(st.turn, 1); assert.strictEqual(st.phase, 'roll');
+});
+
 test('a mars counts 2 and ends a best-of-three at once', () => {
   const st = S.twNew(rnd(6), 2); empty(st);
   st.turn = 0; st.phase = 'move'; st.dice = [1, 2]; st.board[1] = 1; st.off[0] = 14; st.board[12] = -15;

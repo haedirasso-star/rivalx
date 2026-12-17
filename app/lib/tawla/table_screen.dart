@@ -34,6 +34,8 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
   DateTime _lastEmote = DateTime(2000);
   bool _resultSounded = false;
   int _lastTick = -1;
+  static bool _autoRoll = false;
+  int _autoRolledFor = -1;
 
   TawlaController get c => widget.controller;
 
@@ -43,6 +45,20 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
     c.addListener(_onChange);
     _emoteSub = c.emotes.listen(_onEmote);
     _clock = Timer.periodic(const Duration(milliseconds: 250), (_) => _tickClock());
+    // the board is played sideways, full screen, like watching a film
+    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeAutoRoll());
+  }
+
+  void _maybeAutoRoll() {
+    final v = c.view;
+    if (!_autoRoll || v == null || !v.myTurn || v.phase != 'roll' || _autoRolledFor == v.moveNo) return;
+    _autoRolledFor = v.moveNo;
+    Timer(const Duration(milliseconds: 550), () {
+      final now = c.view;
+      if (mounted && now != null && now.myTurn && now.phase == 'roll') c.roll();
+    });
   }
 
   @override
@@ -52,6 +68,8 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
     _clock?.cancel();
     _bannerTimer?.cancel();
     _sfx.dispose();
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
 
@@ -71,7 +89,6 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
     if (v != null && p != null && v.moveNo != p.moveNo) {
       final l = v.last;
       if (l != null && (l.kind == 'roll' || l.kind == 'blocked')) {
-        _sfx.play('tw_roll');
         if (l.seat == v.seat) HapticFeedback.lightImpact();
         if (l.kind == 'blocked') _say(l.seat == v.seat ? s.t('tw_you_blocked') : '${c.names[l.seat]} ${s.t('tw_is_blocked')}');
         if (l.dice.length == 2 && l.dice[0] == l.dice[1]) _say('${s.t('tw_doubles')} ${l.dice[0]}×4');
@@ -79,7 +96,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
       if (l != null && l.kind == 'move' && l.hit) _say(s.t('tw_hit'));
       if (v.myTurn && !p.myTurn) HapticFeedback.selectionClick();
     }
-    if (v != null && p != null && (p.phase == 'roll' || p.phase == 'move') && (v.phase == 'round_over' || v.phase == 'game_over')) {
+    if (v != null && p != null && (p.phase == 'roll' || p.phase == 'move' || p.phase == 'confirm') && (v.phase == 'round_over' || v.phase == 'game_over')) {
       _sfx.play('round');
     }
     if (v != null && p != null && v.gameNo != p.gameNo) _say('${s.t('tw_game')} ${v.gameNo}');
@@ -90,6 +107,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
     }
     _prev = v;
     setState(() {});
+    _maybeAutoRoll();
   }
 
   void _tickClock() {
@@ -180,184 +198,312 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
         if (!didPop) _back();
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF120B07),
+        backgroundColor: const Color(0xFF0D1626),
         body: Stack(children: [
           const Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                gradient: RadialGradient(center: Alignment(0, -0.2), radius: 1.1, colors: [Color(0xFF3A2416), Color(0xFF120B07)]),
+                gradient: RadialGradient(center: Alignment(0, -0.2), radius: 1.1, colors: [Color(0xFF1E2C44), Color(0xFF0A111E)]),
               ),
             ),
           ),
           SafeArea(
-            child: Column(children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
-                child: Row(children: [
-                  IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxColors.bone),
-                  Text(s.t('game_tawla'), style: RxText.display(20)),
-                  const Spacer(),
-                  if (v != null) _Pill(text: v.target > 1 ? '${s.t('tw_game')} ${v.gameNo} · ${v.scores[v.seat]}-${v.scores[v.other]}' : s.t('tw_one_game'), color: RxColors.bone),
-                  const SizedBox(width: 6),
-                  _Pill(text: c.online ? '${s.t('prize')} ${c.prize}' : s.t('dom_practice'), color: c.online ? RxColors.flare : RxColors.win),
-                ]),
-              ),
-              if (v != null) _Strip(c: c, seat: v.other),
-              Expanded(
-                child: v == null
-                    ? Center(child: Text(s.t('dom_waiting'), style: RxText.body(15, weight: FontWeight.w700)))
-                    : Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        child: Stack(children: [
-                          Positioned.fill(child: TawlaBoard(view: v, onMove: c.move, onSound: (n) => _sfx.play(n))),
-                          // dice and the roll button sit in the middle strip
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              ignoring: !(v.myTurn && v.phase == 'roll'),
-                              child: Center(child: _Middle(v: v, onRoll: c.roll)),
+            child: v == null
+                ? Center(child: Text(s.t('dom_waiting'), style: RxText.body(15, weight: FontWeight.w700)))
+                : LayoutBuilder(builder: (context, box) {
+                    final side = (box.maxWidth * 0.15).clamp(96.0, 150.0);
+                    return Row(children: [
+                      SizedBox(width: side, child: _Side(c: c, seat: v.other, onBack: _back)),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Center(
+                            child: AspectRatio(
+                              aspectRatio: 1.62,
+                              child: Stack(children: [
+                                Positioned.fill(child: TawlaBoard(view: v, onMove: c.move, onSound: (n) => _sfx.play(n))),
+                                if (v.myTurn && (v.phase == 'confirm' || v.canUndo))
+                                  Positioned(
+                                    right: 0,
+                                    left: 0,
+                                    top: 0,
+                                    bottom: 0,
+                                    child: Align(
+                                      alignment: const Alignment(0.62, 0),
+                                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                        if (v.canUndo) _PillButton(label: s.t('tw_undo'), icon: Icons.undo_rounded, gold: true, onTap: c.undo),
+                                        if (v.phase == 'confirm') ...[
+                                          const SizedBox(width: 8),
+                                          _PillButton(label: s.t('tw_done'), icon: Icons.check_rounded, onTap: () {
+                                            HapticFeedback.mediumImpact();
+                                            c.done();
+                                          }),
+                                        ],
+                                      ]),
+                                    ),
+                                  ),
+                              ]),
                             ),
                           ),
-                        ]),
+                        ),
                       ),
-              ),
-              if (v != null) _Strip(c: c, seat: v.seat, onEmote: _pickEmote),
-              const SizedBox(height: 6),
-            ]),
+                      SizedBox(
+                        width: side,
+                        child: _Side(
+                          c: c,
+                          seat: v.seat,
+                          onEmote: _pickEmote,
+                          onRoll: v.myTurn && v.phase == 'roll' ? () {
+                            HapticFeedback.mediumImpact();
+                            c.roll();
+                          } : null,
+                          autoRoll: _autoRoll,
+                          onAutoRoll: (on) {
+                            setState(() => _autoRoll = on);
+                            _maybeAutoRoll();
+                          },
+                        ),
+                      ),
+                    ]);
+                  }),
           ),
           if (_banner != null) Positioned.fill(child: IgnorePointer(child: Center(child: _BannerBox(text: _banner!)))),
           for (final b in _bubbles)
             if (v != null)
               Positioned(
                 key: ValueKey('b${b.$1}'),
-                left: 0,
-                right: 0,
-                top: b.$2 == v.seat ? null : 120,
-                bottom: b.$2 == v.seat ? 110 : null,
-                child: IgnorePointer(child: Center(child: _Bubble(id: b.$3, up: b.$2 == v.seat))),
+                top: 70,
+                left: b.$2 == v.seat ? null : 20,
+                right: b.$2 == v.seat ? 20 : null,
+                child: IgnorePointer(child: _Bubble(id: b.$3, up: false)),
               ),
           if (v != null && v.phase == 'round_over' && c.result == null) Positioned.fill(child: _GameSummary(c: c, v: v)),
           if (c.result != null) Positioned.fill(child: _Result(c: c, onPlayAgain: widget.onPlayAgain)),
           if (v != null && c.online && !c.opponentConnected && c.result == null)
-            Positioned(left: 0, right: 0, top: 90, child: Center(child: _Pill(text: s.t('dom_opponent_left'), color: RxColors.gold))),
+            Positioned(left: 0, right: 0, top: 10, child: Center(child: _Pill(text: s.t('dom_opponent_left'), color: RxColors.gold))),
         ]),
       ),
     );
   }
 }
 
-class _Middle extends StatelessWidget {
-  const _Middle({required this.v, required this.onRoll});
-  final TawlaView v;
-  final VoidCallback onRoll;
+class _PillButton extends StatelessWidget {
+  const _PillButton({required this.label, required this.icon, required this.onTap, this.gold = false});
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool gold;
   @override
-  Widget build(BuildContext context) {
-    final s = context.s;
-    if (v.myTurn && v.phase == 'roll') {
-      return GestureDetector(
-        onTap: () {
-          HapticFeedback.mediumImpact();
-          onRoll();
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 14),
-          decoration: BoxDecoration(
-            gradient: RxColors.playGradient,
-            borderRadius: BorderRadius.circular(30),
-            boxShadow: [BoxShadow(color: RxColors.flare.withAlpha(120), blurRadius: 24)],
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.7, end: 1),
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutBack,
+          builder: (_, t, ch) => Transform.scale(scale: t, child: ch),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: gold ? const [Color(0xFFFFD66B), Color(0xFFC8901E)] : const [Color(0xFF5BE37A), Color(0xFF1E9A43)]),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: Colors.white.withAlpha(140), width: 1.2),
+              boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 10, offset: Offset(0, 4))],
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 20, color: gold ? const Color(0xFF3A2400) : Colors.white),
+              const SizedBox(width: 6),
+              Text(label, style: RxText.body(15, color: gold ? const Color(0xFF3A2400) : Colors.white, weight: FontWeight.w900)),
+            ]),
           ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Text('🎲', style: TextStyle(fontSize: 22)),
-            const SizedBox(width: 8),
-            Text(s.t('tw_roll'), style: RxText.body(17, color: Colors.white, weight: FontWeight.w900)),
-          ]),
         ),
       );
-    }
-    if (v.rolled.length == 2 && (v.phase == 'move' || (v.last?.kind == 'blocked'))) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(color: const Color(0x66000000), borderRadius: BorderRadius.circular(18)),
-        child: TwDice(rolled: v.rolled, remaining: v.dice, rollKey: v.last?.kind == 'roll' || v.last?.kind == 'blocked' ? v.moveNo : -1, size: 38),
-      );
-    }
-    return const SizedBox.shrink();
-  }
 }
 
-class _Strip extends StatelessWidget {
-  const _Strip({required this.c, required this.seat, this.onEmote});
+/// One player's column beside the board: picture with the turn clock, name, pips, and for me
+/// the dice button, auto-roll and reactions.
+class _Side extends StatelessWidget {
+  const _Side({required this.c, required this.seat, this.onBack, this.onEmote, this.onRoll, this.autoRoll = false, this.onAutoRoll});
   final TawlaController c;
   final int seat;
-  final VoidCallback? onEmote;
+  final VoidCallback? onBack, onEmote, onRoll;
+  final bool autoRoll;
+  final ValueChanged<bool>? onAutoRoll;
   @override
   Widget build(BuildContext context) {
     final s = context.s;
     final v = c.view!;
-    final active = v.turn == seat && (v.phase == 'roll' || v.phase == 'move');
+    final me = seat == v.seat;
+    final idx = me ? 0 : 1;
+    final active = v.turn == seat && (v.phase == 'roll' || v.phase == 'move' || v.phase == 'confirm');
     final d = c.deadline;
     final progress = active && d != null ? (d.difference(DateTime.now()).inMilliseconds / c.turnTotal.inMilliseconds).clamp(0.0, 1.0) : 0.0;
-    final me = seat == v.seat;
     final name = seat < c.names.length ? c.names[seat] : '';
     final avatar = seat < c.avatars.length ? c.avatars[seat] : '';
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      child: Row(children: [
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Column(children: [
+        if (!me)
+          Row(children: [
+            _RoundIcon(icon: Icons.arrow_back_rounded, onTap: onBack),
+            const Spacer(),
+            _Pill(text: c.online ? '${s.t('prize')} ${c.prize}' : s.t('dom_practice'), color: c.online ? RxColors.gold : RxColors.win),
+          ])
+        else
+          const SizedBox(height: 8),
+        const Spacer(),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            color: active ? const Color(0xFF1E8A3C) : const Color(0xFF1B3A6B),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0x55FFFFFF)),
+          ),
+          child: Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(13, weight: FontWeight.w800))),
+        ),
+        const SizedBox(height: 6),
         SizedBox(
-          width: 50,
-          height: 50,
+          width: 64,
+          height: 64,
           child: Stack(alignment: Alignment.center, children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: active ? [BoxShadow(color: const Color(0xFF55E06E).withAlpha(160), blurRadius: 18, spreadRadius: 2)] : null,
+              ),
+            ),
             if (active)
               SizedBox(
-                width: 50,
-                height: 50,
+                width: 64,
+                height: 64,
                 child: d == null
-                    ? const CircularProgressIndicator(strokeWidth: 2.5, color: RxColors.flare)
-                    : CircularProgressIndicator(value: progress, strokeWidth: 3, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxColors.flare),
+                    ? const CircularProgressIndicator(strokeWidth: 3, color: Color(0xFF55E06E))
+                    : CircularProgressIndicator(value: progress, strokeWidth: 4, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : const Color(0xFF55E06E)),
               ),
-            Avatar(name: name, avatar: avatar, size: 40, ring: Colors.transparent),
+            Avatar(name: name, avatar: avatar, size: 52, ring: const Color(0xFF2B5296)),
           ]),
         ),
-        const SizedBox(width: 10),
-        Container(
-          width: 14,
-          height: 14,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: RadialGradient(colors: me ? const [Colors.white, Color(0xFFB3AA98)] : const [Color(0xFF5A5A62), Color(0xFF060608)]),
-            border: Border.all(color: const Color(0xCCD4A64A), width: 1.5),
+        const SizedBox(height: 6),
+        _Stat(label: s.t('tw_pips'), value: '${v.pips[idx]}'),
+        _Stat(label: s.t('tw_off'), value: '${v.off[idx]}/15'),
+        if (v.target > 1) _Stat(label: s.t('tw_game'), value: '${v.scores[seat]}'),
+        const Spacer(),
+        if (me) ...[
+          _DiceButton(v: v, onRoll: onRoll),
+          const SizedBox(height: 6),
+          GestureDetector(
+            onTap: () => onAutoRoll?.call(!autoRoll),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: autoRoll ? const Color(0xFF1E8A3C) : const Color(0x22FFFFFF),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: const Color(0xAAFFFFFF)),
+                ),
+                child: autoRoll ? const Icon(Icons.check, size: 15, color: Colors.white) : null,
+              ),
+              const SizedBox(width: 6),
+              Text(s.t('tw_auto_roll'), style: RxText.body(12, weight: FontWeight.w700)),
+            ]),
           ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(15, weight: FontWeight.w800))),
-            Text(
-              active ? (me ? (v.phase == 'roll' ? s.t('tw_your_roll') : s.t('tw_your_move')) : s.t('dom_thinking')) : '${s.t('tw_pips')} ${v.pips[me ? 0 : 1]} · ${s.t('tw_off')} ${v.off[me ? 0 : 1]}/15',
-              style: RxText.body(12, color: active ? RxColors.flare : const Color(0xB3F4F1EA), weight: FontWeight.w700),
-            ),
-          ]),
-        ),
-        if (onEmote != null)
+          const SizedBox(height: 6),
           GestureDetector(
             onTap: onEmote,
             child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(color: const Color(0x55000000), shape: BoxShape.circle, border: Border.all(color: const Color(0x22FFFFFF))),
+              width: 54,
+              height: 36,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFFFD66B), Color(0xFFC8901E)]),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF7A5516), width: 1.5),
+              ),
               alignment: Alignment.center,
-              child: const Text('😀', style: TextStyle(fontSize: 21)),
+              child: const Text('😂', style: TextStyle(fontSize: 21)),
             ),
           ),
-        const SizedBox(width: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-          decoration: BoxDecoration(color: const Color(0x55000000), borderRadius: BorderRadius.circular(10)),
-          child: Column(children: [
-            Text(s.t('dom_points'), style: RxText.body(10, color: const Color(0x99F4F1EA))),
-            Text('${v.scores[seat]}', style: RxText.score(20)),
-          ]),
-        ),
+        ] else
+          const SizedBox(height: 8),
       ]),
+    );
+  }
+}
+
+class _RoundIcon extends StatelessWidget {
+  const _RoundIcon({required this.icon, this.onTap});
+  final IconData icon;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(10)),
+          child: Icon(icon, size: 20, color: RxColors.bone),
+        ),
+      );
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.label, required this.value});
+  final String label, value;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text('$label ', style: RxText.body(11, color: const Color(0xB3F4F1EA), weight: FontWeight.w700)),
+          Text(value, style: RxText.score(14)),
+        ]),
+      );
+}
+
+/// The dice box under my picture: glows when it is time to roll; tap it to throw.
+class _DiceButton extends StatefulWidget {
+  const _DiceButton({required this.v, required this.onRoll});
+  final TawlaView v;
+  final VoidCallback? onRoll;
+  @override
+  State<_DiceButton> createState() => _DiceButtonState();
+}
+
+class _DiceButtonState extends State<_DiceButton> with SingleTickerProviderStateMixin {
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 800))..repeat(reverse: true);
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = widget.onRoll != null;
+    final vals = widget.v.rolled.length == 2 && widget.v.turn == widget.v.seat ? widget.v.rolled : const [5, 6];
+    return GestureDetector(
+      onTap: widget.onRoll,
+      child: AnimatedBuilder(
+        animation: _a,
+        builder: (_, ch) => Transform.scale(scale: on ? 1 + _a.value * 0.06 : 1, child: ch),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFF16233A),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: on ? const Color(0xFFFFD66B) : const Color(0x55D9A35A), width: on ? 2 : 1.2),
+            boxShadow: on ? [BoxShadow(color: const Color(0xFFFFD66B).withAlpha(120), blurRadius: 16)] : null,
+          ),
+          child: Opacity(
+            opacity: on ? 1 : 0.55,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              DieFace(value: vals[0], size: 30),
+              const SizedBox(width: 6),
+              DieFace(value: vals[1], size: 30),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 }

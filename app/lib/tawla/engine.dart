@@ -45,6 +45,7 @@ class TawlaView {
     required this.last,
     required this.legal,
     required this.moveNo,
+    this.canUndo = false,
   });
   final int seat;
   final List<int> mine;
@@ -65,8 +66,9 @@ class TawlaView {
   final TwLast? last;
   final List<TwMove> legal;
   final int moveNo;
+  final bool canUndo;
 
-  bool get myTurn => turn == seat && (phase == 'roll' || phase == 'move');
+  bool get myTurn => turn == seat && (phase == 'roll' || phase == 'move' || phase == 'confirm');
   int get other => 1 - seat;
 
   static List<int> _ints(dynamic l, [List<int> d = const []]) => l is List ? [for (final e in l) (e as num).toInt()] : List.of(d);
@@ -98,6 +100,7 @@ class TawlaView {
           TwMove(((m as Map)['from'] as num).toInt(), (m['to'] as num).toInt(), (m['die'] as num).toInt()),
       ],
       moveNo: (j['moveNo'] as num?)?.toInt() ?? 0,
+      canUndo: j['canUndo'] == true,
     );
   }
 }
@@ -267,6 +270,8 @@ class TawlaEngine {
     dice = a == b ? [a, a, a, a] : [a, b];
     phase = 'move';
     moves++;
+    _turnMoves = 0;
+    _start = (List.of(board), List.of(bar), List.of(off), List.of(dice));
     last = TwLast(p, 'roll', 0, 0, false, [a, b]);
     if (legal(p).isEmpty) {
       last = TwLast(p, 'blocked', 0, 0, false, [a, b]);
@@ -285,16 +290,46 @@ class TawlaEngine {
     if (pick == null) return 'illegal_move';
     final hit = apply(p, pick);
     moves++;
+    _turnMoves++;
     last = TwLast(p, 'move', from, to, hit, rolled);
     if (off[p] == 15) {
       _endGame(p);
       return '';
     }
-    if (dice.isEmpty || legal(p).isEmpty) _endTurn();
+    if (dice.isEmpty || legal(p).isEmpty) phase = 'confirm';
+    return '';
+  }
+
+  int _turnMoves = 0;
+  (List<int>, List<int>, List<int>, List<int>)? _start;
+
+  /// Ends the turn after the last move.
+  String done(int p) {
+    if (turn != p) return 'not_your_turn';
+    if (phase != 'confirm') return 'not_done_yet';
+    moves++;
+    _endTurn();
+    return '';
+  }
+
+  /// Takes back every move of this turn.
+  String undo(int p) {
+    final s0 = _start;
+    if (turn != p || (phase != 'move' && phase != 'confirm') || s0 == null || _turnMoves == 0) return 'nothing_to_undo';
+    board = List.of(s0.$1);
+    bar = List.of(s0.$2);
+    off = List.of(s0.$3);
+    dice = List.of(s0.$4);
+    _turnMoves = 0;
+    phase = 'move';
+    moves++;
+    last = TwLast(p, 'undo', 0, 0, false, rolled);
     return '';
   }
 
   void _endTurn() {
+    _turnMoves = 0;
+    _start = null;
     turn = 1 - turn;
     phase = 'roll';
     dice = [];
@@ -370,6 +405,7 @@ class TawlaEngine {
       last: l,
       legal: legal(seat),
       moveNo: moves,
+      canUndo: turn == seat && (phase == 'move' || phase == 'confirm') && _turnMoves > 0,
     );
   }
 

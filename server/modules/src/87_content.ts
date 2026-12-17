@@ -90,6 +90,26 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
         'When the match ends the prize goes to the winner automatically. Leaving for more than 45 seconds loses the match.',
       ],
     },
+    {
+      id: 'discs3', name_ar: '3 أقراص', name_en: '3 Discs', type: 'realtime', enabled: true, practice_only: true,
+      icon: CT_IMG + 'discs3/icon.png', poster: CT_IMG + 'discs3/poster.jpg', banner: CT_IMG + 'discs3/background.jpg',
+      modes: [ctMode('single', 'جولة واحدة', 'One round', 2), ctMode('bo3_2', 'أفضل من 3', 'Best of 3', 2)],
+      stakes: [50],
+      description_ar: 'لعبة زار سريعة على طاولة مربعة: ثلاثة أقراص في الوسط، وكل رمية قد تجلب لك قرصاً أو تأخذه منك. من يجمع الأقراص الثلاثة يربح. للعب المجاني ضد الكمبيوتر.',
+      description_en: 'A quick dice game at a square table: three discs in the middle, and every throw can win you a disc or lose one. Hold all three to win. Free to play against the computer.',
+      steps_ar: [
+        'ترمي أنت ثم خصمك بالتناوب، رمية واحدة لكل دور.',
+        'دبل 3 أو دبل 5 أو دبل 6: تأخذ قرصين. 5 و6: تأخذ قرصاً واحداً.',
+        'دبل 1 أو دبل 2 أو دبل 4 أو 1 و2: يأخذ خصمك قرصين. أي رمية أخرى لا شيء.',
+        'الأقراص تؤخذ من الوسط أولاً ثم من الخصم. من تصبح الأقراص الثلاثة بجانبه يربح الجولة.',
+      ],
+      steps_en: [
+        'You and your opponent take turns, one throw each.',
+        'Double 3, double 5 or double 6: take two discs. 5 and 6: take one disc.',
+        'Double 1, double 2, double 4 or 1 and 2: your opponent takes two. Any other throw does nothing.',
+        'Discs come from the middle first, then from the opponent. Whoever holds all three wins the round.',
+      ],
+    },
     ctGame('pubgm', 'PUBG MOBILE', 'PUBG MOBILE',
       [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)],
       'واجه لاعباً حقيقياً في PUBG MOBILE على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.',
@@ -158,7 +178,7 @@ function ctCheckChallenge(nk: nkruntime.Nakama, gameId: string, modeId: string, 
   for (var i = 0; i < games.length; i++) {
     var g = games[i];
     if (g.id !== gameId) continue;
-    if (!g.enabled) break;
+    if (!g.enabled || g.practice_only) break; // practice-only games (pure luck) are never played for UT
     if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1)) break;
     // the game's amounts are suggestions; any whole amount 1-1000 is fine unless the game fixes them
     if (g.fixedStakes && g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1) throw rxError(ERR.INVALID, 'stake not allowed');
@@ -187,7 +207,7 @@ function ctLoad(nk: nkruntime.Nakama): { value: { [k: string]: any }; version: s
     var games = v.games || [];
     for (var d = 0; d < CONTENT_DEFAULT.games.length; d++) {
       var def = CONTENT_DEFAULT.games[d];
-      if (rxIndexOf(CT_ENGINES, def.id) === -1) continue;
+      if (rxIndexOf(CT_ENGINES, def.id) === -1 && def.id !== 'discs3') continue;
       var have = false;
       for (var h = 0; h < games.length; h++) {
         if (games[h].id !== def.id) continue;

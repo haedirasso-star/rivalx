@@ -28,6 +28,8 @@ abstract class TawlaController extends ChangeNotifier {
 
   void roll();
   void move(int from, int to);
+  void done();
+  void undo();
   void nextGame();
   void sendEmote(String id);
   Future<void> leave();
@@ -97,6 +99,16 @@ class LocalTawla extends TawlaController {
   }
 
   @override
+  void done() {
+    if (_e.done(0).isEmpty) _after();
+  }
+
+  @override
+  void undo() {
+    if (_e.undo(0).isEmpty) _after();
+  }
+
+  @override
   void nextGame() {
     _e.nextGame();
     _after();
@@ -134,7 +146,12 @@ class LocalTawla extends TawlaController {
   void _schedule() {
     _timer?.cancel();
     if (_e.turn != 1) return;
-    if (_e.phase == 'roll') {
+    if (_e.phase == 'confirm') {
+      _timer = Timer(const Duration(milliseconds: 450), () {
+        _e.done(1);
+        _after();
+      });
+    } else if (_e.phase == 'roll') {
       _timer = Timer(const Duration(milliseconds: 900), () {
         _e.roll(1);
         _after();
@@ -263,6 +280,10 @@ class OnlineTawla extends TawlaController {
   void roll() => _sock?.sendMatchData(matchId, 32, const {});
   @override
   void move(int from, int to) => _sock?.sendMatchData(matchId, 33, {'from': from, 'to': to});
+  @override
+  void done() => _sock?.sendMatchData(matchId, 37, const {});
+  @override
+  void undo() => _sock?.sendMatchData(matchId, 38, const {});
   @override
   void nextGame() {}
   @override

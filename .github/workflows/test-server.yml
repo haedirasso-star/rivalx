@@ -1,0 +1,94 @@
+name: Test server (temporary)
+# A temporary RivalX server for testing the app, running on a GitHub runner for a few hours,
+# reachable through a free Cloudflare quick tunnel. All its data is lost when the run ends.
+# Start it: Actions > Test server (temporary) > Run workflow, or push a change to ops/test-server.json.
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "How many hours to keep it running (max 5)"
+        default: "4"
+      treasurers:
+        description: "Comma-separated user IDs who can send coins and judge disputes"
+        default: ""
+  push:
+    branches: [main]
+    paths: ["ops/test-server.json"]
+
+concurrency:
+  group: test-server
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  serve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 320
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: nakama
+          POSTGRES_USER: nakama
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U nakama" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Settings
+        run: |
+          HOURS="${{ inputs.hours }}"; ADMINS="${{ inputs.treasurers }}"
+          if [ -f ops/test-server.json ]; then
+            [ -z "$HOURS" ] && HOURS=$(python3 -c "import json;print(json.load(open('ops/test-server.json')).get('hours',4))")
+            [ -z "$ADMINS" ] && ADMINS=$(python3 -c "import json;print(','.join(json.load(open('ops/test-server.json')).get('treasurers',[])))")
+          fi
+          HOURS=${HOURS:-4}; [ "$HOURS" -gt 5 ] && HOURS=5
+          echo "HOURS=$HOURS" >> "$GITHUB_ENV"
+          echo "ADMINS=$ADMINS" >> "$GITHUB_ENV"
+          echo "SERVER_KEY=rvx_688211901afc60456103ad4dea834506" >> "$GITHUB_ENV"
+
+      - name: Start the game server
+        run: |
+          docker run -d --name nakama --network host \
+            -v "$PWD/server/modules/build:/nakama/data/modules" -v "$PWD/server/rivalx.yml:/nakama/data/rivalx.yml" \
+            --entrypoint /bin/sh heroiclabs/nakama:3.25.0 -ecx \
+            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --config /nakama/data/rivalx.yml --database.address nakama:test@127.0.0.1:5432/nakama --socket.server_key $SERVER_KEY --runtime.env RIVALX_ADMINS=$ADMINS --runtime.env RIVALX_TREASURERS=$ADMINS"
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:7350/healthcheck && break; sleep 2; done
+          docker logs nakama 2>&1 | grep "RivalX modules loaded"
+
+      - name: Open a public HTTPS address (Cloudflare quick tunnel)
+        run: |
+          curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x cloudflared
+          nohup ./cloudflared tunnel --no-autoupdate --url http://127.0.0.1:7350 > tunnel.log 2>&1 &
+          for i in $(seq 1 60); do URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' tunnel.log | head -1); [ -n "$URL" ] && break; sleep 1; done
+          [ -n "$URL" ] || { cat tunnel.log; exit 1; }
+          for i in $(seq 1 30); do curl -sf "$URL/healthcheck" && break; sleep 2; done
+          echo "URL=$URL" >> "$GITHUB_ENV"
+          echo "::notice::RivalX test server: $URL"
+
+      - name: Publish the address and build the app for it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          HOST=${URL#https://}
+          UNTIL=$(date -u -d "+$HOURS hours" '+%Y-%m-%d %H:%M UTC')
+          NOTES="Server: $URL
+          Running until about $UNTIL. Data is temporary."
+          gh release view test-server -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create test-server -R "$GITHUB_REPOSITORY" --title "RivalX test server" --notes "$NOTES" --prerelease
+          gh release edit test-server -R "$GITHUB_REPOSITORY" --notes "$NOTES"
+          gh workflow run app.yml -R "$GITHUB_REPOSITORY" -f host="$HOST"
+
+      - name: Keep running
+        run: |
+          END=$(( $(date +%s) + HOURS * 3600 ))
+          while [ "$(date +%s)" -lt "$END" ]; do
+            sleep 300
+            curl -sf http://127.0.0.1:7350/healthcheck >/dev/null && echo "$(date -u +%H:%M) healthy" || { echo "server down"; docker logs --tail 50 nakama; }
+            pgrep cloudflared >/dev/null || { echo "tunnel stopped"; tail -20 tunnel.log; exit 1; }
+          done

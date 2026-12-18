@@ -17,6 +17,7 @@ import 'package:rivalx/domino/sfx.dart';
 import 'package:rivalx/screens/home_screen.dart';
 import 'package:rivalx/screens/profile_screen.dart';
 import 'package:rivalx/screens/wallet_screen.dart';
+import 'package:rivalx/screens/withdraw_screen.dart';
 import 'package:rivalx/screens/transfer_screen.dart';
 import 'package:rivalx/screens/buy_screen.dart';
 import 'package:rivalx/screens/verify_screen.dart';
@@ -106,6 +107,14 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
           for (final (i, n) in ['Ali_Star', 'Noor', 'Mustafa', 'Zaid', 'Hussein'].indexed) {'rank': i + 1, 'username': n, 'avatar': '', 'wins': 14 - i * 2, 'won': 1200 - i * 150}
         ]
       };
+    case 'withdraw_info':
+      return {'enabled': true, 'minIqd': 5000, 'maxIqd': 1000000, 'dailyMax': 2000000, 'usedToday': 0, 'leftToday': 2000000, 'balance': 248000, 'methods': [
+        {'id': 'zaincash', 'label': 'زين كاش'}, {'id': 'superqi', 'label': 'سوبر كي'}, {'id': 'fib', 'label': 'FIB المصرف الأول'}]};
+    case 'withdraw_mine':
+      return {'orders': [
+        {'id': 'WD481920337', 'at': _now - 3000000, 'amount': 25000, 'method': 'zaincash', 'methodLabel': 'زين كاش', 'account': '••••4567', 'status': 'pending', 'note': '', 'payRef': ''},
+        {'id': 'WD118230045', 'at': _now - 90000000, 'amount': 10000, 'method': 'superqi', 'methodLabel': 'سوبر كي', 'account': '••••2222', 'status': 'paid', 'note': '', 'payRef': 'SQ55120'},
+      ]};
     case 'wallet_ledger':
       return {
         'items': [
@@ -253,6 +262,22 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await run(t, 500);
     _fakeCreator = false;
+    AppState.fakeServer = null;
+  });
+
+  testWidgets('deposit and withdraw for every player', (t) async {
+    AppState.fakeServer = fake;
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    await t.pumpWidget(host(const WithdrawScreen()));
+    await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+    await run(t, 600);
+    await t.enterText(find.byKey(const ValueKey('wd_amount')), '25000');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await run(t, 400);
+    await shoot(t, 'withdraw');
+    await t.pumpWidget(const SizedBox());
+    await run(t, 300);
     AppState.fakeServer = null;
   });
 

@@ -29,6 +29,8 @@ services:
         generateValue: true
       - key: CONSOLE_PASSWORD
         generateValue: true
+      - key: RIVALX_LEDGER_KEY
+        generateValue: true
       - key: RIVALX_ADMINS
         value: ""
       - key: RIVALX_TREASURERS

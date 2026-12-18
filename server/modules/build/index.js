@@ -1939,18 +1939,23 @@ function cdView(st, seat) {
 // RESERVE and ESCROW are keys of the system account's wallet; players hold "coins" in their own.
 // Every movement is one atomic multi-wallet update with a ledger entry on each side, so at any moment:
 //
-//   supply = reserve + escrow + (sum of every player's balance)
+//   supply = reserve + escrow + payout + (sum of every player's balance)
 //
 // bankStatus() checks that equation; the dashboard shows it.
 var BANK_RESERVE = 'reserve';
 var BANK_ESCROW = 'escrow';
+var BANK_PAYOUT = 'payout'; // dinars held for withdrawal requests that wait for a treasurer
 function bankKey(endpoint) {
-    if (endpoint === BANK_RESERVE || endpoint === BANK_ESCROW)
+    if (endpoint === BANK_RESERVE || endpoint === BANK_ESCROW || endpoint === BANK_PAYOUT)
         return { userId: RX.SYSTEM_USER, key: endpoint };
     return { userId: endpoint, key: RX.CURRENCY };
 }
 // Applies all moves at once. Throws (and changes nothing) if any balance would go below zero.
-function bankMove(nk, moves, meta, counters) {
+// `writes` are storage objects saved in the SAME transaction (e.g. the challenge whose status
+// pays these coins, or a match's escrow record): either everything happens, or nothing does.
+// Every ledger entry carries a signature (HMAC with the server's secret), so a balance or a
+// ledger row edited directly in the database is caught by the integrity check.
+function bankMove(nk, moves, meta, counters, writes) {
     var wallets = {};
     function add(userId, key, delta) {
         if (!wallets[userId])
@@ -1970,6 +1975,7 @@ function bankMove(nk, moves, meta, counters) {
         for (var c in counters)
             add(RX.SYSTEM_USER, c, counters[c]);
     var updates = [];
+    var at = Date.now();
     for (var uid in wallets) {
         var cs = {};
         var any = false;
@@ -1979,12 +1985,96 @@ function bankMove(nk, moves, meta, counters) {
                 any = true;
             }
         }
-        if (any)
-            updates.push({ userId: uid, changeset: cs, metadata: meta });
+        if (!any)
+            continue;
+        var md = {};
+        for (var mk in meta)
+            md[mk] = meta[mk];
+        md['at'] = at;
+        md['n'] = nk.uuidv4();
+        md['sig'] = bankSign(nk, uid, cs, md);
+        updates.push({ userId: uid, changeset: cs, metadata: md });
     }
-    if (updates.length === 0)
+    if (updates.length === 0 && !(writes && writes.length))
         return;
-    nk.multiUpdate(null, null, null, updates, true);
+    nk.multiUpdate(null, writes && writes.length ? writes : null, null, updates.length ? updates : null, true);
+}
+// ---- signatures ----
+// The key comes from RIVALX_LEDGER_KEY (a long random value in the server's environment, never in
+// the database). Without it, signatures are skipped and the dashboard says so.
+// InitModule puts it in Nakama's node-wide cache, which every handler can read.
+function bankSetKey(nk, env) {
+    nk.localcachePut('rx_ledger_key', (env && env['RIVALX_LEDGER_KEY']) || '', 0);
+}
+function bankKeyValue(nk) {
+    try {
+        return String(nk.localcacheGet('rx_ledger_key', '') || '');
+    }
+    catch (e) {
+        return '';
+    }
+}
+function bankSign(nk, userId, changeset, md) {
+    var BANK_SIG_KEY = bankKeyValue(nk);
+    if (!BANK_SIG_KEY)
+        return '';
+    var keys = Object.keys(changeset).sort();
+    var cs = [];
+    for (var i = 0; i < keys.length; i++)
+        cs.push(keys[i] + '=' + changeset[keys[i]]);
+    var body = [userId, cs.join(','), String(md['reason'] || ''), String(md['ref'] || md['order'] || ''), String(md['at']), String(md['n'])].join('|');
+    return nk.base16Encode(nk.hmacSha256Hash(body, BANK_SIG_KEY));
+}
+function bankVerify(nk, userId, changeset, md) {
+    if (!bankKeyValue(nk) || !md || !md['sig'])
+        return false;
+    return bankSign(nk, userId, changeset, md) === md['sig'];
+}
+// ---- escrow per match ----
+// The escrow is one bucket, but each match or challenge keeps its own record of what was put in
+// and what came out, saved in the same transaction as the money. A match can never pay out more
+// than its own players paid in.
+var BANK_ESCROW_REFS = 'rx_escrow';
+function bankRefKey(ref) {
+    return nk_safeKey(ref);
+}
+function nk_safeKey(ref) {
+    return String(ref).replace(/[^A-Za-z0-9:_-]/g, '_').substr(0, 120);
+}
+// Reads the record and returns a write that adds `put` in and `take` out, or throws if `take`
+// would exceed what is left. Old matches from before the records existed have none: allowed.
+// `open` = the first stake of a new match or challenge creates its record.
+function bankRefWrite(nk, ref, put, take, open) {
+    if (!ref)
+        return null;
+    var key = bankRefKey(ref);
+    var objs = nk.storageRead([{ collection: BANK_ESCROW_REFS, key: key, userId: RX.SYSTEM_USER }]);
+    if (objs.length === 0 && !open)
+        return null; // started before records existed: not tracked
+    var v = objs.length ? objs[0].value : { ref: ref, in: 0, out: 0, at: Date.now() };
+    var inn = Number(v['in']) || 0;
+    var out = Number(v['out']) || 0;
+    if (out + take > inn + put)
+        throw rxError(ERR.FAILED_PRECONDITION, 'escrow: this match does not hold that much');
+    return {
+        collection: BANK_ESCROW_REFS,
+        key: key,
+        userId: RX.SYSTEM_USER,
+        value: { ref: ref, in: inn + put, out: out + take, at: v['at'] || Date.now(), last: Date.now() },
+        version: objs.length ? objs[0].version : '*',
+        permissionRead: 0,
+        permissionWrite: 0,
+    };
+}
+function bankWithRef(nk, ref, put, take, extra, open) {
+    var out = [];
+    var w = bankRefWrite(nk, ref, put, take, open);
+    if (w)
+        out.push(w);
+    if (extra)
+        for (var i = 0; i < extra.length; i++)
+            out.push(extra[i]);
+    return out;
 }
 function bankSystemWallet(nk) {
     var w = nk.accountGetId(RX.SYSTEM_USER).wallet || {};
@@ -1997,13 +2087,16 @@ function bankStatus(nk) {
     var supply = w['supply'] || 0;
     var reserve = w[BANK_RESERVE] || 0;
     var escrow = w[BANK_ESCROW] || 0;
+    var payout = w[BANK_PAYOUT] || 0;
     return {
         supply: supply,
         reserve: reserve,
         escrow: escrow,
         circulating: circulating,
-        balanced: supply === reserve + escrow + circulating,
-        difference: supply - (reserve + escrow + circulating),
+        payout: payout, // waiting withdrawals
+        balanced: supply === reserve + escrow + payout + circulating,
+        difference: supply - (reserve + escrow + payout + circulating),
+        paidOutTotal: w['paidOutTotal'] || 0, // dinars paid out to players
         feesTotal: w['feesTotal'] || 0,
         grantedTotal: w['grantedTotal'] || 0,
         returnedTotal: w['returnedTotal'] || 0,
@@ -2018,17 +2111,25 @@ function rxBalance(nk, userId) {
     return typeof w[RX.CURRENCY] === 'number' ? w[RX.CURRENCY] : 0;
 }
 // Entry fee: player -> escrow. Throws when the balance is too low.
-function rxEscrow(nk, userId, amount, meta) {
-    if (amount <= 0)
+function rxEscrow(nk, userId, amount, meta, extra) {
+    if (amount <= 0) {
+        if (extra && extra.length)
+            nk.storageWrite(extra);
         return;
+    }
     meta.reason = meta.reason || 'escrow';
-    bankMove(nk, [{ from: userId, to: BANK_ESCROW, amount: amount }], meta);
+    var open = meta.open === true;
+    delete meta.open;
+    bankMove(nk, [{ from: userId, to: BANK_ESCROW, amount: amount }], meta, undefined, bankWithRef(nk, String(meta.ref || ''), amount, 0, extra, open));
 }
 // Escrow -> player (refund of a stake).
-function rxRelease(nk, userId, amount, meta) {
-    if (amount <= 0)
+function rxRelease(nk, userId, amount, meta, extra) {
+    if (amount <= 0) {
+        if (extra && extra.length)
+            nk.storageWrite(extra);
         return;
-    bankMove(nk, [{ from: BANK_ESCROW, to: userId, amount: amount }], meta);
+    }
+    bankMove(nk, [{ from: BANK_ESCROW, to: userId, amount: amount }], meta, undefined, bankWithRef(nk, String(meta.ref || ''), 0, amount, extra));
 }
 function rxStakeAllowed(stake) {
     if (stake !== Math.floor(stake))
@@ -2041,14 +2142,16 @@ function rxPrize(stake, players) {
     return pot - Math.floor((pot * RX.RAKE_PERCENT) / 100);
 }
 // Pay the winner from escrow, return the fee to the reserve, and update ratings.
-function rxSettle(nk, logger, ref, game, stake, players, winnerId) {
+function rxSettle(nk, logger, ref, game, stake, players, winnerId, extra) {
     var pot = stake * players.length;
     var prize = rxPrize(stake, players.length);
+    if (stake <= 0 && extra && extra.length)
+        nk.storageWrite(extra);
     if (stake > 0) {
         bankMove(nk, [
             { from: BANK_ESCROW, to: winnerId, amount: prize },
             { from: BANK_ESCROW, to: BANK_RESERVE, amount: pot - prize },
-        ], { reason: 'prize', ref: ref, game: game }, { feesTotal: pot - prize });
+        ], { reason: 'prize', ref: ref, game: game }, { feesTotal: pot - prize }, bankWithRef(nk, ref, 0, pot, extra));
     }
     for (var i = 0; i < players.length; i++) {
         if (players[i] === winnerId)
@@ -2064,12 +2167,15 @@ function rxSettle(nk, logger, ref, game, stake, players, winnerId) {
     logger.info('settled %s game=%s stake=%d winner=%s prize=%d', ref, game, stake, winnerId, prize);
     return prize;
 }
-function rxRefundAll(nk, ref, stake, paid, reason) {
+function rxRefundAll(nk, ref, stake, paid, reason, extra) {
     var moves = [];
-    for (var i = 0; i < paid.length; i++)
-        moves.push({ from: BANK_ESCROW, to: paid[i], amount: stake });
+    if (stake > 0)
+        for (var i = 0; i < paid.length; i++)
+            moves.push({ from: BANK_ESCROW, to: paid[i], amount: stake });
     if (moves.length)
-        bankMove(nk, moves, { reason: reason, ref: ref });
+        bankMove(nk, moves, { reason: reason, ref: ref }, undefined, bankWithRef(nk, ref, 0, stake * moves.length, extra));
+    else if (extra && extra.length)
+        nk.storageWrite(extra);
 }
 // Ratings per game, stored per player and mirrored to a public leaderboard.
 function rxLeaderboardId(game) {
@@ -2156,7 +2262,7 @@ function ludoMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
         if (rxIndexOf(state.paid, p.userId) === -1) {
             try {
                 // Entry fee goes into escrow: it leaves the wallet now and comes back only as a prize or refund.
-                rxEscrow(nk, p.userId, state.stake, { reason: 'escrow', ref: matchId, game: 'ludo' });
+                rxEscrow(nk, p.userId, state.stake, { reason: 'escrow', ref: matchId, game: 'ludo', open: true });
                 state.paid.push(p.userId);
             }
             catch (e) {
@@ -2611,11 +2717,8 @@ function domFinish(nk, logger, dispatcher, state, winnerId, reason) {
                 ch.resolvedBy = 'server:' + reason;
             }
             ch.resolvedAt = Date.now();
-            chSave(nk, ch, loaded.version); // saved first: the challenge can never be paid twice
-            if (winnerId)
-                rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId);
-            else
-                rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_void');
+            // the result and the money in one transaction: it can never be paid twice or half-paid
+            chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
         }
     }
     catch (e) {
@@ -2901,11 +3004,8 @@ function twFinish(nk, logger, dispatcher, state, winnerId, reason) {
                 ch.resolvedBy = 'server:' + reason;
             }
             ch.resolvedAt = Date.now();
-            chSave(nk, ch, loaded.version); // saved first: the challenge can never be paid twice
-            if (winnerId)
-                rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId);
-            else
-                rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_void');
+            // the result and the money in one transaction: it can never be paid twice or half-paid
+            chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
         }
     }
     catch (e) {
@@ -3177,11 +3277,8 @@ function cdFinish(nk, logger, dispatcher, state, winnerId, reason) {
                 ch.resolvedBy = 'server:' + reason;
             }
             ch.resolvedAt = Date.now();
-            chSave(nk, ch, loaded.version); // saved first: the challenge can never be paid twice
-            if (winnerId)
-                rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId);
-            else
-                rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_void');
+            // the result and the money in one transaction: it can never be paid twice or half-paid
+            chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
         }
     }
     catch (e) {
@@ -3458,6 +3555,26 @@ function chSave(nk, ch, version) {
         throw rxError(ERR.ABORTED, 'challenge changed, try again');
     }
 }
+// The challenge as a storage write, to be saved in the same transaction as the money it moves.
+function chWrite(ch, version) {
+    return { collection: CH_COLLECTION, key: ch.id, userId: RX.SYSTEM_USER, value: ch, version: version, permissionRead: 0, permissionWrite: 0 };
+}
+// Saves the challenge and moves the money in one transaction. If someone else changed the
+// challenge first, nothing happens at all.
+function chSettleAtomic(nk, logger, ch, version, winnerId, refundReason) {
+    try {
+        if (winnerId)
+            rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId, [chWrite(ch, version)]);
+        else
+            rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], refundReason, [chWrite(ch, version)]);
+    }
+    catch (e) {
+        var cur = nk.storageRead([{ collection: CH_COLLECTION, key: ch.id, userId: RX.SYSTEM_USER }]);
+        if (cur.length && cur[0].version !== version)
+            throw rxError(ERR.ABORTED, 'challenge changed, try again');
+        throw e;
+    }
+}
 // Apply any decision that is due (agreement, timeout). Saves first, then moves coins,
 // so a challenge can never be paid twice.
 function chApply(nk, logger, ch, version) {
@@ -3474,16 +3591,14 @@ function chApply(nk, logger, ch, version) {
         ch.winnerId = d.winnerId;
         ch.resolvedBy = d.by;
         ch.resolvedAt = Date.now();
-        chSave(nk, ch, version);
-        rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], ch.winnerId);
+        chSettleAtomic(nk, logger, ch, version, ch.winnerId, '');
         return ch;
     }
     if (d.action === 'void') {
         ch.status = 'void';
         ch.resolvedBy = d.by;
         ch.resolvedAt = Date.now();
-        chSave(nk, ch, version);
-        rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_void');
+        chSettleAtomic(nk, logger, ch, version, '', 'refund_void');
     }
     return ch;
 }
@@ -3559,12 +3674,6 @@ function rpcChallengeCreate(ctx, logger, nk, payload) {
     if (open >= 3)
         throw rxError(ERR.FAILED_PRECONDITION, 'you already have 3 active challenges');
     var id = nk.uuidv4();
-    try {
-        rxEscrow(nk, userId, stake, { reason: 'escrow', ref: 'ch:' + id, game: game });
-    }
-    catch (e) {
-        throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
-    }
     var ch = {
         id: id,
         game: game,
@@ -3585,12 +3694,14 @@ function rpcChallengeCreate(ctx, logger, nk, payload) {
         resolvedBy: '',
         resolvedAt: 0,
     };
+    // the stake and the new challenge are saved together: no stake without a challenge
+    if (rxBalance(nk, userId) < stake)
+        throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
     try {
-        chSave(nk, ch, '*');
+        rxEscrow(nk, userId, stake, { reason: 'escrow', ref: 'ch:' + id, game: game, open: true }, [chWrite(ch, '*')]);
     }
     catch (e) {
-        rxRelease(nk, userId, stake, { reason: 'refund_error', ref: 'ch:' + id });
-        throw e;
+        throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
     }
     return JSON.stringify(chView(ch, userId, false));
 }
@@ -3661,18 +3772,17 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
         });
         ch.reportDeadline = ch.acceptedAt + 6 * 3600 * 1000;
     }
-    try {
-        rxEscrow(nk, userId, ch.stake, { reason: 'escrow', ref: 'ch:' + ch.id, game: ch.game });
-    }
-    catch (e) {
+    if (rxBalance(nk, userId) < ch.stake)
         throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
-    }
     try {
-        chSave(nk, ch, loaded.version); // fails if two people accept at the same moment
+        // the stake and the accepted challenge in one transaction: if two people accept at the
+        // same moment, the second one fails and pays nothing
+        rxEscrow(nk, userId, ch.stake, { reason: 'escrow', ref: 'ch:' + ch.id, game: ch.game }, [chWrite(ch, loaded.version)]);
     }
     catch (e) {
-        rxRelease(nk, userId, ch.stake, { reason: 'refund_race', ref: 'ch:' + ch.id });
-        throw e;
+        if (rxBalance(nk, userId) < ch.stake)
+            throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
+        throw rxError(ERR.ABORTED, 'challenge changed, try again');
     }
     try {
         // tell the waiting player their opponent is here
@@ -3697,8 +3807,12 @@ function chLowerStake(nk, id, stake) {
         return;
     var diff = ch.stake - stake;
     ch.stake = stake;
-    chSave(nk, ch, loaded.version);
-    rxRelease(nk, ch.creatorId, diff, { reason: 'stake_adjust', ref: 'ch:' + ch.id, game: ch.game });
+    try {
+        rxRelease(nk, ch.creatorId, diff, { reason: 'stake_adjust', ref: 'ch:' + ch.id, game: ch.game }, [chWrite(ch, loaded.version)]);
+    }
+    catch (e) {
+        throw rxError(ERR.ABORTED, 'challenge changed, try again');
+    }
 }
 // "Start a challenge": joins the oldest waiting player with the same game, match type and
 // entry; if nobody waits on that exact entry, a close one (within 25%) at the lower amount;
@@ -3768,8 +3882,12 @@ function rpcChallengeCancel(ctx, logger, nk, payload) {
         throw rxError(ERR.FAILED_PRECONDITION, 'only an open challenge can be cancelled');
     ch.status = 'cancelled';
     ch.resolvedAt = Date.now();
-    chSave(nk, ch, loaded.version);
-    rxRelease(nk, userId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id });
+    try {
+        rxRelease(nk, userId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id }, [chWrite(ch, loaded.version)]);
+    }
+    catch (e) {
+        throw rxError(ERR.ABORTED, 'challenge changed, try again');
+    }
     return JSON.stringify(chView(ch, userId, false));
 }
 function rpcChallengeReport(ctx, logger, nk, payload) {
@@ -3834,8 +3952,7 @@ function rpcAdminResolve(ctx, logger, nk, payload) {
         ch.status = 'void';
         ch.resolvedBy = 'referee_void';
         ch.resolvedAt = Date.now();
-        chSave(nk, ch, loaded.version);
-        rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_referee');
+        chSettleAtomic(nk, logger, ch, loaded.version, '', 'refund_referee');
     }
     else {
         if (winner !== ch.creatorId && winner !== ch.opponentId)
@@ -3844,8 +3961,7 @@ function rpcAdminResolve(ctx, logger, nk, payload) {
         ch.winnerId = winner;
         ch.resolvedBy = 'referee';
         ch.resolvedAt = Date.now();
-        chSave(nk, ch, loaded.version);
-        rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winner);
+        chSettleAtomic(nk, logger, ch, loaded.version, winner, '');
         var liars = challengeFalseReporters(ch, winner);
         for (var i = 0; i < liars.length; i++)
             rxAdjustTrust(nk, liars[i], -RX.TRUST_FALSE_REPORT_PENALTY);
@@ -4405,8 +4521,19 @@ function wlSentToday(nk, userId) {
     var objs = nk.storageRead([{ collection: WL_DAY, key: wlDayKey(), userId: userId }]);
     return objs.length > 0 ? objs[0].value['sent'] || 0 : 0;
 }
-function wlPinHash(nk, salt, pin) {
-    return nk.sha256Hash(salt + ':' + pin);
+// v2: HMAC with the server's secret key (RIVALX_LEDGER_KEY, kept outside the database), so a
+// leaked database alone is not enough to guess PINs by trying all 4-6 digit numbers.
+function wlPinHash(nk, salt, pin, v) {
+    var key = bankKeyValue(nk);
+    if (v === 1 || !key)
+        return nk.sha256Hash(salt + ':' + pin);
+    return 'v2:' + nk.base16Encode(nk.hmacSha256Hash(salt + ':' + pin, key));
+}
+function wlPinMatches(nk, v, pin) {
+    var stored = String(v['pinHash'] || '');
+    if (stored.indexOf('v2:') === 0)
+        return wlPinHash(nk, v['pinSalt'], pin) === stored;
+    return wlPinHash(nk, v['pinSalt'], pin, 1) === stored;
 }
 // Checks the PIN, counting wrong tries; five wrong tries lock sending for 15 minutes.
 function wlCheckPin(nk, userId, pin) {
@@ -4417,7 +4544,18 @@ function wlCheckPin(nk, userId, pin) {
     var now = Date.now();
     if (v['pinLockUntil'] && v['pinLockUntil'] > now)
         throw rxError(ERR.PERMISSION, 'w_pin_locked');
-    if (wlPinHash(nk, v['pinSalt'], String(pin || '')) === v['pinHash']) {
+    if (wlPinMatches(nk, v, String(pin || ''))) {
+        // an old-style PIN is upgraded to the keyed form the first time it is used
+        if (String(v['pinHash']).indexOf('v2:') !== 0 && bankKeyValue(nk)) {
+            v['pinHash'] = wlPinHash(nk, v['pinSalt'], String(pin || ''));
+            v['pinFails'] = 0;
+            v['pinLockUntil'] = 0;
+            try {
+                wlWriteMeta(nk, userId, v, meta.version);
+            }
+            catch (e) { }
+            return;
+        }
         if (v['pinFails']) {
             v['pinFails'] = 0;
             v['pinLockUntil'] = 0;
@@ -4837,7 +4975,32 @@ function rpcBankIntegrity(ctx, logger, nk, payload) {
     }
     if (!broken && expect !== 'genesis' && head.length && checked > 0)
         broken = { seq: 0, note: 'older entries are missing' };
-    var ok = bank.balanced && badWallets.length === 0 && !broken;
+    // every signed ledger entry (the newest 20,000) must still match its signature
+    var sig = { keySet: !!bankKeyValue(nk), checked: 0, unsigned: 0, bad: [] };
+    if (sig.keySet) {
+        var led = nk.sqlQuery('SELECT id, user_id, changeset, metadata, create_time FROM wallet_ledger ORDER BY create_time DESC LIMIT 20000', []);
+        for (var r = 0; r < led.length; r++) {
+            var cs = led[r]['changeset'];
+            var md = led[r]['metadata'];
+            try {
+                if (typeof cs === 'string')
+                    cs = JSON.parse(cs);
+                if (typeof md === 'string')
+                    md = JSON.parse(md);
+            }
+            catch (x) { }
+            if (!md || !md['sig']) {
+                sig.unsigned++;
+                continue;
+            }
+            sig.checked++;
+            if (!bankVerify(nk, String(led[r]['user_id']), cs || {}, md)) {
+                if (sig.bad.length < 50)
+                    sig.bad.push({ id: String(led[r]['id']), userId: String(led[r]['user_id']), reason: md['reason'] || '', at: md['at'] || 0 });
+            }
+        }
+    }
+    var ok = bank.balanced && badWallets.length === 0 && !broken && sig.bad.length === 0;
     if (!ok)
         logger.error('RivalX integrity check FAILED: balanced=%s wallets=%d chain=%s', String(bank.balanced), badWallets.length, broken ? 'broken' : 'ok');
     return JSON.stringify({
@@ -4846,6 +5009,7 @@ function rpcBankIntegrity(ctx, logger, nk, payload) {
         accountsChecked: rows.length,
         badWallets: badWallets.slice(0, 50),
         chain: { entries: checked, legacy: legacy, intact: !broken, broken: broken },
+        signatures: { keySet: sig.keySet, checked: sig.checked, unsigned: sig.unsigned, intact: sig.bad.length === 0, bad: sig.bad },
         ms: Date.now() - started,
     });
 }
@@ -6134,14 +6298,15 @@ function slView(o, withPhoto) {
     return out;
 }
 // ---- streamers ----
-// Celebrities (players with the mark) buy in the app; the owner can also buy from the dashboard.
+// Deposits are open to every player with a verified account (and to distributors).
 function slRequireBuyer(ctx, nk) {
     var userId = rxRequireUser(ctx);
-    if (wlIsCreator(nk, userId))
-        return userId;
     if (rxHasRole(ctx, nk, userId, 'distributor'))
         return userId;
-    throw rxError(ERR.PERMISSION, 'celebrities only');
+    if (rxIsGuest(nk, userId))
+        throw rxError(ERR.PERMISSION, 'sign in first');
+    rxRequireVerified(nk, userId);
+    return userId;
 }
 function rpcSalesInfo(ctx, logger, nk, payload) {
     slRequireBuyer(ctx, nk);
@@ -6515,9 +6680,355 @@ function rpcAdminVerifyResolve(ctx, logger, nk, payload) {
     catch (e) { }
     return JSON.stringify({ ok: true, status: v['status'] });
 }
+// Withdrawals: any verified player can cash out dinars to Zain Cash, SuperQi, FIB or another
+// method the owner switches on.
+//
+//   1. The player asks: amount, method, their account number and name, and their wallet PIN.
+//      The dinars leave their balance at once into the PAYOUT hold (so they cannot be staked or
+//      sent while the request waits), in one transaction with the request itself.
+//   2. A treasurer pays the player outside the app, writes the transfer number, and marks it
+//      paid: the held dinars go back to the RESERVE (they were cashed out).
+//   3. Or the treasurer rejects it (with a reason), or the player cancels while it is still
+//      waiting: the held dinars go back to the player.
+//
+// The money equation stays exact: supply = reserve + escrow + payout + players.
+var WD_COLLECTION = 'rx_withdrawals';
+var WD_DEFAULT = {
+    enabled: true,
+    minIqd: 5000,
+    maxIqd: 1000000,
+    dailyMax: 2000000,
+    minAccountDays: 0,
+    methods: [
+        { id: 'zaincash', label: 'زين كاش', enabled: true },
+        { id: 'superqi', label: 'سوبر كي', enabled: true },
+        { id: 'fib', label: 'FIB المصرف الأول', enabled: true },
+    ],
+};
+function wdSettings(nk) {
+    var v = {};
+    try {
+        var objs = nk.storageRead([{ collection: 'admin', key: 'withdraw', userId: RX.SYSTEM_USER }]);
+        if (objs.length > 0)
+            v = objs[0].value;
+    }
+    catch (e) { }
+    var methods = [];
+    var given = (v['methods'] || WD_DEFAULT.methods);
+    for (var i = 0; i < given.length && i < 12; i++) {
+        var id = String((given[i] && given[i].id) || '').toLowerCase().replace(/[^a-z0-9_]/g, '').substr(0, 24);
+        if (!id)
+            continue;
+        methods.push({ id: id, label: String(given[i].label || id).replace(/[\u0000-\u001f<>]/g, '').substr(0, 40), enabled: given[i].enabled !== false });
+    }
+    function n(k, d) {
+        return v[k] >= 0 && v[k] !== null && v[k] !== undefined && v[k] !== '' ? Math.floor(Number(v[k])) : d;
+    }
+    return {
+        enabled: v['enabled'] !== false,
+        minIqd: Math.max(250, n('minIqd', WD_DEFAULT.minIqd)),
+        maxIqd: Math.max(250, n('maxIqd', WD_DEFAULT.maxIqd)),
+        dailyMax: Math.max(250, n('dailyMax', WD_DEFAULT.dailyMax)),
+        minAccountDays: n('minAccountDays', WD_DEFAULT.minAccountDays),
+        methods: methods,
+    };
+}
+function wdDay() {
+    return new Date(Date.now() + 3 * 3600 * 1000).toISOString().substr(0, 10); // Baghdad
+}
+function wdKey(at, id) {
+    return String(9999999999999 - at) + '_' + id;
+}
+function wdFind(nk, id) {
+    if (!/^WD[0-9]{9}$/.test(id))
+        return null;
+    var idx = nk.storageRead([{ collection: WD_COLLECTION + '_idx', key: id, userId: RX.SYSTEM_USER }]);
+    if (idx.length === 0)
+        return null;
+    var key = idx[0].value['key'];
+    var objs = nk.storageRead([{ collection: WD_COLLECTION, key: key, userId: RX.SYSTEM_USER }]);
+    if (objs.length === 0)
+        return null;
+    return { key: key, value: objs[0].value, version: objs[0].version };
+}
+function wdMine(nk, userId) {
+    var res = nk.storageList(userId, WD_COLLECTION + '_by', 30);
+    var objs = res.objects || [];
+    var reads = [];
+    for (var i = 0; i < objs.length; i++)
+        reads.push({ collection: WD_COLLECTION, key: objs[i].key, userId: RX.SYSTEM_USER });
+    if (reads.length === 0)
+        return [];
+    var got = nk.storageRead(reads);
+    var out = [];
+    for (var j = 0; j < got.length; j++)
+        out.push(got[j].value);
+    out.sort(function (a, b) {
+        return b['at'] - a['at'];
+    });
+    return out;
+}
+// What the player sees (the account number is shown masked).
+function wdView(o, full) {
+    var out = {};
+    for (var k in o)
+        out[k] = o[k];
+    if (!full) {
+        var acc = String(o['account'] || '');
+        out['account'] = acc.length > 4 ? '••••' + acc.substr(acc.length - 4) : acc;
+        delete out['email'];
+    }
+    return out;
+}
+function wdUsedToday(nk, userId) {
+    var day = wdDay();
+    var sum = 0;
+    var list = wdMine(nk, userId);
+    for (var i = 0; i < list.length; i++) {
+        var o = list[i];
+        if (o['day'] === day && (o['status'] === 'pending' || o['status'] === 'paid'))
+            sum += Number(o['amount']) || 0;
+    }
+    return sum;
+}
+function wdRequirePlayer(ctx, nk) {
+    var userId = rxRequireUser(ctx);
+    if (rxIsGuest(nk, userId))
+        throw rxError(ERR.PERMISSION, 'sign in first');
+    rxRequireVerified(nk, userId);
+    return userId;
+}
+// ---- players ----
+function rpcWithdrawInfo(ctx, logger, nk, payload) {
+    var userId = wdRequirePlayer(ctx, nk);
+    var st = wdSettings(nk);
+    var methods = [];
+    for (var i = 0; i < st.methods.length; i++)
+        if (st.methods[i].enabled)
+            methods.push({ id: st.methods[i].id, label: st.methods[i].label });
+    var used = wdUsedToday(nk, userId);
+    return JSON.stringify({
+        enabled: st.enabled,
+        minIqd: st.minIqd,
+        maxIqd: st.maxIqd,
+        dailyMax: st.dailyMax,
+        usedToday: used,
+        leftToday: Math.max(0, st.dailyMax - used),
+        balance: rxBalance(nk, userId),
+        methods: methods,
+    });
+}
+function rpcWithdrawSubmit(ctx, logger, nk, payload) {
+    var userId = wdRequirePlayer(ctx, nk);
+    var req = rxParse(payload);
+    var st = wdSettings(nk);
+    if (!st.enabled)
+        throw rxError(ERR.FAILED_PRECONDITION, 'wd_off');
+    var method = null;
+    for (var i = 0; i < st.methods.length; i++)
+        if (st.methods[i].id === String(req.method || '') && st.methods[i].enabled)
+            method = st.methods[i];
+    if (!method)
+        throw rxError(ERR.INVALID, 'wd_method');
+    var amount = Number(req.amount);
+    if (!(amount > 0) || amount !== Math.floor(amount))
+        throw rxError(ERR.INVALID, 'wd_amount');
+    if (amount < st.minIqd)
+        throw rxError(ERR.FAILED_PRECONDITION, 'wd_below_min');
+    if (amount > st.maxIqd)
+        throw rxError(ERR.FAILED_PRECONDITION, 'wd_above_max');
+    var account = String(req.account || '').replace(/[\s-]/g, '');
+    if (!/^\+?[0-9]{6,24}$/.test(account))
+        throw rxError(ERR.INVALID, 'wd_account');
+    var name = String(req.name || '').replace(/[\u0000-\u001f<>]/g, '').trim().substr(0, 60);
+    if (name.length < 3)
+        throw rxError(ERR.INVALID, 'wd_name');
+    if (wlFrozen(nk, userId))
+        throw rxError(ERR.FAILED_PRECONDITION, 'w_frozen');
+    var acc = nk.accountGetId(userId);
+    var ageDays = (Date.now() - acc.user.createTime * (acc.user.createTime < 1e12 ? 1000 : 1)) / 86400000;
+    if (ageDays < st.minAccountDays)
+        throw rxError(ERR.FAILED_PRECONDITION, 'w_too_new');
+    wlCheckPin(nk, userId, String(req.pin || ''));
+    // one open request per player, enforced by a small record saved with the request (two requests
+    // sent at the same moment: the second fails)
+    var lock = nk.storageRead([{ collection: WD_COLLECTION + '_open', key: 'open', userId: userId }]);
+    if (lock.length && lock[0].value['id'])
+        throw rxError(ERR.FAILED_PRECONDITION, 'wd_pending');
+    if (wdUsedToday(nk, userId) + amount > st.dailyMax)
+        throw rxError(ERR.FAILED_PRECONDITION, 'wd_daily');
+    if (rxBalance(nk, userId) < amount)
+        throw rxError(ERR.FAILED_PRECONDITION, 'wd_balance');
+    var at = Date.now();
+    var id = 'WD';
+    for (var d = 0; d < 9; d++)
+        id += String(rxRandomInt(nk, 0, 9));
+    var key = wdKey(at, id);
+    var order = {
+        id: id,
+        at: at,
+        day: wdDay(),
+        by: userId,
+        byName: ctx.username || rxUsername(nk, userId),
+        email: acc.email || '',
+        amount: amount,
+        method: method.id,
+        methodLabel: method.label,
+        account: account,
+        name: name,
+        status: 'pending',
+        note: '',
+        payRef: '',
+        resolvedBy: '',
+        resolvedAt: 0,
+    };
+    var writes = [
+        { collection: WD_COLLECTION, key: key, userId: RX.SYSTEM_USER, value: order, version: '*', permissionRead: 0, permissionWrite: 0 },
+        { collection: WD_COLLECTION + '_idx', key: id, userId: RX.SYSTEM_USER, value: { key: key }, version: '*', permissionRead: 0, permissionWrite: 0 },
+        { collection: WD_COLLECTION + '_by', key: key, userId: userId, value: { id: id }, version: '*', permissionRead: 0, permissionWrite: 0 },
+        { collection: WD_COLLECTION + '_open', key: 'open', userId: userId, value: { id: id }, version: lock.length ? lock[0].version : '*', permissionRead: 0, permissionWrite: 0 },
+    ];
+    try {
+        // the request and the hold in one transaction
+        bankMove(nk, [{ from: userId, to: BANK_PAYOUT, amount: amount }], { reason: 'withdraw_hold', ref: 'wd:' + id, method: method.id }, undefined, writes);
+    }
+    catch (e) {
+        if (rxBalance(nk, userId) < amount)
+            throw rxError(ERR.FAILED_PRECONDITION, 'wd_balance');
+        throw rxError(ERR.FAILED_PRECONDITION, 'wd_pending');
+    }
+    adAudit(nk, ctx, 'withdraw_request', { userId: userId, username: order.byName, amount: amount, note: id + ' · ' + method.label });
+    return JSON.stringify(wdView(order, false));
+}
+function rpcWithdrawMine(ctx, logger, nk, payload) {
+    var userId = wdRequirePlayer(ctx, nk);
+    var list = wdMine(nk, userId);
+    var out = [];
+    for (var i = 0; i < list.length; i++)
+        out.push(wdView(list[i], false));
+    return JSON.stringify({ orders: out });
+}
+// Moves the request out of "pending" and the held dinars to `to`, together.
+function wdClose(nk, f, status, to, reason, counters) {
+    var o = f.value;
+    o['status'] = status;
+    try {
+        bankMove(nk, [{ from: BANK_PAYOUT, to: to, amount: Number(o['amount']) }], { reason: reason, ref: 'wd:' + o['id'], method: o['method'] }, counters, [
+            { collection: WD_COLLECTION, key: f.key, userId: RX.SYSTEM_USER, value: o, version: f.version, permissionRead: 0, permissionWrite: 0 },
+            { collection: WD_COLLECTION + '_open', key: 'open', userId: o['by'], value: { id: '' }, permissionRead: 0, permissionWrite: 0 },
+        ]);
+    }
+    catch (e) {
+        throw rxError(ERR.ABORTED, 'this request was already handled');
+    }
+}
+function rpcWithdrawCancel(ctx, logger, nk, payload) {
+    var userId = wdRequirePlayer(ctx, nk);
+    var f = wdFind(nk, String(rxParse(payload).id || ''));
+    if (!f || f.value['by'] !== userId)
+        throw rxError(ERR.NOT_FOUND, 'no such request');
+    if (f.value['status'] !== 'pending')
+        throw rxError(ERR.FAILED_PRECONDITION, 'wd_handled');
+    f.value['resolvedAt'] = Date.now();
+    f.value['resolvedBy'] = 'player';
+    wdClose(nk, f, 'cancelled', userId, 'withdraw_cancel');
+    adAudit(nk, ctx, 'withdraw_cancel', { userId: userId, username: f.value['byName'], amount: f.value['amount'], note: f.value['id'] });
+    return JSON.stringify(wdView(f.value, false));
+}
+// ---- treasurers ----
+function rpcAdminWithdrawals(ctx, logger, nk, payload) {
+    wlRequireMoneyStaff(ctx, nk);
+    var req = rxParse(payload);
+    var status = String(req.status || '');
+    var out = [];
+    var pending = 0;
+    var pendingIqd = 0;
+    var cursor = undefined;
+    for (var page = 0; page < 10; page++) {
+        var res = nk.storageList(RX.SYSTEM_USER, WD_COLLECTION, 100, cursor);
+        var objs = res.objects || [];
+        for (var i = 0; i < objs.length; i++) {
+            var o = objs[i].value;
+            if (o['status'] === 'pending') {
+                pending++;
+                pendingIqd += Number(o['amount']) || 0;
+            }
+            if (status && o['status'] !== status)
+                continue;
+            if (out.length < 80) {
+                var v = wdView(o, true);
+                v['balanceNow'] = rxBalance(nk, o['by']);
+                out.push(v);
+            }
+        }
+        cursor = res.cursor || undefined;
+        if (!cursor)
+            break;
+    }
+    return JSON.stringify({ orders: out, pending: pending, pendingIqd: pendingIqd });
+}
+// paid: true + payRef (the transfer number we sent) | paid: false + note (why it is rejected)
+function rpcAdminWithdrawResolve(ctx, logger, nk, payload) {
+    var by = wlRequireMoneyStaff(ctx, nk);
+    var req = rxParse(payload);
+    var f = wdFind(nk, String(req.id || ''));
+    if (!f)
+        throw rxError(ERR.NOT_FOUND, 'no such request');
+    var o = f.value;
+    if (o['status'] !== 'pending')
+        throw rxError(ERR.FAILED_PRECONDITION, 'this request was already handled');
+    var paid = req.paid === true;
+    var note = String(req.note || '').replace(/[\u0000-\u001f<>]/g, '').substr(0, 200);
+    var payRef = String(req.payRef || '').replace(/[^A-Za-z0-9-]/g, '').substr(0, 40);
+    if (paid && payRef.length < 4)
+        throw rxError(ERR.INVALID, 'write the transfer number you sent');
+    if (!paid && note.replace(/\s/g, '').length < 3)
+        throw rxError(ERR.INVALID, 'write why it is rejected');
+    o['resolvedBy'] = ctx.username || by;
+    o['resolvedAt'] = Date.now();
+    o['note'] = note;
+    o['payRef'] = payRef;
+    var amount = Number(o['amount']);
+    if (paid) {
+        wdClose(nk, f, 'paid', BANK_RESERVE, 'withdraw_paid', { paidOutTotal: amount });
+        adAudit(nk, ctx, 'withdraw_paid', { userId: o['by'], username: o['byName'], amount: amount, note: o['id'] + ' · ' + o['methodLabel'] + ' · ' + payRef });
+    }
+    else {
+        wdClose(nk, f, 'rejected', o['by'], 'withdraw_reject');
+        adAudit(nk, ctx, 'withdraw_reject', { userId: o['by'], username: o['byName'], amount: 0, note: o['id'] + ' · ' + note });
+    }
+    try {
+        nk.notificationSend(o['by'], 'withdraw', { id: o['id'], status: o['status'], amount: amount, note: note, payRef: payRef }, 102, null, true);
+    }
+    catch (e) { }
+    return JSON.stringify(wdView(o, true));
+}
+function rpcAdminWithdrawSettings(ctx, logger, nk, payload) {
+    wlRequireMoneyStaff(ctx, nk);
+    var req = rxParse(payload);
+    if (req.set) {
+        var s = req.set;
+        var next = {
+            enabled: s.enabled !== false,
+            minIqd: Math.max(250, Math.floor(Number(s.minIqd) || 0)),
+            maxIqd: Math.max(250, Math.floor(Number(s.maxIqd) || 0)),
+            dailyMax: Math.max(250, Math.floor(Number(s.dailyMax) || 0)),
+            minAccountDays: Math.max(0, Math.min(365, Math.floor(Number(s.minAccountDays) || 0))),
+            methods: (s.methods || []),
+        };
+        if (next.maxIqd < next.minIqd)
+            throw rxError(ERR.INVALID, 'the maximum must be above the minimum');
+        nk.storageWrite([{ collection: 'admin', key: 'withdraw', userId: RX.SYSTEM_USER, value: next, permissionRead: 0, permissionWrite: 0 }]);
+        adAudit(nk, ctx, 'withdraw_settings', { note: (next.enabled ? 'on' : 'off') + ' · ' + next.minIqd + '-' + next.maxIqd + ' IQD · day ' + next.dailyMax });
+    }
+    return JSON.stringify(wdSettings(nk));
+}
 // Entry point. Nakama calls InitModule once when the server starts.
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
+    bankSetKey(nk, ctx.env);
+    if (!ctx.env || !ctx.env['RIVALX_LEDGER_KEY'])
+        logger.warn('RIVALX_LEDGER_KEY is not set: money movements are not signed');
     rxEnsureLeaderboards(nk, logger);
     lvEnsureBoards(nk, logger);
     initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
@@ -6553,6 +7064,13 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_sale_get', rpcAdminSaleGet);
     initializer.registerRpc('admin_sale_resolve', rpcAdminSaleResolve);
     initializer.registerRpc('admin_sales_settings', rpcAdminSalesSettings);
+    initializer.registerRpc('withdraw_info', rpcWithdrawInfo);
+    initializer.registerRpc('withdraw_submit', rpcWithdrawSubmit);
+    initializer.registerRpc('withdraw_mine', rpcWithdrawMine);
+    initializer.registerRpc('withdraw_cancel', rpcWithdrawCancel);
+    initializer.registerRpc('admin_withdrawals', rpcAdminWithdrawals);
+    initializer.registerRpc('admin_withdraw_resolve', rpcAdminWithdrawResolve);
+    initializer.registerRpc('admin_withdraw_settings', rpcAdminWithdrawSettings);
     initializer.registerRpc('leaderboard', rpcLeaderboard);
     initializer.registerRpc('matches_live', rpcMatchesLive);
     initializer.registerRpc('support_callback', rpcSupportCallback);

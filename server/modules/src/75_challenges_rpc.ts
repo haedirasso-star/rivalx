@@ -20,6 +20,24 @@ function chSave(nk: nkruntime.Nakama, ch: Challenge, version: string): void {
   }
 }
 
+// The challenge as a storage write, to be saved in the same transaction as the money it moves.
+function chWrite(ch: Challenge, version: string): nkruntime.StorageWriteRequest {
+  return { collection: CH_COLLECTION, key: ch.id, userId: RX.SYSTEM_USER, value: ch, version: version, permissionRead: 0, permissionWrite: 0 };
+}
+
+// Saves the challenge and moves the money in one transaction. If someone else changed the
+// challenge first, nothing happens at all.
+function chSettleAtomic(nk: nkruntime.Nakama, logger: nkruntime.Logger, ch: Challenge, version: string, winnerId: string, refundReason: string): void {
+  try {
+    if (winnerId) rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId, [chWrite(ch, version)]);
+    else rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], refundReason, [chWrite(ch, version)]);
+  } catch (e) {
+    var cur = nk.storageRead([{ collection: CH_COLLECTION, key: ch.id, userId: RX.SYSTEM_USER }]);
+    if (cur.length && cur[0].version !== version) throw rxError(ERR.ABORTED, 'challenge changed, try again');
+    throw e;
+  }
+}
+
 // Apply any decision that is due (agreement, timeout). Saves first, then moves coins,
 // so a challenge can never be paid twice.
 function chApply(nk: nkruntime.Nakama, logger: nkruntime.Logger, ch: Challenge, version: string): Challenge {
@@ -35,16 +53,14 @@ function chApply(nk: nkruntime.Nakama, logger: nkruntime.Logger, ch: Challenge, 
     ch.winnerId = d.winnerId;
     ch.resolvedBy = d.by;
     ch.resolvedAt = Date.now();
-    chSave(nk, ch, version);
-    rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], ch.winnerId);
+    chSettleAtomic(nk, logger, ch, version, ch.winnerId, '');
     return ch;
   }
   if (d.action === 'void') {
     ch.status = 'void';
     ch.resolvedBy = d.by;
     ch.resolvedAt = Date.now();
-    chSave(nk, ch, version);
-    rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_void');
+    chSettleAtomic(nk, logger, ch, version, '', 'refund_void');
   }
   return ch;
 }
@@ -119,11 +135,6 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   if (open >= 3) throw rxError(ERR.FAILED_PRECONDITION, 'you already have 3 active challenges');
 
   var id = nk.uuidv4();
-  try {
-    rxEscrow(nk, userId, stake, { reason: 'escrow', ref: 'ch:' + id, game: game });
-  } catch (e) {
-    throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
-  }
   var ch: Challenge = {
     id: id,
     game: game,
@@ -144,11 +155,12 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
     resolvedBy: '',
     resolvedAt: 0,
   };
+  // the stake and the new challenge are saved together: no stake without a challenge
+  if (rxBalance(nk, userId) < stake) throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
   try {
-    chSave(nk, ch, '*');
+    rxEscrow(nk, userId, stake, { reason: 'escrow', ref: 'ch:' + id, game: game, open: true }, [chWrite(ch, '*')]);
   } catch (e) {
-    rxRelease(nk, userId, stake, { reason: 'refund_error', ref: 'ch:' + id });
-    throw e;
+    throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
   }
   return JSON.stringify(chView(ch, userId, false));
 }
@@ -216,16 +228,14 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
     });
     ch.reportDeadline = ch.acceptedAt + 6 * 3600 * 1000;
   }
+  if (rxBalance(nk, userId) < ch.stake) throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
   try {
-    rxEscrow(nk, userId, ch.stake, { reason: 'escrow', ref: 'ch:' + ch.id, game: ch.game });
+    // the stake and the accepted challenge in one transaction: if two people accept at the
+    // same moment, the second one fails and pays nothing
+    rxEscrow(nk, userId, ch.stake, { reason: 'escrow', ref: 'ch:' + ch.id, game: ch.game }, [chWrite(ch, loaded.version)]);
   } catch (e) {
-    throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
-  }
-  try {
-    chSave(nk, ch, loaded.version); // fails if two people accept at the same moment
-  } catch (e) {
-    rxRelease(nk, userId, ch.stake, { reason: 'refund_race', ref: 'ch:' + ch.id });
-    throw e;
+    if (rxBalance(nk, userId) < ch.stake) throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
+    throw rxError(ERR.ABORTED, 'challenge changed, try again');
   }
   try {
     // tell the waiting player their opponent is here
@@ -249,8 +259,11 @@ function chLowerStake(nk: nkruntime.Nakama, id: string, stake: number): void {
   if (stake >= ch.stake) return;
   var diff = ch.stake - stake;
   ch.stake = stake;
-  chSave(nk, ch, loaded.version);
-  rxRelease(nk, ch.creatorId, diff, { reason: 'stake_adjust', ref: 'ch:' + ch.id, game: ch.game });
+  try {
+    rxRelease(nk, ch.creatorId, diff, { reason: 'stake_adjust', ref: 'ch:' + ch.id, game: ch.game }, [chWrite(ch, loaded.version)]);
+  } catch (e) {
+    throw rxError(ERR.ABORTED, 'challenge changed, try again');
+  }
 }
 
 // "Start a challenge": joins the oldest waiting player with the same game, match type and
@@ -312,8 +325,11 @@ function rpcChallengeCancel(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   if (ch.status !== 'open') throw rxError(ERR.FAILED_PRECONDITION, 'only an open challenge can be cancelled');
   ch.status = 'cancelled';
   ch.resolvedAt = Date.now();
-  chSave(nk, ch, loaded.version);
-  rxRelease(nk, userId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id });
+  try {
+    rxRelease(nk, userId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id }, [chWrite(ch, loaded.version)]);
+  } catch (e) {
+    throw rxError(ERR.ABORTED, 'challenge changed, try again');
+  }
   return JSON.stringify(chView(ch, userId, false));
 }
 
@@ -370,16 +386,14 @@ function rpcAdminResolve(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     ch.status = 'void';
     ch.resolvedBy = 'referee_void';
     ch.resolvedAt = Date.now();
-    chSave(nk, ch, loaded.version);
-    rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_referee');
+    chSettleAtomic(nk, logger, ch, loaded.version, '', 'refund_referee');
   } else {
     if (winner !== ch.creatorId && winner !== ch.opponentId) throw rxError(ERR.INVALID, 'winnerId must be a player or void');
     ch.status = 'resolved';
     ch.winnerId = winner;
     ch.resolvedBy = 'referee';
     ch.resolvedAt = Date.now();
-    chSave(nk, ch, loaded.version);
-    rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winner);
+    chSettleAtomic(nk, logger, ch, loaded.version, winner, '');
     var liars = challengeFalseReporters(ch, winner);
     for (var i = 0; i < liars.length; i++) rxAdjustTrust(nk, liars[i], -RX.TRUST_FALSE_REPORT_PENALTY);
   }

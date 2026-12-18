@@ -103,12 +103,13 @@ function slView(o: { [k: string]: any }, withPhoto: boolean): { [k: string]: any
 
 // ---- streamers ----
 
-// Celebrities (players with the mark) buy in the app; the owner can also buy from the dashboard.
+// Deposits are open to every player with a verified account (and to distributors).
 function slRequireBuyer(ctx: nkruntime.Context, nk: nkruntime.Nakama): string {
   var userId = rxRequireUser(ctx);
-  if (wlIsCreator(nk, userId)) return userId;
   if (rxHasRole(ctx, nk, userId, 'distributor')) return userId;
-  throw rxError(ERR.PERMISSION, 'celebrities only');
+  if (rxIsGuest(nk, userId)) throw rxError(ERR.PERMISSION, 'sign in first');
+  rxRequireVerified(nk, userId);
+  return userId;
 }
 
 function rpcSalesInfo(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {

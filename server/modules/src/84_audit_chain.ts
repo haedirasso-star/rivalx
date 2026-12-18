@@ -88,7 +88,29 @@ function rpcBankIntegrity(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
     cursor = res.cursor;
   }
   if (!broken && expect !== 'genesis' && head.length && checked > 0) broken = { seq: 0, note: 'older entries are missing' };
-  var ok = bank.balanced && badWallets.length === 0 && !broken;
+
+  // every signed ledger entry (the newest 20,000) must still match its signature
+  var sig = { keySet: !!bankKeyValue(nk), checked: 0, unsigned: 0, bad: [] as { [k: string]: any }[] };
+  if (sig.keySet) {
+    var led = nk.sqlQuery('SELECT id, user_id, changeset, metadata, create_time FROM wallet_ledger ORDER BY create_time DESC LIMIT 20000', []);
+    for (var r = 0; r < led.length; r++) {
+      var cs: any = led[r]['changeset'];
+      var md: any = led[r]['metadata'];
+      try {
+        if (typeof cs === 'string') cs = JSON.parse(cs);
+        if (typeof md === 'string') md = JSON.parse(md);
+      } catch (x) {}
+      if (!md || !md['sig']) {
+        sig.unsigned++;
+        continue;
+      }
+      sig.checked++;
+      if (!bankVerify(nk, String(led[r]['user_id']), cs || {}, md)) {
+        if (sig.bad.length < 50) sig.bad.push({ id: String(led[r]['id']), userId: String(led[r]['user_id']), reason: md['reason'] || '', at: md['at'] || 0 });
+      }
+    }
+  }
+  var ok = bank.balanced && badWallets.length === 0 && !broken && sig.bad.length === 0;
   if (!ok) logger.error('RivalX integrity check FAILED: balanced=%s wallets=%d chain=%s', String(bank.balanced), badWallets.length, broken ? 'broken' : 'ok');
   return JSON.stringify({
     ok: ok,
@@ -96,6 +118,7 @@ function rpcBankIntegrity(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
     accountsChecked: rows.length,
     badWallets: badWallets.slice(0, 50),
     chain: { entries: checked, legacy: legacy, intact: !broken, broken: broken },
+    signatures: { keySet: sig.keySet, checked: sig.checked, unsigned: sig.unsigned, intact: sig.bad.length === 0, bad: sig.bad },
     ms: Date.now() - started,
   });
 }

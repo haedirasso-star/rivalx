@@ -261,9 +261,8 @@ function domFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, dispatcher: n
         ch.resolvedBy = 'server:' + reason;
       }
       ch.resolvedAt = Date.now();
-      chSave(nk, ch, loaded.version); // saved first: the challenge can never be paid twice
-      if (winnerId) rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId);
-      else rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], 'refund_void');
+      // the result and the money in one transaction: it can never be paid twice or half-paid
+      chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
     }
   } catch (e) {
     logger.error('domino settle failed for %s: %s', state.challengeId, String(e));

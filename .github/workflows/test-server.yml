@@ -72,7 +72,7 @@ jobs:
           docker run -d --name nakama --network host \
             -v "$PWD/server/modules/build:/nakama/data/modules" -v "$PWD/server/rivalx.yml:/nakama/data/rivalx.yml" \
             --entrypoint /bin/sh heroiclabs/nakama:3.25.0 -ecx \
-            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --config /nakama/data/rivalx.yml --database.address nakama:test@127.0.0.1:5432/nakama --socket.server_key $SERVER_KEY --runtime.env RIVALX_DEV=1 --runtime.env RIVALX_ADMINS=$ADMINS --runtime.env RIVALX_TREASURERS=$ADMINS --runtime.env RIVALX_SETUP_HASH=$SETUP_HASH --runtime.env RIVALX_OWNER_EMAIL=$OWNER_EMAIL --runtime.env RIVALX_CONTENT_BASE=$PANEL/content/"
+            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --config /nakama/data/rivalx.yml --database.address nakama:test@127.0.0.1:5432/nakama --socket.server_key $SERVER_KEY --runtime.env RIVALX_DEV=1 --runtime.env RIVALX_LEDGER_KEY=$(openssl rand -hex 32) --runtime.env RIVALX_ADMINS=$ADMINS --runtime.env RIVALX_TREASURERS=$ADMINS --runtime.env RIVALX_SETUP_HASH=$SETUP_HASH --runtime.env RIVALX_OWNER_EMAIL=$OWNER_EMAIL --runtime.env RIVALX_CONTENT_BASE=$PANEL/content/"
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:7350/healthcheck && break; sleep 2; done
           docker logs nakama 2>&1 | grep "RivalX modules loaded"
 

@@ -38,4 +38,20 @@ r = await rpc(O, 'bank_integrity');
 assert.strictEqual(r.ok, true, JSON.stringify(r.chain));
 ok('an edited audit entry breaks the chain and is shown; restoring it makes the check pass again');
 
+// someone rewrites a ledger entry and the balance together, so the sums still match: only the
+// signature shows it
+const lid = sql(`SELECT id FROM wallet_ledger WHERE user_id='${P.userId}' AND metadata->>'sig' <> '' ORDER BY create_time DESC LIMIT 1`);
+assert(lid, 'the grant was signed');
+const cs = sql(`SELECT changeset::text FROM wallet_ledger WHERE id='${lid}'`);
+sql(`UPDATE wallet_ledger SET changeset = jsonb_set(changeset::jsonb, '{coins}', '900') WHERE id='${lid}'`);
+sql(`UPDATE users SET wallet = jsonb_set(wallet::jsonb, '{coins}', '900') WHERE id = '${P.userId}'`);
+r = await rpc(O, 'bank_integrity');
+assert.strictEqual(r.ok, false);
+assert(r.signatures.bad.some((b) => b.id === lid), JSON.stringify(r.signatures));
+sql(`UPDATE wallet_ledger SET changeset = '${cs}'::jsonb WHERE id='${lid}'`);
+sql(`UPDATE users SET wallet = jsonb_set(wallet::jsonb, '{coins}', '200') WHERE id = '${P.userId}'`);
+r = await rpc(O, 'bank_integrity');
+assert.strictEqual(r.ok, true, JSON.stringify(r.signatures));
+ok('a ledger entry rewritten together with the balance fails its signature');
+
 passed('integrity checks');

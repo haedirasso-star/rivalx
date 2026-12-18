@@ -27,9 +27,13 @@ const settings = await rpc(T, 'admin_sales_settings', {
 });
 assert.strictEqual(settings.rate, 1000);
 
-// players cannot buy or see the numbers
-assert.notStrictEqual((await call(P, 'sales_info', {})).status, 200);
-assert.notStrictEqual((await call(P, 'purchase_submit', { method: 'zaincash', iqd: 10000, ref: 'ZC12345', photo: jpg })).status, 200);
+// deposits are open to every verified player
+const pinfo = await rpc(P, 'sales_info', {});
+assert(pinfo.methods.some((m) => m.id === 'zaincash'), 'a player sees the payment numbers');
+const pref = 'PZ' + Date.now();
+const po = await rpc(P, 'purchase_submit', { method: 'zaincash', iqd: 10000, ref: pref, photo: jpg });
+assert.strictEqual(po.status, 'pending');
+await rpc(T, 'admin_sale_resolve', { id: po.id, approve: false, note: 'test cleanup' });
 
 const info = await rpc(T, 'sales_info', {});
 const ids = info.methods.map((m) => m.id);

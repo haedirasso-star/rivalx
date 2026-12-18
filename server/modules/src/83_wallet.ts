@@ -127,8 +127,18 @@ function wlSentToday(nk: nkruntime.Nakama, userId: string): number {
   return objs.length > 0 ? (objs[0].value['sent'] as number) || 0 : 0;
 }
 
-function wlPinHash(nk: nkruntime.Nakama, salt: string, pin: string): string {
-  return nk.sha256Hash(salt + ':' + pin);
+// v2: HMAC with the server's secret key (RIVALX_LEDGER_KEY, kept outside the database), so a
+// leaked database alone is not enough to guess PINs by trying all 4-6 digit numbers.
+function wlPinHash(nk: nkruntime.Nakama, salt: string, pin: string, v?: number): string {
+  var key = bankKeyValue(nk);
+  if (v === 1 || !key) return nk.sha256Hash(salt + ':' + pin);
+  return 'v2:' + nk.base16Encode(nk.hmacSha256Hash(salt + ':' + pin, key));
+}
+
+function wlPinMatches(nk: nkruntime.Nakama, v: { [k: string]: any }, pin: string): boolean {
+  var stored = String(v['pinHash'] || '');
+  if (stored.indexOf('v2:') === 0) return wlPinHash(nk, v['pinSalt'], pin) === stored;
+  return wlPinHash(nk, v['pinSalt'], pin, 1) === stored;
 }
 
 // Checks the PIN, counting wrong tries; five wrong tries lock sending for 15 minutes.
@@ -138,7 +148,17 @@ function wlCheckPin(nk: nkruntime.Nakama, userId: string, pin: string): void {
   if (!v['pinHash']) throw rxError(ERR.FAILED_PRECONDITION, 'w_pin_unset');
   var now = Date.now();
   if (v['pinLockUntil'] && v['pinLockUntil'] > now) throw rxError(ERR.PERMISSION, 'w_pin_locked');
-  if (wlPinHash(nk, v['pinSalt'], String(pin || '')) === v['pinHash']) {
+  if (wlPinMatches(nk, v, String(pin || ''))) {
+    // an old-style PIN is upgraded to the keyed form the first time it is used
+    if (String(v['pinHash']).indexOf('v2:') !== 0 && bankKeyValue(nk)) {
+      v['pinHash'] = wlPinHash(nk, v['pinSalt'], String(pin || ''));
+      v['pinFails'] = 0;
+      v['pinLockUntil'] = 0;
+      try {
+        wlWriteMeta(nk, userId, v, meta.version);
+      } catch (e) {}
+      return;
+    }
     if (v['pinFails']) {
       v['pinFails'] = 0;
       v['pinLockUntil'] = 0;

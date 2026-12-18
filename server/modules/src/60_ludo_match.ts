@@ -82,7 +82,7 @@ function ludoMatchJoin(
     if (rxIndexOf(state.paid, p.userId) === -1) {
       try {
         // Entry fee goes into escrow: it leaves the wallet now and comes back only as a prize or refund.
-        rxEscrow(nk, p.userId, state.stake, { reason: 'escrow', ref: matchId, game: 'ludo' });
+        rxEscrow(nk, p.userId, state.stake, { reason: 'escrow', ref: matchId, game: 'ludo', open: true });
         state.paid.push(p.userId);
       } catch (e) {
         dispatcher.broadcastMessage(OP.ERROR, JSON.stringify({ code: 'insufficient_coins' }), [p]);

@@ -88,7 +88,7 @@ assert.notStrictEqual((await call(P, 'admin_creator_set', { userId: P.userId, on
 await rpc(T, 'admin_creator_set', { userId: P.userId, on: true });
 assert.strictEqual((await rpc(P, 'profile_get')).creator, true);
 assert((await rpc(P, 'sales_info', {})).methods.length > 0);
-const pord = await rpc(P, 'purchase_submit', { method: 'fib', iqd: 50000, ref: 'FIB' + Date.now(), photo: jpg });
+const po = await rpc(P, 'purchase_submit', { method: 'fib', iqd: 50000, ref: 'FIB' + Date.now(), photo: jpg });
 await rpc(T, 'admin_sale_resolve', { id: po.id, approve: true });
 assert.strictEqual((await rpc(P, 'wallet_info')).coins, 50000);
 const fan = await player(`sf_${tag}@rivalx.test`, 'sf_' + tag);

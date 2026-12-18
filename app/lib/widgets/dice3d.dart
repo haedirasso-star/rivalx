@@ -26,7 +26,6 @@ class _V {
 class _M {
   _M(this.m);
   final List<double> m;
-  static _M identity() => _M([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   _V apply(_V v) => _V(m[0] * v.x + m[1] * v.y + m[2] * v.z, m[3] * v.x + m[4] * v.y + m[5] * v.z, m[6] * v.x + m[7] * v.y + m[8] * v.z);
   _V applyT(_V v) => _V(m[0] * v.x + m[3] * v.y + m[6] * v.z, m[1] * v.x + m[4] * v.y + m[7] * v.z, m[2] * v.x + m[5] * v.y + m[8] * v.z);
   _M mul(_M o) {

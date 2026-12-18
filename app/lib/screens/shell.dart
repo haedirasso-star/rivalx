@@ -8,6 +8,7 @@ import '../core/app_state.dart';
 import '../core/config.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../widgets/common.dart' show AuroraBackground;
 import 'arena_screen.dart';
 import 'home_screen.dart';
 import 'play_screen.dart';

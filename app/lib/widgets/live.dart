@@ -124,7 +124,7 @@ class TopPlayers extends StatelessWidget {
           TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: h),
             duration: Duration(milliseconds: 700 + place * 120),
-            curve: Curves.easeOutBack,
+            curve: Curves.easeOutCubic,
             builder: (_, v, __) => Container(
               height: v,
               margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -144,7 +144,7 @@ class TopPlayers extends StatelessWidget {
     return Panel(
       child: Column(children: [
         SizedBox(
-          height: 200,
+          height: 212,
           child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [step(at(1), 2, 60), step(at(0), 1, 84), step(at(2), 3, 44)]),
         ),
         for (var i = 3; i < players.length; i++) ...[

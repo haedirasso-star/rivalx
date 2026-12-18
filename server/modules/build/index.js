@@ -4487,7 +4487,9 @@ function rpcWalletInfo(ctx, logger, nk, payload) {
 }
 function rpcWalletLookup(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
-    rxRequireVerified(nk, userId);
+    // streamers look players up from the dashboard before a gift
+    if (!stIsStaff(nk, userId))
+        rxRequireVerified(nk, userId);
     var req = rxParse(payload);
     wlCount(nk, userId, 'lookups', 1, WL_LOOKUPS_PER_DAY, 'w_too_many');
     var target = wlUserOfId(nk, String(req.walletId || ''));

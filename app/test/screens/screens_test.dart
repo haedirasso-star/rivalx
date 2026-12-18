@@ -190,9 +190,11 @@ void main() {
     await t.tap(find.byKey(const ValueKey('key_9')).last);
     await run(t, 1600);
     await shoot(t, 'receipt');
+    await t.pumpWidget(const SizedBox());
     await t.pumpWidget(host(const ReceiveScreen()));
     await run(t, 400);
     await shoot(t, 'receive');
+    await t.pumpWidget(const SizedBox());
     await t.pumpWidget(host(const PinSetupScreen()));
     await run(t, 300);
     for (final k in ['4', '8', '2']) {

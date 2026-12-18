@@ -288,6 +288,7 @@ const VIEWS = [
   { id: 'matches', label: 'المباريات الجارية', icon: '▶', show: () => has('referee') },
   { id: 'bank', label: 'البنك والعملة', icon: '◈', show: () => true },
   { id: 'gift', label: 'إرسال هدية', icon: '✦', show: () => has('distributor') },
+  { id: 'transfers', label: 'التحويلات والمحافظ', icon: '⇄', show: () => has('treasurer') },
   { id: 'content', label: 'المحتوى والصور', icon: '▦', show: () => has('content') },
   { id: 'team', label: 'فريق الإدارة', icon: '⚿', show: () => has('owner') },
   { id: 'audit', label: 'سجل العمليات', icon: '☰', show: () => has('treasurer') },
@@ -567,21 +568,108 @@ RENDER.bank = async () => {
 RENDER.gift = async () => {
   const me = await call('admin_me');
   $('#main').innerHTML = `
-    <h1>إرسال هدية</h1><p class="sub">للمشاهير والبثوث المباشرة ومنظمي البطولات: ترسل من رصيدك أنت، وليس من احتياطي المنصة.</p>
-    <div class="card" style="max-width:560px"><div class="k">رصيدك</div><div class="v">${fmt(me.coins)}<small>${esc(S.cur)}</small></div></div>
+    <h1>إرسال هدية</h1><p class="sub">للمشاهير والبثوث ومنظمي البطولات: ترسل من رصيدك أنت، وليس من احتياطي المنصة. كل هدية لها وصل برقم عملية.</p>
+    <div class="card" style="max-width:560px"><div class="k">رصيدك</div><div class="v">${fmt(me.coins)}</div></div>
     <div class="card" style="max-width:560px;margin-top:12px">
-      <div class="field"><label>اسم اللاعب أو معرّفه</label><input id="dt" class="ltr"></div>
-      <div class="field"><label>المبلغ (${esc(S.cur)})</label><input id="da" class="ltr" type="number" step="1" min="1"></div>
+      <div class="field"><label>رقم محفظة اللاعب (9 أرقام) أو اسمه</label><input id="dt" class="ltr" inputmode="numeric" placeholder="482913675"></div>
+      <div id="dwho" style="margin:-4px 0 12px"></div>
+      <div class="field"><label>المبلغ</label><input id="da" class="ltr" type="number" step="1" min="1"></div>
       <div class="field"><label>السبب</label><input id="dn" placeholder="مثال: فائز بث تيك توك"></div>
-      <button class="btn" id="dgo">إرسال</button></div>`;
+      <button class="btn" id="dgo">إرسال</button></div>
+    <div id="dreceipt" style="max-width:560px;margin-top:12px"></div>`;
   let rid = reqId('gift');
+  let who = null;
+  const look = async () => {
+    const v = $('#dt').value.replace(/\D/g, '');
+    who = null; $('#dwho').innerHTML = '';
+    if (v.length !== 9) return;
+    try {
+      who = await call('wallet_lookup', { walletId: v });
+      $('#dwho').innerHTML = `<div class="row" style="gap:10px;align-items:center;padding:10px 12px;border:1px solid #10b98166;border-radius:12px;background:#10b98114">
+        <b class="ltr">${esc(who.username)}</b>${who.verified ? '<span class="badge" style="background:#4ca6ff22;color:#4ca6ff">موثّق ✓</span>' : '<span class="badge">غير موثّق</span>'}
+        <span class="mono ltr muted" style="margin-inline-start:auto">ID ${esc(who.walletId)}</span></div>`;
+    } catch (e) { $('#dwho').innerHTML = `<p class="muted" style="color:#ff6b4a">لا توجد محفظة بهذا الرقم</p>`; }
+  };
+  $('#dt').oninput = look;
   $('#dgo').onclick = async () => {
     const amount = Number($('#da').value);
     if (!Number.isInteger(amount) || amount <= 0) return toast('اكتب مبلغاً صحيحاً', true);
-    if (!(await ask(`إرسال ${fmt(amount)} ${S.cur} إلى ${$('#dt').value.trim()}؟`))) return;
-    try { const r = await call('gift_send', { to: $('#dt').value.trim(), amount, note: $('#dn').value.trim(), requestId: rid }); toast(r.duplicate ? 'نُفذت سابقاً' : 'وصلت الهدية'); rid = reqId('gift'); RENDER.gift(); }
-    catch (e) { toast(e.message, true); }
+    const to = $('#dt').value.trim();
+    if (!(await ask(`إرسال ${fmt(amount)} إلى ${who ? who.username + ' (ID ' + who.walletId + ')' : to}؟`))) return;
+    try {
+      const r = await call('gift_send', { to, amount, note: $('#dn').value.trim(), requestId: rid });
+      toast(r.duplicate ? 'نُفذت سابقاً' : 'وصلت الهدية'); rid = reqId('gift');
+      const x = r.receipt || {};
+      await RENDER.gift();
+      if (x.tx) $('#dreceipt').innerHTML = receiptCard(x);
+    } catch (e) { toast(e.message, true); }
   };
+};
+
+function receiptCard(x) {
+  return `<div class="card" style="border-color:#10b98166">
+    <div class="row" style="align-items:center"><b style="color:#10b981">✓ تمت العملية</b><span class="mono ltr" style="margin-inline-start:auto">${esc(x.tx)}</span></div>
+    <div class="v" style="margin:8px 0">${fmt(x.amount)}</div>
+    <table><tbody>
+      <tr><td class="muted">من</td><td class="ltr">${esc(x.from?.username || '')} · ${esc(x.from?.walletId || '')}</td></tr>
+      <tr><td class="muted">إلى</td><td class="ltr">${esc(x.to?.username || '')} · ${esc(x.to?.walletId || '')}</td></tr>
+      <tr><td class="muted">الوقت</td><td class="mono ltr">${when(x.at)}</td></tr>
+      ${x.note ? `<tr><td class="muted">الملاحظة</td><td>${esc(x.note)}</td></tr>` : ''}
+    </tbody></table></div>`;
+}
+
+// Transfers between wallets: the owner's rules, every transfer with its receipt number, freezing.
+RENDER.transfers = async () => {
+  const p = await call('admin_wallet_policy', {});
+  $('#main').innerHTML = `
+    <h1>التحويلات والمحافظ</h1><p class="sub">كل تحويل بين اللاعبين وكل هدية من المشاهير، مع رقم العملية. ومن هنا تتحكم بقواعد التحويل.</p>
+    <div class="card" style="max-width:720px">
+      <h3 style="margin-top:0">قواعد التحويل بين اللاعبين</h3>
+      <label class="row" style="gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="pp" ${p.p2p ? 'checked' : ''}> السماح للاعبين بالتحويل لبعضهم</label>
+      <div class="row" style="gap:12px;flex-wrap:wrap">
+        <div class="field" style="flex:1;min-width:150px"><label>حد التحويل الواحد</label><input id="pm" class="ltr" type="number" min="1" value="${p.perTransferMax}"></div>
+        <div class="field" style="flex:1;min-width:150px"><label>الحد اليومي لكل لاعب</label><input id="pd" class="ltr" type="number" min="1" value="${p.dailyMax}"></div>
+        <div class="field" style="flex:1;min-width:150px"><label>عمر الحساب الأدنى (أيام)</label><input id="pa" class="ltr" type="number" min="0" value="${p.minAccountDays}"></div>
+      </div>
+      <p class="muted" style="margin:4px 0 12px">التحويل المفتوح يسهّل بيع الرصيد خارج التطبيق. الحدود الصغيرة تحمي المنصة. المشاهير يرسلون من صفحة "إرسال هدية" بلا هذه الحدود.</p>
+      <button class="btn" id="psave">حفظ القواعد</button>
+    </div>
+    <div class="card" style="max-width:720px;margin-top:12px">
+      <h3 style="margin-top:0">تجميد محفظة</h3>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input id="fz" class="ltr" placeholder="رقم المحفظة" style="max-width:200px">
+        <input id="fzn" placeholder="السبب" style="flex:1;min-width:160px">
+        <button class="btn" id="fzon">تجميد</button><button class="btn ghost" id="fzoff">فك التجميد</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:16px;gap:8px"><input id="tq" class="ltr" placeholder="رقم عملية، رقم محفظة أو اسم" style="flex:1;max-width:360px"><button class="btn" id="tgo">بحث</button></div>
+    <div id="tres" style="margin-top:12px"></div>`;
+  $('#psave').onclick = async () => {
+    try {
+      await call('admin_wallet_policy', { set: { p2p: $('#pp').checked, perTransferMax: Number($('#pm').value), dailyMax: Number($('#pd').value), minAccountDays: Number($('#pa').value) } });
+      toast('حُفظت القواعد');
+    } catch (e) { toast(e.message || e, true); }
+  };
+  const freeze = async (on) => {
+    const id = $('#fz').value.replace(/\D/g, '');
+    if (id.length !== 9) return toast('اكتب رقم محفظة من 9 أرقام', true);
+    if (!(await ask(on ? `تجميد المحفظة ${id}؟ لن تستطيع الإرسال أو الاستلام.` : `فك تجميد المحفظة ${id}؟`))) return;
+    try { await call('admin_wallet_freeze', { walletId: id, frozen: on, note: $('#fzn').value.trim() }); toast(on ? 'جُمّدت' : 'فُك التجميد'); } catch (e) { toast(e.message || e, true); }
+  };
+  $('#fzon').onclick = () => freeze(true); $('#fzoff').onclick = () => freeze(false);
+  const run = async () => {
+    const r = await call('admin_transfers', { q: $('#tq').value.trim() });
+    const list = r.items || [];
+    if (!list.length) { $('#tres').innerHTML = '<div class="card"><p class="muted">لا توجد تحويلات.</p></div>'; return; }
+    $('#tres').innerHTML = `<div class="card"><table><thead><tr><th>رقم العملية</th><th>النوع</th><th>من</th><th>إلى</th><th>المبلغ</th><th>الملاحظة</th><th>الوقت</th></tr></thead><tbody>
+      ${list.map((x) => `<tr><td class="mono ltr">${esc(x.tx)}</td><td>${x.kind === 'gift' ? '<span class="badge" style="background:#f5c45122;color:#f5c451">هدية مشهور</span>' : '<span class="badge">تحويل</span>'}</td>
+        <td class="ltr">${esc(x.from.username)}<div class="muted mono">${esc(x.from.walletId)}</div></td>
+        <td class="ltr">${esc(x.to.username)}<div class="muted mono">${esc(x.to.walletId)}</div></td>
+        <td class="mono ltr"><b>${fmt(x.amount)}</b></td><td>${esc(x.note || '')}</td><td class="mono ltr muted">${when(x.at)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  };
+  $('#tgo').onclick = run; $('#tq').onkeydown = (e) => e.key === 'Enter' && run();
+  run();
 };
 
 // Content
@@ -797,6 +885,14 @@ const DEMO = (() => {
   const me = { userId: uid(999), username: 'rivalx_owner', email: 'haedirasso@gmail.com', staff: true, roles: ['owner'], coins: 5000 };
   const content = {"currency":{"code":"UT","name_ar":"يو تي","name_en":"UT"},"feePercent":10,"banners":[{"image":"content/games/pubgm/background.jpg","title_ar":"تحدَّ أي لاعب في العالم","title_en":"Challenge anyone, anywhere","link":"game:pubgm"},{"image":"content/games/pool8/background.jpg","title_ar":"بليارد 8: الضربة الأخيرة لك","title_en":"8 Ball: take the last shot","link":"game:pool8"}],"games":[{"id":"pubgm","name_ar":"ببجي موبايل","name_en":"PUBG Mobile","type":"challenge","enabled":true,"icon":"content/games/pubgm/icon.png","poster":"content/games/pubgm/poster.jpg","banner":"content/games/pubgm/background.jpg","modes":[{"id":"tdm_1v1","name_ar":"مستودع 1 ضد 1","name_en":"TDM 1v1","players":2},{"id":"tdm_2v2","name_ar":"فريق 2 ضد 2","name_en":"TDM 2v2","players":4},{"id":"tdm_4v4","name_ar":"فريق 4 ضد 4","name_en":"TDM 4v4","players":8}],"stakes":[50,100,250,500,1000],"description_ar":"واجه لاعباً حقيقياً في ببجي موبايل على مبلغ تحدده أنت. المباراة تُلعب داخل ببجي، و RivalX تحجز المبلغ وتحكم بالنتيجة.","description_en":"Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.","العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.","Play Team Deathmatch with the player count you chose.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]},{"id":"cs2","name_ar":"كاونتر سترايك 2","name_en":"Counter-Strike 2","type":"challenge","enabled":true,"icon":"content/games/cs2/icon.png","poster":"content/games/cs2/poster.jpg","banner":"content/games/cs2/background.jpg","modes":[{"id":"duel_1v1","name_ar":"مواجهة 1 ضد 1","name_en":"Duel 1v1","players":2},{"id":"wingman_2v2","name_ar":"وينغمان 2 ضد 2","name_en":"Wingman 2v2","players":4},{"id":"comp_5v5","name_ar":"تنافسي 5 ضد 5","name_en":"Competitive 5v5","players":10}],"stakes":[50,100,250,500,1000],"description_ar":"تحدَّ لاعباً أو فريقاً في كاونتر سترايك 2 على الكمبيوتر. الأفضل يأخذ الجائزة.","description_en":"Challenge a player or a team in Counter-Strike 2 on PC. The better side takes the prize.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.","اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.","Agree on the map and number of rounds in the chat before you start.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]},{"id":"pool8","name_ar":"بليارد 8","name_en":"8 Ball Pool","type":"challenge","enabled":true,"icon":"content/games/pool8/icon.png","poster":"content/games/pool8/poster.jpg","banner":"content/games/pool8/background.jpg","modes":[{"id":"match_1v1","name_ar":"مباراة واحدة 1 ضد 1","name_en":"Single frame 1v1","players":2},{"id":"best_of_3","name_ar":"أفضل من 3","name_en":"Best of 3","players":2}],"stakes":[50,100,250,500,1000],"description_ar":"مباراة بليارد 8 كرات ضد خصم حقيقي. دقة الضربة هي كل شيء.","description_en":"An 8 Ball Pool match against a real opponent. Every shot counts.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أضف خصمك صديقاً في اللعبة بالـ ID الظاهر في التحدي، ثم ادعه إلى مباراة \"العب مع صديق\".","في وضع \"أفضل من 3\" من يفوز بمباراتين أولاً هو الفائز.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Add your opponent in the game with the ID shown in the challenge, then invite them to a \"Play with friends\" match.","In Best of 3, the first to win two frames wins.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]},{"id":"cards51","name_ar":"ورق 51","name_en":"Cards 51","type":"challenge","enabled":true,"icon":"content/games/cards51/icon.png","poster":"content/games/cards51/poster.jpg","banner":"content/games/cards51/background.jpg","modes":[{"id":"duo_1v1","name_ar":"1 ضد 1","name_en":"1v1","players":2},{"id":"team_2v2","name_ar":"فريق 2 ضد 2","name_en":"Team 2v2","players":4}],"stakes":[50,100,250,500,1000],"description_ar":"لعبة 51 الشهيرة ضد لاعبين حقيقيين: نزّل أوراقك أولاً واربح الجولة.","description_en":"The classic 51 rummy against real players: lay down your cards first and win the round.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أنشئ طاولة خاصة في تطبيق 51 الذي تتفقان عليه، وأرسل رابط الطاولة أو رقمها في المحادثة.","اتفقا على عدد الجولات قبل البدء؛ صاحب أقل نقاط في النهاية هو الفائز.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Create a private table in the 51 app you agree on and share its link or number in the chat.","Agree on the number of rounds first; the lowest score at the end wins.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]}]};
   let version = 'v1';
+  const walletOf = (u) => String(400000000 + parseInt(u.userId.slice(-4), 10) * 7919);
+  const walletUser = (id) => users.find((u) => walletOf(u) === String(id || '').replace(/\D/g, ''));
+  const policy = { p2p: true, perTransferMax: 1000, dailyMax: 3000, minAccountDays: 1 };
+  const transfers = [
+    { tx: 'RX5180023417', kind: 'gift', at: now - 2 * H, amount: 500, note: 'فائز بث تيك توك', from: { username: 'streamer_abbas', walletId: '911204563' }, to: { username: 'zaid_iq', walletId: walletOf(users[0]) } },
+    { tx: 'RX5180019008', kind: 'transfer', at: now - 5 * H, amount: 120, note: 'مبروك', from: { username: 'sara.k', walletId: walletOf(users[1]) }, to: { username: 'omar77', walletId: walletOf(users[2]) } },
+    { tx: 'RX5179981265', kind: 'transfer', at: now - 26 * H, amount: 300, note: '', from: { username: 'omar77', walletId: walletOf(users[2]) }, to: { username: 'noor_cs', walletId: walletOf(users[4]) } },
+  ];
   const ch = (n, game, a, b, stake, status, extra) => Object.assign({ id: 'ch-' + n, game, mode: '', stake, prize: stake * 2 - stake * 2 / 10, status,
     creator: { userId: users[a].userId, username: users[a].username }, opponent: b == null ? null : { userId: users[b].userId, username: users[b].username },
     createdAt: now - n * 2.3 * H, reports: null, winnerId: null, resolvedBy: null }, extra || {});
@@ -866,7 +962,12 @@ const DEMO = (() => {
       c.resolvedBy = 'referee'; return {};
     },
     admin_matches: () => ({ matches: [] }),
-    gift_send: (b) => { const u = find(b.to) || fail('no account'); if (b.amount > me.coins) fail('not enough coins'); me.coins -= b.amount; u.coins += b.amount; log({ kind: 'distributor_gift', username: u.username, amount: b.amount, note: b.note }); return {}; },
+    gift_send: (b) => { const u = find(b.to) || walletUser(b.to) || fail('no account'); if (b.amount > me.coins) fail('not enough coins'); me.coins -= b.amount; u.coins += b.amount; log({ kind: 'distributor_gift', username: u.username, amount: b.amount, note: b.note });
+      const x = { tx: 'RX' + String(Date.now()).slice(-10), kind: 'gift', at: Date.now(), amount: b.amount, note: b.note, from: { username: me.username, walletId: '100200300' }, to: { username: u.username, walletId: walletOf(u) } }; transfers.unshift(x); return { receipt: x }; },
+    wallet_lookup: (b) => { const u = walletUser(b.walletId) || fail('w_not_found'); return { walletId: walletOf(u), username: u.username, avatar: '', verified: u.emailVerified }; },
+    admin_wallet_policy: (b) => { if (b.set) Object.assign(policy, b.set); return policy; },
+    admin_transfers: (b) => ({ items: transfers.filter((x) => !b.q || JSON.stringify(x).toLowerCase().includes(b.q.toLowerCase())) }),
+    admin_wallet_freeze: (b) => ({ ok: true, frozen: b.frozen }),
     staff_list: () => ({ staff: team, roles: ['owner', 'treasurer', 'referee', 'distributor', 'content'] }),
     staff_save: (b) => { if (!b.roles.length) fail('choose at least one role'); let m = team.find((x) => x.email === b.email); let c = '';
       if (!m) { m = { email: b.email, name: b.name, roles: b.roles, active: false, disabled: false, userId: '', coins: 0 }; team.push(m); c = code(); } else m.roles = b.roles;

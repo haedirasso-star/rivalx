@@ -184,6 +184,7 @@ class _SendScreenState extends State<SendScreen> {
     final receipt = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: false,
       backgroundColor: Colors.transparent,
       builder: (_) => AppScope(
         state: app,
@@ -357,9 +358,8 @@ class _RecipientCard extends StatelessWidget {
 }
 
 class _NumPad extends StatelessWidget {
-  const _NumPad({required this.onKey, this.extra});
+  const _NumPad({required this.onKey});
   final void Function(String) onKey;
-  final Widget? extra;
   @override
   Widget build(BuildContext context) {
     Widget key(String k) => Expanded(
@@ -386,7 +386,7 @@ class _NumPad extends StatelessWidget {
             ['7', '8', '9'],
           ])
             Row(children: [for (final k in row) key(k)]),
-          Row(children: [Expanded(child: extra ?? const SizedBox()), key('0'), key('<')]),
+          Row(children: [const Expanded(child: SizedBox()), key('0'), key('<')]),
         ]),
       ),
     );

@@ -92,7 +92,8 @@ function rpcBankIntegrity(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
   // every signed ledger entry (the newest 20,000) must still match its signature
   var sig = { keySet: !!bankKeyValue(nk), checked: 0, unsigned: 0, bad: [] as { [k: string]: any }[] };
   if (sig.keySet) {
-    var led = nk.sqlQuery('SELECT id, user_id, changeset, metadata, create_time FROM wallet_ledger ORDER BY create_time DESC LIMIT 20000', []);
+    // jsonb read as text: the runtime returns raw jsonb columns as bytes
+    var led = nk.sqlQuery('SELECT id::text AS id, user_id::text AS user_id, changeset::text AS changeset, metadata::text AS metadata FROM wallet_ledger ORDER BY create_time DESC LIMIT 20000', []);
     for (var r = 0; r < led.length; r++) {
       var cs: any = led[r]['changeset'];
       var md: any = led[r]['metadata'];

@@ -5,9 +5,11 @@ import 'package:audioplayers/audioplayers.dart';
 /// Short table sounds. A few low-latency players are reused round-robin so quick
 /// moves never cut each other off.
 class DominoSfx {
-  final List<AudioPlayer> _players = List.generate(4, (_) => AudioPlayer());
+  /// Tests have no sound device; they switch this off before building a table.
+  static bool silent = false;
+  final List<AudioPlayer> _players = silent ? <AudioPlayer>[] : List.generate(4, (_) => AudioPlayer());
   int _next = 0;
-  bool enabled = true;
+  bool enabled = !silent;
 
   DominoSfx() {
     for (final p in _players) {
@@ -17,7 +19,7 @@ class DominoSfx {
   }
 
   void play(String name, {double volume = 1}) {
-    if (!enabled) return;
+    if (!enabled || _players.isEmpty) return;
     final p = _players[_next];
     _next = (_next + 1) % _players.length;
     unawaited(p.play(AssetSource(name.startsWith('tw_') || name.startsWith('cd_') ? 'audio/$name.wav' : 'audio/dom_$name.wav'), volume: volume).catchError((_) {}));

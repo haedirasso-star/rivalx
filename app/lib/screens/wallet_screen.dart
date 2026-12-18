@@ -175,7 +175,7 @@ class _BalanceCardState extends State<_BalanceCard> with SingleTickerProviderSta
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(28),
-          boxShadow: [BoxShadow(color: const Color(0xFF10B981).withAlpha(70), blurRadius: 40, offset: const Offset(0, 18))],
+          boxShadow: [BoxShadow(color: const Color(0xFF10B981).withAlpha(45), blurRadius: 30, spreadRadius: -8, offset: const Offset(0, 12))],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(28),
@@ -221,7 +221,7 @@ class _BalanceCardState extends State<_BalanceCard> with SingleTickerProviderSta
                 ),
                 // how the balance moved
                 if (widget.history.length > 2)
-                  Positioned(left: 0, right: 0, bottom: 0, height: 70, child: CustomPaint(painter: _Spark(widget.history))),
+                  Positioned(left: 0, right: 14, bottom: 8, height: 44, child: Opacity(opacity: 0.55, child: CustomPaint(painter: _Spark(widget.history)))),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

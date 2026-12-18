@@ -144,7 +144,7 @@ class TopPlayers extends StatelessWidget {
     return Panel(
       child: Column(children: [
         SizedBox(
-          height: 212,
+          height: 244,
           child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [step(at(1), 2, 60), step(at(0), 1, 84), step(at(2), 3, 44)]),
         ),
         for (var i = 3; i < players.length; i++) ...[

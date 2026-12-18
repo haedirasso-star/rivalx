@@ -13,6 +13,7 @@ import 'package:rivalx/core/app_state.dart';
 import 'package:rivalx/core/i18n.dart';
 import 'package:rivalx/core/theme.dart';
 import 'package:rivalx/discs/discs_screen.dart';
+import 'package:rivalx/domino/sfx.dart';
 import 'package:rivalx/screens/home_screen.dart';
 import 'package:rivalx/screens/profile_screen.dart';
 import 'package:rivalx/screens/wallet_screen.dart';
@@ -102,6 +103,7 @@ Future<void> run(WidgetTester t, int ms) async {
 
 void main() {
   setUpAll(loadFonts);
+  DominoSfx.silent = true;
   // there is no sound device in tests: answer the audio plugin's calls quietly
   setUp(() {
     final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

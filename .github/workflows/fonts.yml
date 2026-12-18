@@ -1,0 +1,24 @@
+name: Bundle the fonts (one time)
+# Puts Cairo (variable weight) and Lalezar inside the app, so text looks right offline and in
+# tests. Run once from Actions; it commits the files to main.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fonts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and commit
+        run: |
+          mkdir -p app/assets/fonts
+          curl -sfL -o app/assets/fonts/Cairo-Variable.ttf "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf"
+          curl -sfL -o app/assets/fonts/Lalezar-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/lalezar/Lalezar-Regular.ttf"
+          curl -sfL -o app/assets/fonts/OFL-Cairo.txt "https://github.com/google/fonts/raw/main/ofl/cairo/OFL.txt"
+          curl -sfL -o app/assets/fonts/OFL-Lalezar.txt "https://github.com/google/fonts/raw/main/ofl/lalezar/OFL.txt"
+          ls -la app/assets/fonts
+          git config user.name "haedirasso-star"; git config user.email "haedirasso-star@users.noreply.github.com"
+          git add app/assets/fonts
+          git commit -qm "Bundle Cairo and Lalezar fonts (SIL Open Font License)" || echo "nothing new"
+          git push -q

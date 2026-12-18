@@ -2,7 +2,6 @@ import 'dart:ui' show FontFeature;
 
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// RivalX design tokens: a deep night base, warm flare for play and gold for UT.
 class RxColors {
@@ -45,20 +44,30 @@ const rxCardShadow = [BoxShadow(color: Color(0x66000000), blurRadius: 18, offset
 class RxText {
   /// Big condensed numbers and the wordmark (Latin digits and letters).
   static TextStyle score(double size, {Color color = RxColors.bone}) =>
-      GoogleFonts.anton(fontSize: size, color: color, height: 1.0, letterSpacing: 0.5);
+      TextStyle(fontFamily: 'Anton', fontSize: size, color: color, height: 1.0, letterSpacing: 0.5);
 
   /// Headlines: Lalezar has the bold, hand-cut feel of game titles in Arabic and Latin.
   static TextStyle display(double size, {Color color = RxColors.bone, FontWeight weight = FontWeight.w800}) =>
-      size >= 17 ? GoogleFonts.lalezar(fontSize: size, color: color, height: 1.2) : GoogleFonts.cairo(fontSize: size, color: color, fontWeight: weight, height: 1.25);
+      size >= 17 ? TextStyle(fontFamily: 'Lalezar', fontSize: size, color: color, height: 1.2) : _cairo(size, color, weight, 1.25);
 
   static TextStyle body(double size, {Color color = RxColors.bone, FontWeight weight = FontWeight.w400}) =>
-      GoogleFonts.cairo(fontSize: size, color: color, fontWeight: weight == FontWeight.w400 ? FontWeight.w500 : weight, height: 1.45);
+      _cairo(size, color, weight == FontWeight.w400 ? FontWeight.w500 : weight, 1.45);
 
   /// Numbers that do not jump while counting.
   static TextStyle mono(double size, {Color color = RxColors.bone, FontWeight weight = FontWeight.w700}) =>
-      GoogleFonts.cairo(fontSize: size, color: color, fontWeight: FontWeight.w800, height: 1.1, fontFeatures: const [FontFeature.tabularFigures()]);
+      _cairo(size, color, FontWeight.w800, 1.1).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
-  static TextStyle label({Color color = RxColors.muted}) => GoogleFonts.cairo(fontSize: 12.5, color: color, fontWeight: FontWeight.w700);
+  static TextStyle label({Color color = RxColors.muted}) => _cairo(12.5, color, FontWeight.w700, null);
+
+  /// Cairo is bundled as one variable font: the weight is set on its "wght" axis.
+  static TextStyle _cairo(double size, Color color, FontWeight weight, double? height) => TextStyle(
+        fontFamily: 'Cairo',
+        fontSize: size,
+        color: color,
+        height: height,
+        fontWeight: weight,
+        fontVariations: [FontVariation('wght', weight.value.toDouble())],
+      );
 }
 
 ThemeData buildTheme() {
@@ -77,7 +86,7 @@ ThemeData buildTheme() {
     splashFactory: InkRipple.splashFactory,
   );
   return base.copyWith(
-    textTheme: GoogleFonts.cairoTextTheme(base.textTheme).apply(bodyColor: RxColors.bone, displayColor: RxColors.bone),
+    textTheme: base.textTheme.apply(fontFamily: 'Cairo', bodyColor: RxColors.bone, displayColor: RxColors.bone),
     // swipe from the edge to go back, on Android as on iPhone
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
       TargetPlatform.android: CupertinoPageTransitionsBuilder(),

@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:rivalx/cards/controller.dart';
 import 'package:rivalx/cards/table_screen.dart';
 import 'package:rivalx/core/app_state.dart';
@@ -25,15 +24,10 @@ Future<void> _font(String family, String path) async {
 }
 
 Future<void> loadFonts() async {
-  GoogleFonts.config.allowRuntimeFetching = false;
   await _font('Anton', 'assets/fonts/Anton-Regular.ttf');
-  // google_fonts asks for families named like "Cairo_700"
-  for (final v in ['regular', '100', '200', '300', '500', '600', '700', '800', '900']) {
-    await _font('Cairo_$v', 'test/fonts/Cairo.ttf');
-  }
-  await _font('Lalezar_regular', 'test/fonts/Lalezar.ttf');
-  await _font('Anton_regular', 'assets/fonts/Anton-Regular.ttf');
-  await _font('Roboto', 'test/fonts/Cairo.ttf');
+  await _font('Cairo', 'assets/fonts/Cairo-Variable.ttf');
+  await _font('Lalezar', 'assets/fonts/Lalezar-Regular.ttf');
+  await _font('Roboto', 'assets/fonts/Cairo-Variable.ttf');
   await _font('MaterialIcons', 'test/fonts/MaterialIcons.otf');
 }
 
@@ -72,25 +66,25 @@ void main() {
     await shoot(t, 'tawla_start');
     // play a few turns: I roll and play the first legal moves, the computer answers
     for (var turn = 0; turn < 3; turn++) {
-      final v = c.view!;
+      final v = c.view;
       if (v.myTurn && v.phase == 'roll') {
         c.roll();
         await run(t, 1500);
         if (turn == 0) await shoot(t, 'tawla_dice');
         var guard = 0;
-        while (c.view!.myTurn && c.view!.phase == 'move' && c.view!.legal.isNotEmpty && guard++ < 6) {
-          final m = c.view!.legal.first;
+        while (c.view.myTurn && c.view.phase == 'move' && c.view.legal.isNotEmpty && guard++ < 6) {
+          final m = c.view.legal.first;
           c.move(m.from, m.to);
           await run(t, 500);
         }
-        if (c.view!.phase == 'confirm') c.done();
+        if (c.view.phase == 'confirm') c.done();
       }
       // the computer's turn (it thinks in the background)
-      for (var w = 0; w < 30 && !(c.view!.myTurn) && c.result == null; w++) {
+      for (var w = 0; w < 30 && !(c.view.myTurn) && c.result == null; w++) {
         await t.runAsync(() => Future.delayed(const Duration(milliseconds: 120)));
         await run(t, 1200);
       }
-      expect(c.view!.myTurn || c.result != null, true, reason: 'the computer must finish its turn');
+      expect(c.view.myTurn || c.result != null, true, reason: 'the computer must finish its turn');
     }
     await shoot(t, 'tawla_after');
     await t.pumpWidget(const SizedBox());

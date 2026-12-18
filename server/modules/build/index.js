@@ -3952,6 +3952,7 @@ function rpcProfileGet(ctx, logger, nk, payload) {
         out.email = acc.email;
         out.emailVerified = priv['emailVerified'] === true;
         out.phone = priv['phone'] || '';
+        out.walletId = wlEnsureId(nk, userId);
     }
     return JSON.stringify(out);
 }
@@ -4008,6 +4009,8 @@ function rpcWalletLedger(ctx, logger, nk, payload) {
             game: list[i].metadata['game'] || '',
             ref: list[i].metadata['ref'] || '',
             note: list[i].metadata['note'] || '',
+            tx: list[i].metadata['tx'] || '',
+            with: (list[i].changeset[RX.CURRENCY] || 0) < 0 ? list[i].metadata['toName'] || '' : list[i].metadata['fromName'] || '',
             at: list[i].createTime,
         });
     }
@@ -4257,6 +4260,410 @@ function rpcEmailVerify(ctx, logger, nk, payload) {
     axSaveAccount(nk, userId, a.value, a.version);
     return JSON.stringify({ emailVerified: true });
 }
+// Wallets: a 9-digit wallet number for every player, a PIN that guards sending, transfers between
+// wallets by number, and a receipt for every transfer.
+//
+// The owner sells balance to streamers and celebrities (outside the app); they give it to their
+// followers from the dashboard. Players can also send to each other, within the limits the owner
+// sets in the dashboard (on/off, per transfer, per day, account age). Nothing is ever paid out.
+//
+// Errors carry short codes (w_...) the app turns into words.
+var WL_META = 'rx_wallet';
+var WL_IDS = 'rx_wallet_ids';
+var WL_TX = 'rx_tx';
+var WL_TX_LOG = 'rx_tx_log';
+var WL_DAY = 'rx_wallet_day';
+var WL_PIN_TRIES = 5;
+var WL_PIN_LOCK_MS = 15 * 60 * 1000;
+var WL_LOOKUPS_PER_DAY = 300;
+var WL_POLICY_DEFAULT = { p2p: true, perTransferMax: 1000, dailyMax: 3000, minAccountDays: 1 };
+function wlPolicy(nk) {
+    var p = {};
+    try {
+        var objs = nk.storageRead([{ collection: 'admin', key: 'wallet_policy', userId: RX.SYSTEM_USER }]);
+        if (objs.length > 0)
+            p = objs[0].value;
+    }
+    catch (e) { }
+    return {
+        p2p: p['p2p'] === undefined ? WL_POLICY_DEFAULT.p2p : p['p2p'] === true,
+        perTransferMax: p['perTransferMax'] > 0 ? Math.floor(p['perTransferMax']) : WL_POLICY_DEFAULT.perTransferMax,
+        dailyMax: p['dailyMax'] > 0 ? Math.floor(p['dailyMax']) : WL_POLICY_DEFAULT.dailyMax,
+        minAccountDays: p['minAccountDays'] >= 0 ? Math.floor(p['minAccountDays']) : WL_POLICY_DEFAULT.minAccountDays,
+    };
+}
+function wlMeta(nk, userId) {
+    var objs = nk.storageRead([{ collection: WL_META, key: 'meta', userId: userId }]);
+    if (objs.length > 0)
+        return { value: objs[0].value, version: objs[0].version };
+    return { value: {}, version: '*' };
+}
+function wlWriteMeta(nk, userId, value, version) {
+    nk.storageWrite([{ collection: WL_META, key: 'meta', userId: userId, value: value, version: version, permissionRead: 0, permissionWrite: 0 }]);
+}
+function wlDigit(nk, min) {
+    return rxRandomInt(nk, min, 9);
+}
+// The player's wallet number, made on first use. Unique: the number is claimed in an index
+// first, so two players can never hold the same one.
+function wlEnsureId(nk, userId) {
+    var meta = wlMeta(nk, userId);
+    if (meta.value['walletId'])
+        return meta.value['walletId'];
+    for (var attempt = 0; attempt < 8; attempt++) {
+        var id = String(wlDigit(nk, 1));
+        for (var i = 0; i < 8; i++)
+            id += String(wlDigit(nk, 0));
+        try {
+            nk.storageWrite([{ collection: WL_IDS, key: id, userId: RX.SYSTEM_USER, value: { userId: userId }, version: '*', permissionRead: 0, permissionWrite: 0 }]);
+        }
+        catch (e) {
+            continue; // taken
+        }
+        meta.value['walletId'] = id;
+        try {
+            wlWriteMeta(nk, userId, meta.value, meta.version);
+            return id;
+        }
+        catch (e) {
+            // someone else just gave this player a number: keep theirs, free ours
+            nk.storageDelete([{ collection: WL_IDS, key: id, userId: RX.SYSTEM_USER }]);
+            var again = wlMeta(nk, userId);
+            if (again.value['walletId'])
+                return again.value['walletId'];
+        }
+    }
+    throw rxError(ERR.ABORTED, 'busy, try again');
+}
+function wlUserOfId(nk, walletId) {
+    var id = String(walletId || '').replace(/\D/g, '');
+    if (!/^[1-9][0-9]{8}$/.test(id))
+        return null;
+    var objs = nk.storageRead([{ collection: WL_IDS, key: id, userId: RX.SYSTEM_USER }]);
+    return objs.length > 0 ? objs[0].value['userId'] : null;
+}
+// What the sender sees about the person they are sending to.
+function wlCard(nk, userId) {
+    var acc = nk.accountGetId(userId);
+    return {
+        userId: userId,
+        walletId: wlEnsureId(nk, userId),
+        username: acc.user.username,
+        avatar: acc.user.avatarUrl || '',
+        verified: axIsVerified(nk, userId),
+        since: acc.user.createTime,
+    };
+}
+function wlDayKey() {
+    return new Date().toISOString().substr(0, 10);
+}
+// Adds to a per-user counter for today, refusing past `cap`.
+function wlCount(nk, userId, field, amount, cap, code) {
+    var key = wlDayKey();
+    for (var attempt = 0; attempt < 5; attempt++) {
+        var objs = nk.storageRead([{ collection: WL_DAY, key: key, userId: userId }]);
+        var v = objs.length > 0 ? objs[0].value : {};
+        var used = v[field] || 0;
+        if (used + amount > cap)
+            throw rxError(ERR.FAILED_PRECONDITION, code);
+        v[field] = used + amount;
+        try {
+            nk.storageWrite([{ collection: WL_DAY, key: key, userId: userId, value: v, version: objs.length > 0 ? objs[0].version : '*', permissionRead: 0, permissionWrite: 0 }]);
+            return used + amount;
+        }
+        catch (e) { }
+    }
+    throw rxError(ERR.ABORTED, 'busy, try again');
+}
+function wlSentToday(nk, userId) {
+    var objs = nk.storageRead([{ collection: WL_DAY, key: wlDayKey(), userId: userId }]);
+    return objs.length > 0 ? objs[0].value['sent'] || 0 : 0;
+}
+function wlPinHash(nk, salt, pin) {
+    return nk.sha256Hash(salt + ':' + pin);
+}
+// Checks the PIN, counting wrong tries; five wrong tries lock sending for 15 minutes.
+function wlCheckPin(nk, userId, pin) {
+    var meta = wlMeta(nk, userId);
+    var v = meta.value;
+    if (!v['pinHash'])
+        throw rxError(ERR.FAILED_PRECONDITION, 'w_pin_unset');
+    var now = Date.now();
+    if (v['pinLockUntil'] && v['pinLockUntil'] > now)
+        throw rxError(ERR.PERMISSION, 'w_pin_locked');
+    if (wlPinHash(nk, v['pinSalt'], String(pin || '')) === v['pinHash']) {
+        if (v['pinFails']) {
+            v['pinFails'] = 0;
+            v['pinLockUntil'] = 0;
+            try {
+                wlWriteMeta(nk, userId, v, meta.version);
+            }
+            catch (e) { }
+        }
+        return;
+    }
+    v['pinFails'] = (v['pinFails'] || 0) + 1;
+    if (v['pinFails'] >= WL_PIN_TRIES) {
+        v['pinFails'] = 0;
+        v['pinLockUntil'] = now + WL_PIN_LOCK_MS;
+    }
+    try {
+        wlWriteMeta(nk, userId, v, meta.version);
+    }
+    catch (e) { }
+    throw rxError(ERR.PERMISSION, v['pinLockUntil'] > now ? 'w_pin_locked' : 'w_pin_wrong');
+}
+function wlTxId(nk) {
+    var id = 'RX';
+    for (var i = 0; i < 10; i++)
+        id += String(rxRandomInt(nk, 0, 9));
+    return id;
+}
+// Moves the coins, writes the receipt and tells the receiver. Shared by player transfers and
+// streamer gifts from the dashboard.
+function wlMove(nk, fromId, toId, amount, note, kind, requestId) {
+    var from = wlCard(nk, fromId);
+    var to = wlCard(nk, toId);
+    var txId = wlTxId(nk);
+    var at = Date.now();
+    var meta = { reason: kind, tx: txId, note: note, fromName: from.username, toName: to.username, fromWallet: from.walletId, toWallet: to.walletId, requestId: requestId };
+    try {
+        bankMove(nk, [{ from: fromId, to: toId, amount: amount }], meta);
+    }
+    catch (e) {
+        throw rxError(ERR.FAILED_PRECONDITION, 'w_not_enough');
+    }
+    var receipt = {
+        tx: txId,
+        kind: kind,
+        at: at,
+        amount: amount,
+        note: note,
+        from: { userId: from.userId, walletId: from.walletId, username: from.username, avatar: from.avatar },
+        to: { userId: to.userId, walletId: to.walletId, username: to.username, avatar: to.avatar, verified: to.verified },
+        senderBalanceAfter: rxBalance(nk, fromId),
+    };
+    var logKey = String(9999999999999 - at) + '_' + txId;
+    nk.storageWrite([
+        { collection: WL_TX, key: txId, userId: RX.SYSTEM_USER, value: receipt, permissionRead: 0, permissionWrite: 0 },
+        { collection: WL_TX_LOG, key: logKey, userId: RX.SYSTEM_USER, value: receipt, permissionRead: 0, permissionWrite: 0 },
+    ]);
+    try {
+        nk.notificationSend(toId, 'coins', { amount: amount, kind: kind, note: note, from: from.username, tx: txId }, RX.NOTIFY_COINS_RECEIVED, null, true);
+    }
+    catch (e) { }
+    return receipt;
+}
+// What a reader may see of a receipt: the sender's balance stays the sender's.
+function wlReceiptFor(receipt, viewer, staff) {
+    var out = {};
+    for (var k in receipt)
+        out[k] = receipt[k];
+    if (!staff && receipt['from']['userId'] !== viewer)
+        delete out['senderBalanceAfter'];
+    out['direction'] = receipt['from']['userId'] === viewer ? 'out' : receipt['to']['userId'] === viewer ? 'in' : '';
+    return out;
+}
+function wlFrozen(nk, userId) {
+    return wlMeta(nk, userId).value['frozen'] === true;
+}
+// ---- player RPCs ----
+// My wallet: number, whether a PIN is set, today's sending room and the rules.
+function rpcWalletInfo(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var meta = wlMeta(nk, userId).value;
+    var p = wlPolicy(nk);
+    return JSON.stringify({
+        walletId: wlEnsureId(nk, userId),
+        hasPin: !!meta['pinHash'],
+        pinLocked: meta['pinLockUntil'] > Date.now(),
+        frozen: meta['frozen'] === true,
+        coins: rxBalance(nk, userId),
+        p2p: p.p2p,
+        perTransferMax: p.perTransferMax,
+        dailyMax: p.dailyMax,
+        sentToday: wlSentToday(nk, userId),
+    });
+}
+function rpcWalletLookup(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    rxRequireVerified(nk, userId);
+    var req = rxParse(payload);
+    wlCount(nk, userId, 'lookups', 1, WL_LOOKUPS_PER_DAY, 'w_too_many');
+    var target = wlUserOfId(nk, String(req.walletId || ''));
+    if (!target || stIsStaff(nk, target))
+        throw rxError(ERR.NOT_FOUND, 'w_not_found');
+    if (target === userId)
+        throw rxError(ERR.INVALID, 'w_self');
+    var card = wlCard(nk, target);
+    delete card['userId'];
+    return JSON.stringify(card);
+}
+// Sets the PIN (4 to 6 digits). Changing it needs the old one.
+function rpcWalletPinSet(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var req = rxParse(payload);
+    var pin = String(req.pin || '');
+    if (!/^[0-9]{4,6}$/.test(pin))
+        throw rxError(ERR.INVALID, 'w_pin_format');
+    if (/^(\d)\1+$/.test(pin) || '0123456789'.indexOf(pin) !== -1 || '9876543210'.indexOf(pin) !== -1)
+        throw rxError(ERR.INVALID, 'w_pin_weak');
+    var meta = wlMeta(nk, userId);
+    if (meta.value['pinHash'])
+        wlCheckPin(nk, userId, String(req.oldPin || ''));
+    meta = wlMeta(nk, userId);
+    var salt = nk.uuidv4();
+    meta.value['pinSalt'] = salt;
+    meta.value['pinHash'] = wlPinHash(nk, salt, pin);
+    meta.value['pinFails'] = 0;
+    meta.value['pinLockUntil'] = 0;
+    meta.value['pinSetAt'] = Date.now();
+    if (!meta.value['walletId'])
+        meta.value['walletId'] = wlEnsureId(nk, userId);
+    try {
+        wlWriteMeta(nk, userId, meta.value, meta.version);
+    }
+    catch (e) {
+        throw rxError(ERR.ABORTED, 'busy, try again');
+    }
+    return JSON.stringify({ ok: true });
+}
+function rpcWalletTransfer(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    rxRequireVerified(nk, userId);
+    var req = rxParse(payload);
+    var p = wlPolicy(nk);
+    if (!p.p2p)
+        throw rxError(ERR.FAILED_PRECONDITION, 'w_off');
+    var amount = Number(req.amount);
+    if (!(amount > 0) || amount !== Math.floor(amount))
+        throw rxError(ERR.INVALID, 'w_amount');
+    if (amount > p.perTransferMax)
+        throw rxError(ERR.FAILED_PRECONDITION, 'w_over_max');
+    var note = String(req.note || '').replace(/[\u0000-\u001f]/g, ' ').substr(0, 80);
+    var target = wlUserOfId(nk, String(req.to || ''));
+    if (!target || stIsStaff(nk, target))
+        throw rxError(ERR.NOT_FOUND, 'w_not_found');
+    if (target === userId)
+        throw rxError(ERR.INVALID, 'w_self');
+    if (!axIsVerified(nk, target))
+        throw rxError(ERR.FAILED_PRECONDITION, 'w_unverified');
+    if (wlFrozen(nk, userId) || wlFrozen(nk, target))
+        throw rxError(ERR.FAILED_PRECONDITION, 'w_frozen');
+    var acc = nk.accountGetId(userId);
+    var ageDays = (Date.now() - acc.user.createTime * (acc.user.createTime < 1e12 ? 1000 : 1)) / 86400000;
+    if (ageDays < p.minAccountDays)
+        throw rxError(ERR.FAILED_PRECONDITION, 'w_too_new');
+    wlCheckPin(nk, userId, String(req.pin || ''));
+    var requestId = String(req.requestId || '');
+    var prev = adClaim(nk, requestId, userId);
+    if (prev)
+        return JSON.stringify(wlReceiptFor(prev, userId, false));
+    try {
+        wlCount(nk, userId, 'sent', amount, p.dailyMax, 'w_daily');
+    }
+    catch (e) {
+        adFree(nk, requestId);
+        throw e;
+    }
+    var receipt;
+    try {
+        receipt = wlMove(nk, userId, target, amount, note, 'transfer', requestId);
+    }
+    catch (e) {
+        adFree(nk, requestId);
+        try {
+            wlCount(nk, userId, 'sent', -amount, 1e15, 'w_daily');
+        }
+        catch (e2) { }
+        throw e;
+    }
+    adDone(nk, requestId, userId, receipt);
+    return JSON.stringify(wlReceiptFor(receipt, userId, false));
+}
+function rpcWalletReceipt(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var req = rxParse(payload);
+    var tx = String(req.tx || '');
+    if (!/^RX[0-9]{10}$/.test(tx))
+        throw rxError(ERR.NOT_FOUND, 'w_no_receipt');
+    var objs = nk.storageRead([{ collection: WL_TX, key: tx, userId: RX.SYSTEM_USER }]);
+    if (objs.length === 0)
+        throw rxError(ERR.NOT_FOUND, 'w_no_receipt');
+    var r = objs[0].value;
+    var staff = stIsStaff(nk, userId);
+    if (!staff && r['from']['userId'] !== userId && r['to']['userId'] !== userId)
+        throw rxError(ERR.NOT_FOUND, 'w_no_receipt');
+    return JSON.stringify(wlReceiptFor(r, userId, staff));
+}
+// ---- dashboard RPCs ----
+function wlRequireMoneyStaff(ctx, nk) {
+    var userId = rxRequireUser(ctx);
+    if (!rxHasRole(ctx, nk, userId, 'treasurer'))
+        throw rxError(ERR.PERMISSION, 'treasurers only');
+    return userId;
+}
+function rpcAdminWalletPolicy(ctx, logger, nk, payload) {
+    wlRequireMoneyStaff(ctx, nk);
+    var req = rxParse(payload);
+    if (req.set) {
+        var s = req.set;
+        var next = {
+            p2p: s.p2p === true,
+            perTransferMax: Math.max(1, Math.min(RX.TREASURY_MAX_PER_GRANT, Math.floor(Number(s.perTransferMax) || 0))),
+            dailyMax: Math.max(1, Math.min(10 * RX.TREASURY_MAX_PER_GRANT, Math.floor(Number(s.dailyMax) || 0))),
+            minAccountDays: Math.max(0, Math.min(365, Math.floor(Number(s.minAccountDays) || 0))),
+        };
+        nk.storageWrite([{ collection: 'admin', key: 'wallet_policy', userId: RX.SYSTEM_USER, value: next, permissionRead: 0, permissionWrite: 0 }]);
+        adAudit(nk, ctx, 'wallet_policy', { note: JSON.stringify(next) });
+    }
+    return JSON.stringify(wlPolicy(nk));
+}
+// Newest transfers first; filter by a wallet number or username.
+function rpcAdminTransfers(ctx, logger, nk, payload) {
+    wlRequireMoneyStaff(ctx, nk);
+    var req = rxParse(payload);
+    var q = String(req.q || '').replace(/^\s+|\s+$/g, '').toLowerCase();
+    var out = [];
+    var cursor = req.cursor ? String(req.cursor) : undefined;
+    for (var page = 0; page < 10 && out.length < 50; page++) {
+        var res = nk.storageList(RX.SYSTEM_USER, WL_TX_LOG, 100, cursor);
+        var objs = res.objects || [];
+        for (var i = 0; i < objs.length && out.length < 50; i++) {
+            var r = objs[i].value;
+            if (q) {
+                var hay = [r['tx'], r['from']['walletId'], r['to']['walletId'], r['from']['username'], r['to']['username']].join(' ').toLowerCase();
+                if (hay.indexOf(q) === -1)
+                    continue;
+            }
+            out.push(r);
+        }
+        cursor = res.cursor || undefined;
+        if (!cursor)
+            break;
+    }
+    return JSON.stringify({ items: out, cursor: cursor || null });
+}
+function rpcAdminWalletFreeze(ctx, logger, nk, payload) {
+    wlRequireMoneyStaff(ctx, nk);
+    var req = rxParse(payload);
+    var target = wlUserOfId(nk, String(req.walletId || '')) || String(req.userId || '');
+    if (!target)
+        throw rxError(ERR.NOT_FOUND, 'w_not_found');
+    var frozen = req.frozen === true;
+    for (var attempt = 0; attempt < 5; attempt++) {
+        var meta = wlMeta(nk, target);
+        meta.value['frozen'] = frozen;
+        try {
+            wlWriteMeta(nk, target, meta.value, meta.version);
+            break;
+        }
+        catch (e) { }
+    }
+    var acc = nk.accountGetId(target);
+    adAudit(nk, ctx, frozen ? 'wallet_freeze' : 'wallet_unfreeze', { userId: target, username: acc.user.username, note: String(req.note || '').substr(0, 200) });
+    return JSON.stringify({ ok: true, frozen: frozen });
+}
 // Tamper-evident audit log. Every entry carries the hash of the entry before it, so
 // changing or deleting any past entry (even directly in the database) breaks the chain,
 // and the integrity check in the dashboard shows exactly where.
@@ -4381,7 +4788,16 @@ function trFindUser(nk, query) {
     if (!q)
         throw rxError(ERR.INVALID, 'username or user id required');
     var users = [];
-    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q)) {
+    if (/^[0-9 ]{9,11}$/.test(q)) {
+        var byWallet = wlUserOfId(nk, q);
+        if (byWallet) {
+            try {
+                users = nk.usersGetId([byWallet]);
+            }
+            catch (e) { }
+        }
+    }
+    if (users.length === 0 && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q)) {
         try {
             users = nk.usersGetId([q]);
         }
@@ -4869,21 +5285,19 @@ function rpcGiftSend(ctx, logger, nk, payload) {
     var prev = adClaim(nk, requestId, by);
     if (prev)
         return JSON.stringify({ duplicate: true, entry: prev });
+    var receipt;
     try {
-        bankMove(nk, [{ from: by, to: target.userId, amount: amount }], { reason: 'gift', by: by, byName: ctx.username || '', note: note, requestId: requestId });
+        // a streamer's gift moves like any transfer and gets the same receipt
+        receipt = wlMove(nk, by, target.userId, amount, note, 'gift', requestId);
     }
     catch (e) {
         adFree(nk, requestId);
         throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins in your balance');
     }
-    var entry = { kind: 'distributor_gift', amount: amount, userId: target.userId, username: target.username, note: note, requestId: requestId, balanceAfter: rxBalance(nk, by) };
+    var entry = { kind: 'distributor_gift', amount: amount, userId: target.userId, username: target.username, walletId: receipt['to']['walletId'], tx: receipt['tx'], note: note, requestId: requestId, balanceAfter: rxBalance(nk, by) };
     adAudit(nk, ctx, 'distributor_gift', entry);
     adDone(nk, requestId, by, entry);
-    try {
-        nk.notificationSend(target.userId, 'coins', { amount: amount, kind: 'gift', note: note, from: ctx.username || '' }, RX.NOTIFY_COINS_RECEIVED, null, true);
-    }
-    catch (e) { }
-    return JSON.stringify({ duplicate: false, entry: entry });
+    return JSON.stringify({ duplicate: false, entry: entry, receipt: receipt });
 }
 // App content the owner edits from the dashboard: currency name, games, match modes,
 // entry amounts, posters/banners/icons and home banners. The app reads it at start,
@@ -5551,6 +5965,14 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('profile_get', rpcProfileGet);
     initializer.registerRpc('profile_update', rpcProfileUpdate);
     initializer.registerRpc('wallet_ledger', rpcWalletLedger);
+    initializer.registerRpc('wallet_info', rpcWalletInfo);
+    initializer.registerRpc('wallet_lookup', rpcWalletLookup);
+    initializer.registerRpc('wallet_pin_set', rpcWalletPinSet);
+    initializer.registerRpc('wallet_transfer', rpcWalletTransfer);
+    initializer.registerRpc('wallet_receipt', rpcWalletReceipt);
+    initializer.registerRpc('admin_wallet_policy', rpcAdminWalletPolicy);
+    initializer.registerRpc('admin_transfers', rpcAdminTransfers);
+    initializer.registerRpc('admin_wallet_freeze', rpcAdminWalletFreeze);
     initializer.registerRpc('leaderboard', rpcLeaderboard);
     initializer.registerRpc('matches_live', rpcMatchesLive);
     initializer.registerRpc('support_callback', rpcSupportCallback);

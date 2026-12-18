@@ -32,7 +32,15 @@ function trFindUser(nk: nkruntime.Nakama, query: string): nkruntime.User {
   var q = String(query || '').replace(/^\s+|\s+$/g, '');
   if (!q) throw rxError(ERR.INVALID, 'username or user id required');
   var users: nkruntime.User[] = [];
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q)) {
+  if (/^[0-9 ]{9,11}$/.test(q)) {
+    var byWallet = wlUserOfId(nk, q);
+    if (byWallet) {
+      try {
+        users = nk.usersGetId([byWallet]);
+      } catch (e) {}
+    }
+  }
+  if (users.length === 0 && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q)) {
     try {
       users = nk.usersGetId([q]);
     } catch (e) {}

@@ -282,17 +282,16 @@ function rpcGiftSend(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrun
   var requestId = String(req.requestId || '');
   var prev = adClaim(nk, requestId, by);
   if (prev) return JSON.stringify({ duplicate: true, entry: prev });
+  var receipt: { [k: string]: any };
   try {
-    bankMove(nk, [{ from: by, to: target.userId, amount: amount }], { reason: 'gift', by: by, byName: ctx.username || '', note: note, requestId: requestId });
+    // a streamer's gift moves like any transfer and gets the same receipt
+    receipt = wlMove(nk, by, target.userId, amount, note, 'gift', requestId);
   } catch (e) {
     adFree(nk, requestId);
     throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins in your balance');
   }
-  var entry = { kind: 'distributor_gift', amount: amount, userId: target.userId, username: target.username, note: note, requestId: requestId, balanceAfter: rxBalance(nk, by) };
+  var entry = { kind: 'distributor_gift', amount: amount, userId: target.userId, username: target.username, walletId: receipt['to']['walletId'], tx: receipt['tx'], note: note, requestId: requestId, balanceAfter: rxBalance(nk, by) };
   adAudit(nk, ctx, 'distributor_gift', entry);
   adDone(nk, requestId, by, entry);
-  try {
-    nk.notificationSend(target.userId, 'coins', { amount: amount, kind: 'gift', note: note, from: ctx.username || '' }, RX.NOTIFY_COINS_RECEIVED, null, true);
-  } catch (e) {}
-  return JSON.stringify({ duplicate: false, entry: entry });
+  return JSON.stringify({ duplicate: false, entry: entry, receipt: receipt });
 }

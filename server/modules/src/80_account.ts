@@ -65,6 +65,7 @@ function rpcProfileGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
     out.email = acc.email;
     out.emailVerified = priv['emailVerified'] === true;
     out.phone = priv['phone'] || '';
+    out.walletId = wlEnsureId(nk, userId);
   }
   return JSON.stringify(out);
 }
@@ -117,6 +118,8 @@ function rpcWalletLedger(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
       game: list[i].metadata['game'] || '',
       ref: list[i].metadata['ref'] || '',
       note: list[i].metadata['note'] || '',
+      tx: list[i].metadata['tx'] || '',
+      with: (list[i].changeset[RX.CURRENCY] || 0) < 0 ? list[i].metadata['toName'] || '' : list[i].metadata['fromName'] || '',
       at: list[i].createTime,
     });
   }

@@ -6,6 +6,7 @@ var SP_MAX_OPEN = 3;
 
 function rpcSupportCallback(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
+  if (rxIsGuest(nk, userId)) throw rxError(ERR.PERMISSION, 'verify your email first');
   var req = rxParse(payload);
   var phone = String(req.phone || '').replace(/[\s\-()]/g, '');
   if (!/^\+?[0-9]{7,15}$/.test(phone)) throw rxError(ERR.INVALID, 'phone number looks wrong');

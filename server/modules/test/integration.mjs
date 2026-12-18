@@ -213,7 +213,7 @@ assert(res2.reports && res2.reports[C.userId].evidenceUrl);
 await assert.rejects(rpc(C, 'admin_resolve', { id: ch2.id, winnerId: C.userId }), /referees only/);
 ok('both claim the win: disputed, coins stay locked, players cannot self-resolve');
 
-const ch3 = await rpc(C, 'challenge_create', { game: 'pool8', stake: 50 });
+const ch3 = await rpc(C, 'challenge_create', { game: 'efootball', stake: 50 });
 await rpc(C, 'challenge_cancel', { id: ch3.id });
 ok('an open challenge can be cancelled and refunded');
 

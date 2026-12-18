@@ -51,7 +51,7 @@ var RX_GAMES: { [id: string]: { name: string; level: number; mode: string; playe
   tawla: { name: 'Tawla', level: 1, mode: 'realtime', players: 2 },
   pubgm: { name: 'PUBG Mobile', level: 3, mode: 'challenge', players: 2 },
   cs2: { name: 'Counter-Strike 2', level: 3, mode: 'challenge', players: 2 },
-  pool8: { name: '8 Ball Pool', level: 3, mode: 'challenge', players: 2 },
+  efootball: { name: 'eFootball', level: 3, mode: 'challenge', players: 2 },
   cards51: { name: 'Cards 51', level: 3, mode: 'challenge', players: 2 },
 };
 

@@ -124,7 +124,7 @@ ok('content: players read it, only content editors change it, bad links refused,
 
 // Games come from the content: the four online games, each with an explanation and steps.
 const cnow = (await rpc(P, 'content_get')).content;
-for (const id of ['pubgm', 'cs2', 'pool8', 'cards51']) {
+for (const id of ['pubgm', 'cs2', 'efootball', 'cards51']) {
   const g = cnow.games.find((x) => x.id === id);
   assert(g && g.enabled && g.description_ar && g.steps_ar.length >= 4 && g.icon.startsWith('https://'), 'game ' + id);
 }
@@ -140,13 +140,13 @@ ok('games, match types and entries come from the content; ludo is off; each game
 const QA = await player(`qa_${tag}@rivalx.test`, 'qa_' + tag);
 const QB = await player(`qb_${tag}@rivalx.test`, 'qb_' + tag);
 await fund(O, QA, 500); await fund(O, QB, 500);
-const qa = await rpc(QA, 'challenge_quick', { game: 'pool8', mode: 'best_of_3', stake: 250 });
+const qa = await rpc(QA, 'challenge_quick', { game: 'efootball', mode: 'best_of_3', stake: 250 });
 assert.strictEqual(qa.matched, false);
-assert.strictEqual((await rpc(QA, 'challenge_quick', { game: 'pool8', mode: 'best_of_3', stake: 250 })).challenge.id, qa.challenge.id);
-const other = await rpc(QB, 'challenge_quick', { game: 'pool8', mode: 'match_1v1', stake: 250 });
+assert.strictEqual((await rpc(QA, 'challenge_quick', { game: 'efootball', mode: 'best_of_3', stake: 250 })).challenge.id, qa.challenge.id);
+const other = await rpc(QB, 'challenge_quick', { game: 'efootball', mode: 'friendly_1v1', stake: 250 });
 assert.strictEqual(other.matched, false); // different match type: not paired
 await rpc(QB, 'challenge_cancel', { id: other.challenge.id });
-const qb = await rpc(QB, 'challenge_quick', { game: 'pool8', mode: 'best_of_3', stake: 250 });
+const qb = await rpc(QB, 'challenge_quick', { game: 'efootball', mode: 'best_of_3', stake: 250 });
 assert.strictEqual(qb.matched, true);
 assert.strictEqual(qb.challenge.id, qa.challenge.id);
 assert.strictEqual((await rpc(QA, 'challenge_get', { id: qa.challenge.id })).status, 'live');

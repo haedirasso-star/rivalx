@@ -184,8 +184,8 @@ function wlMove(nk: nkruntime.Nakama, fromId: string, toId: string, amount: numb
     at: at,
     amount: amount,
     note: note,
-    from: { userId: from.userId, walletId: from.walletId, username: from.username, avatar: from.avatar },
-    to: { userId: to.userId, walletId: to.walletId, username: to.username, avatar: to.avatar, verified: to.verified },
+    from: { userId: from.userId, walletId: from.walletId, username: from.username, avatar: from.avatar, creator: from.creator },
+    to: { userId: to.userId, walletId: to.walletId, username: to.username, avatar: to.avatar, verified: to.verified, creator: to.creator },
     senderBalanceAfter: rxBalance(nk, fromId),
   };
   var logKey = String(9999999999999 - at) + '_' + txId;
@@ -223,6 +223,7 @@ function wlFrozen(nk: nkruntime.Nakama, userId: string): boolean {
 // My wallet: number, whether a PIN is set, today's sending room and the rules.
 function rpcWalletInfo(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
+  if (rxIsGuest(nk, userId)) throw rxError(ERR.PERMISSION, 'verify your email first');
   var meta = wlMeta(nk, userId).value;
   var p = wlPolicy(nk);
   if (meta['creator'] === true) {
@@ -430,6 +431,7 @@ function rpcAdminCreatorSet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   for (var attempt = 0; attempt < 5; attempt++) {
     var meta = wlMeta(nk, target);
     meta.value['creator'] = on;
+    meta.value['verifyStatus'] = on ? 'approved' : 'none';
     if (!meta.value['walletId']) meta.value['walletId'] = wlEnsureId(nk, target);
     try {
       wlWriteMeta(nk, target, meta.value, meta.version);

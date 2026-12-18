@@ -10,7 +10,7 @@ var CT_AVATARS = ['fox', 'cat', 'bear', 'panda', 'robot', 'alien', 'ninja', 'ast
 
 var CT_LAUNCH: { [id: string]: string[] } = {
   pubgm: ['com.tencent.ig', 'https://play.google.com/store/apps/details?id=com.tencent.ig'],
-  pool8: ['com.miniclip.eightballpool', 'https://play.google.com/store/apps/details?id=com.miniclip.eightballpool'],
+  efootball: ['jp.konami.pesam', 'https://play.google.com/store/apps/details?id=jp.konami.pesam'],
 };
 
 function ctGame(id: string, name_ar: string, name_en: string, modes: any[], description_ar: string, description_en: string, steps_ar: string[], steps_en: string[]): { [k: string]: any } {
@@ -19,7 +19,7 @@ function ctGame(id: string, name_ar: string, name_en: string, modes: any[], desc
     icon: CT_IMG + id + '/icon.png', poster: CT_IMG + id + '/poster.jpg', banner: CT_IMG + id + '/background.jpg',
     modes: modes, stakes: [50, 100, 250, 500, 1000],
     description_ar: description_ar, description_en: description_en, steps_ar: steps_ar, steps_en: steps_en,
-    video: '', gallery: [],
+    video: id === 'efootball' ? CT_IMG + id + '/video.mp4' : '', gallery: [],
     android_package: CT_LAUNCH[id] ? CT_LAUNCH[id][0] : '', store_url: CT_LAUNCH[id] ? CT_LAUNCH[id][1] : '',
   };
 }
@@ -50,7 +50,7 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
   }),
   banners: [
     { image: CT_IMG + 'pubgm/background.jpg', title_ar: 'تحدَّ أي لاعب في العالم', title_en: 'Challenge anyone, anywhere', link: 'game:pubgm' },
-    { image: CT_IMG + 'pool8/background.jpg', title_ar: '8 Ball Pool: الضربة الأخيرة لك', title_en: '8 Ball: take the last shot', link: 'game:pool8' },
+    { image: CT_IMG + 'efootball/background.jpg', title_ar: 'eFootball: تحدَّ خصمك على الملعب', title_en: 'eFootball: beat your rival on the pitch', link: 'game:efootball' },
   ],
   games: [
     {
@@ -129,12 +129,12 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
       'Challenge a player or a team in Counter-Strike 2 (the successor of CS:GO) on PC. The better side takes the prize.',
       [CT_START_AR, CT_MATCH_AR, 'أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.', 'اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.'].concat(CT_END_AR),
       [CT_START_EN, CT_MATCH_EN, 'Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.', 'Agree on the map and number of rounds in the chat before you start.'].concat(CT_END_EN)),
-    ctGame('pool8', '8 Ball Pool', '8 Ball Pool',
-      [ctMode('match_1v1', 'مباراة واحدة 1 ضد 1', 'Single frame 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)],
-      'مباراة 8 Ball Pool ضد خصم حقيقي. دقة الضربة هي كل شيء.',
-      'An 8 Ball Pool match against a real opponent. Every shot counts.',
-      [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في اللعبة بالـ ID الظاهر في التحدي، ثم ادعه إلى مباراة "العب مع صديق".', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز.'].concat(CT_END_AR),
-      [CT_START_EN, CT_MATCH_EN, 'Add your opponent in the game with the ID shown in the challenge, then invite them to a "Play with friends" match.', 'In Best of 3, the first to win two frames wins.'].concat(CT_END_EN)),
+    ctGame('efootball', 'بيس موبايل eFootball', 'eFootball',
+      [ctMode('friendly_1v1', 'مباراة ودية 1 ضد 1', 'Friendly match 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)],
+      'تحدَّ لاعباً حقيقياً في eFootball (بيس موبايل) على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.',
+      'Challenge a real player in eFootball for an entry you choose. You play inside the game; RivalX locks the UT and settles the result.',
+      [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في eFootball بالـ ID الظاهر في التحدي، ثم ادعه إلى "مباراة ودية" من قائمة الأصدقاء.', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز. التعادل يُلعب بعده أشواط إضافية وركلات ترجيح.'].concat(CT_END_AR),
+      [CT_START_EN, CT_MATCH_EN, 'Add your opponent in eFootball with the ID shown in the challenge, then invite them to a "Friend Match".', 'In Best of 3, the first to win two matches wins. A draw goes to extra time and penalties.'].concat(CT_END_EN)),
     {
       id: 'cards51', name_ar: 'ورق 51', name_en: '51 Card', type: 'realtime', enabled: true,
       icon: CT_IMG + 'cards51/icon.png', poster: CT_IMG + 'cards51/poster.jpg', banner: CT_IMG + 'cards51/background.jpg',
@@ -211,18 +211,28 @@ function ctLoad(nk: nkruntime.Nakama): { value: { [k: string]: any }; version: s
     var v = objs[0].value;
     if (!v.avatars || !v.avatars.length) v.avatars = CONTENT_DEFAULT.avatars; // saved before avatars existed
     // a game added in a server update (e.g. domino) shows up even in content saved before it
-    var games = v.games || [];
+    var games: any[] = [];
+    // 8 Ball Pool was replaced by eFootball
+    for (var g0 = 0; g0 < (v.games || []).length; g0++) if (v.games[g0].id !== 'pool8') games.push(v.games[g0]);
+    if (v.banners) {
+      var keep: any[] = [];
+      for (var b0 = 0; b0 < v.banners.length; b0++) if (String(v.banners[b0].link || '') !== 'game:pool8') keep.push(v.banners[b0]);
+      v.banners = keep;
+    }
     for (var d = 0; d < CONTENT_DEFAULT.games.length; d++) {
       var def = CONTENT_DEFAULT.games[d];
-      if (rxIndexOf(CT_ENGINES, def.id) === -1 && def.id !== 'discs3') continue;
+      if (rxIndexOf(CT_ENGINES, def.id) === -1 && def.id !== 'discs3' && def.id !== 'efootball') continue;
       var have = false;
       for (var h = 0; h < games.length; h++) {
         if (games[h].id !== def.id) continue;
         have = true;
         // the game became playable inside the app: take the new definition, keep on/off
-        if (games[h].type !== 'realtime') games[h] = rxMergeOn(def, games[h].enabled !== false);
+        if (games[h].type !== 'realtime' && def.type === 'realtime') games[h] = rxMergeOn(def, games[h].enabled !== false);
       }
-      if (!have) games.unshift(def);
+      if (!have) {
+        if (def.type === 'realtime') games.unshift(def);
+        else games.push(def);
+      }
     }
     v.games = games;
     return { value: v, version: objs[0].version };

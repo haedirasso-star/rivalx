@@ -103,4 +103,27 @@ await rpc(T, 'admin_wallet_policy', { set: { p2p: true, perTransferMax: 1000, da
 await rpc(T, 'admin_creator_set', { userId: P.userId, on: false });
 assert.notStrictEqual((await call(P, 'sales_info', {})).status, 200, 'the mark removed: no more buying');
 
-passed('sales: numbers, orders, approval once, rejection');
+// verification: a player asks, the owner rejects then approves; approved = celebrity
+const V = await player(`sv_${tag}@rivalx.test`, 'sv_' + tag);
+assert.strictEqual((await rpc(V, 'verify_status')).status, 'none');
+assert.match((await call(V, 'verify_request', { platform: 'myspace', link: '@me' })).body.message, /platform/);
+await rpc(V, 'verify_request', { platform: 'tiktok', link: 'https://www.tiktok.com/@sv_' + tag, followers: 120000, name: 'SV' });
+assert.strictEqual((await rpc(V, 'verify_status')).status, 'pending');
+assert.match((await call(V, 'verify_request', { platform: 'tiktok', link: '@x' })).body.message, /reviewed/);
+assert.notStrictEqual((await call(V, 'admin_verify_list', {})).status, 200);
+let vl = await rpc(T, 'admin_verify_list', { status: 'pending' });
+let vr = vl.requests.find((x) => x.username === 'sv_' + tag);
+assert(vr && vr.followers === 120000 && vl.pending >= 1);
+await rpc(T, 'admin_verify_resolve', { key: vr.key, approve: false, note: 'account too small' });
+const rej = await rpc(V, 'verify_status');
+assert.strictEqual(rej.status, 'rejected');
+assert.strictEqual(rej.note, 'account too small');
+await rpc(V, 'verify_request', { platform: 'youtube', link: '@sv_' + tag, followers: 500000 });
+vl = await rpc(T, 'admin_verify_list', { status: 'pending' });
+vr = vl.requests.find((x) => x.username === 'sv_' + tag);
+await rpc(T, 'admin_verify_resolve', { key: vr.key, approve: true });
+assert.strictEqual((await rpc(V, 'verify_status')).status, 'approved');
+assert.strictEqual((await rpc(V, 'profile_get')).creator, true);
+assert((await rpc(V, 'sales_info', {})).methods.length > 0, 'verified accounts can buy');
+
+passed('sales: numbers, orders, approval once, rejection, verification');

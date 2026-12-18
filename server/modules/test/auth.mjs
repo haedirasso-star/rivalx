@@ -90,6 +90,21 @@ const dev = await fetch(`${BASE}/v2/account/authenticate/device?create=true`, {
   body: JSON.stringify({ id: 'device-' + tag + '-xxxxxx' }),
 });
 assert.notStrictEqual(dev.status, 200);
-ok('anonymous device sign-in is turned off');
+// a visitor id from the app works, but opens nothing that needs an account
+const gid = 'rxg_' + (tag + 'abcdefghijklmnopqrstuvwxyz0123').replace(/[^A-Za-z0-9]/g, '').slice(0, 30);
+const gv = await fetch(`${BASE}/v2/account/authenticate/device?create=true`, {
+  method: 'POST',
+  headers: { Authorization: 'Basic ' + Buffer.from(KEY + ':').toString('base64'), 'Content-Type': 'application/json' },
+  body: JSON.stringify({ id: gid }),
+});
+assert.strictEqual(gv.status, 200);
+const G = { token: (await gv.json()).token };
+const gp = await rpc(G, 'profile_get');
+assert.strictEqual(gp.guest, true);
+assert.strictEqual(gp.walletId, undefined);
+assert.notStrictEqual((await call(G, 'challenge_create', { game: 'pubgm', stake: 50 })).status, 200);
+assert.notStrictEqual((await call(G, 'wallet_lookup', { walletId: '123456789' })).status, 200);
+assert.notStrictEqual((await call(G, 'profile_update', { username: 'hacker1' })).status, 200);
+ok('other device ids are refused; a visitor browses but cannot touch coins, challenges or names');
 
 passed('account checks');

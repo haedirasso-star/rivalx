@@ -206,6 +206,22 @@ function axBlockOtherAuth(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
   throw rxError(ERR.PERMISSION, 'sign in with email');
 }
 
+// A visitor without an account: the app signs in with a random id kept on the phone, so the
+// home, games and practice work. A visitor has no email, so the email check keeps every coin,
+// challenge and transfer closed until they make a real account.
+function axBeforeDevice(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, data: nkruntime.AuthenticateDeviceRequest): nkruntime.AuthenticateDeviceRequest {
+  var id = String((data.account && data.account.id) || '');
+  if (!/^rxg_[A-Za-z0-9]{24,48}$/.test(id)) throw rxError(ERR.PERMISSION, 'sign in with email');
+  data.username = 'guest_' + nk.sha256Hash(id).substr(0, 12);
+  data.create = true;
+  return data;
+}
+
+function rxIsGuest(nk: nkruntime.Nakama, userId: string): boolean {
+  var acc = nk.accountGetId(userId);
+  return !acc.email && !!acc.user.username && acc.user.username.indexOf('guest_') === 0;
+}
+
 function rpcAccountStatus(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
   var acct = nk.accountGetId(userId);

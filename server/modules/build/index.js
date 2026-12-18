@@ -44,7 +44,7 @@ var RX_GAMES = {
     tawla: { name: 'Tawla', level: 1, mode: 'realtime', players: 2 },
     pubgm: { name: 'PUBG Mobile', level: 3, mode: 'challenge', players: 2 },
     cs2: { name: 'Counter-Strike 2', level: 3, mode: 'challenge', players: 2 },
-    pool8: { name: '8 Ball Pool', level: 3, mode: 'challenge', players: 2 },
+    efootball: { name: 'eFootball', level: 3, mode: 'challenge', players: 2 },
     cards51: { name: 'Cards 51', level: 3, mode: 'challenge', players: 2 },
 };
 // Realtime match op codes (the Flutter app uses the same numbers).
@@ -3948,6 +3948,11 @@ function rpcProfileGet(ctx, logger, nk, payload) {
         ratings: ratings,
         avatar: acc.user.avatarUrl || '',
     };
+    if (target === userId && rxIsGuest(nk, userId)) {
+        out.guest = true;
+        out.coins = 0;
+        return JSON.stringify(out);
+    }
     if (target === userId) {
         out.coins = rxBalance(nk, userId);
         var priv = axAccount(nk, userId).value;
@@ -3961,6 +3966,8 @@ function rpcProfileGet(ctx, logger, nk, payload) {
 }
 function rpcProfileUpdate(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
+    if (rxIsGuest(nk, userId))
+        throw rxError(ERR.PERMISSION, 'verify your email first');
     var req = rxParse(payload);
     var out = {};
     if (req.username !== undefined) {
@@ -4238,6 +4245,21 @@ function axBeforeEmail(ctx, logger, nk, data) {
 function axBlockOtherAuth(ctx, logger, nk, data) {
     throw rxError(ERR.PERMISSION, 'sign in with email');
 }
+// A visitor without an account: the app signs in with a random id kept on the phone, so the
+// home, games and practice work. A visitor has no email, so the email check keeps every coin,
+// challenge and transfer closed until they make a real account.
+function axBeforeDevice(ctx, logger, nk, data) {
+    var id = String((data.account && data.account.id) || '');
+    if (!/^rxg_[A-Za-z0-9]{24,48}$/.test(id))
+        throw rxError(ERR.PERMISSION, 'sign in with email');
+    data.username = 'guest_' + nk.sha256Hash(id).substr(0, 12);
+    data.create = true;
+    return data;
+}
+function rxIsGuest(nk, userId) {
+    var acc = nk.accountGetId(userId);
+    return !acc.email && !!acc.user.username && acc.user.username.indexOf('guest_') === 0;
+}
 function rpcAccountStatus(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
     var acct = nk.accountGetId(userId);
@@ -4443,8 +4465,8 @@ function wlMove(nk, fromId, toId, amount, note, kind, requestId) {
         at: at,
         amount: amount,
         note: note,
-        from: { userId: from.userId, walletId: from.walletId, username: from.username, avatar: from.avatar },
-        to: { userId: to.userId, walletId: to.walletId, username: to.username, avatar: to.avatar, verified: to.verified },
+        from: { userId: from.userId, walletId: from.walletId, username: from.username, avatar: from.avatar, creator: from.creator },
+        to: { userId: to.userId, walletId: to.walletId, username: to.username, avatar: to.avatar, verified: to.verified, creator: to.creator },
         senderBalanceAfter: rxBalance(nk, fromId),
     };
     var logKey = String(9999999999999 - at) + '_' + txId;
@@ -4480,6 +4502,8 @@ function wlFrozen(nk, userId) {
 // My wallet: number, whether a PIN is set, today's sending room and the rules.
 function rpcWalletInfo(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
+    if (rxIsGuest(nk, userId))
+        throw rxError(ERR.PERMISSION, 'verify your email first');
     var meta = wlMeta(nk, userId).value;
     var p = wlPolicy(nk);
     if (meta['creator'] === true) {
@@ -4707,6 +4731,7 @@ function rpcAdminCreatorSet(ctx, logger, nk, payload) {
     for (var attempt = 0; attempt < 5; attempt++) {
         var meta = wlMeta(nk, target);
         meta.value['creator'] = on;
+        meta.value['verifyStatus'] = on ? 'approved' : 'none';
         if (!meta.value['walletId'])
             meta.value['walletId'] = wlEnsureId(nk, target);
         try {
@@ -5367,7 +5392,7 @@ var CT_IMG = CT_BASE + 'games/';
 var CT_AVATARS = ['fox', 'cat', 'bear', 'panda', 'robot', 'alien', 'ninja', 'astronaut', 'owl', 'tiger', 'frog', 'penguin'];
 var CT_LAUNCH = {
     pubgm: ['com.tencent.ig', 'https://play.google.com/store/apps/details?id=com.tencent.ig'],
-    pool8: ['com.miniclip.eightballpool', 'https://play.google.com/store/apps/details?id=com.miniclip.eightballpool'],
+    efootball: ['jp.konami.pesam', 'https://play.google.com/store/apps/details?id=jp.konami.pesam'],
 };
 function ctGame(id, name_ar, name_en, modes, description_ar, description_en, steps_ar, steps_en) {
     return {
@@ -5375,7 +5400,7 @@ function ctGame(id, name_ar, name_en, modes, description_ar, description_en, ste
         icon: CT_IMG + id + '/icon.png', poster: CT_IMG + id + '/poster.jpg', banner: CT_IMG + id + '/background.jpg',
         modes: modes, stakes: [50, 100, 250, 500, 1000],
         description_ar: description_ar, description_en: description_en, steps_ar: steps_ar, steps_en: steps_en,
-        video: '', gallery: [],
+        video: id === 'efootball' ? CT_IMG + id + '/video.mp4' : '', gallery: [],
         android_package: CT_LAUNCH[id] ? CT_LAUNCH[id][0] : '', store_url: CT_LAUNCH[id] ? CT_LAUNCH[id][1] : '',
     };
 }
@@ -5404,7 +5429,7 @@ var CONTENT_DEFAULT = {
     }),
     banners: [
         { image: CT_IMG + 'pubgm/background.jpg', title_ar: 'تحدَّ أي لاعب في العالم', title_en: 'Challenge anyone, anywhere', link: 'game:pubgm' },
-        { image: CT_IMG + 'pool8/background.jpg', title_ar: '8 Ball Pool: الضربة الأخيرة لك', title_en: '8 Ball: take the last shot', link: 'game:pool8' },
+        { image: CT_IMG + 'efootball/background.jpg', title_ar: 'eFootball: تحدَّ خصمك على الملعب', title_en: 'eFootball: beat your rival on the pitch', link: 'game:efootball' },
     ],
     games: [
         {
@@ -5473,7 +5498,7 @@ var CONTENT_DEFAULT = {
         },
         ctGame('pubgm', 'PUBG MOBILE', 'PUBG MOBILE', [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)], 'واجه لاعباً حقيقياً في PUBG MOBILE على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.', 'Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.', 'العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.', 'Play Team Deathmatch with the player count you chose.'].concat(CT_END_EN)),
         ctGame('cs2', 'Counter-Strike 2', 'Counter-Strike 2', [ctMode('duel_1v1', 'مواجهة 1 ضد 1', 'Duel 1v1', 2), ctMode('wingman_2v2', 'وينغمان 2 ضد 2', 'Wingman 2v2', 4), ctMode('comp_5v5', 'تنافسي 5 ضد 5', 'Competitive 5v5', 10)], 'تحدَّ لاعباً أو فريقاً في Counter-Strike 2 (الجيل الجديد من CS:GO) على الكمبيوتر. الأفضل يأخذ الجائزة.', 'Challenge a player or a team in Counter-Strike 2 (the successor of CS:GO) on PC. The better side takes the prize.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.', 'اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.', 'Agree on the map and number of rounds in the chat before you start.'].concat(CT_END_EN)),
-        ctGame('pool8', '8 Ball Pool', '8 Ball Pool', [ctMode('match_1v1', 'مباراة واحدة 1 ضد 1', 'Single frame 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)], 'مباراة 8 Ball Pool ضد خصم حقيقي. دقة الضربة هي كل شيء.', 'An 8 Ball Pool match against a real opponent. Every shot counts.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في اللعبة بالـ ID الظاهر في التحدي، ثم ادعه إلى مباراة "العب مع صديق".', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in the game with the ID shown in the challenge, then invite them to a "Play with friends" match.', 'In Best of 3, the first to win two frames wins.'].concat(CT_END_EN)),
+        ctGame('efootball', 'بيس موبايل eFootball', 'eFootball', [ctMode('friendly_1v1', 'مباراة ودية 1 ضد 1', 'Friendly match 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)], 'تحدَّ لاعباً حقيقياً في eFootball (بيس موبايل) على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.', 'Challenge a real player in eFootball for an entry you choose. You play inside the game; RivalX locks the UT and settles the result.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في eFootball بالـ ID الظاهر في التحدي، ثم ادعه إلى "مباراة ودية" من قائمة الأصدقاء.', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز. التعادل يُلعب بعده أشواط إضافية وركلات ترجيح.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in eFootball with the ID shown in the challenge, then invite them to a "Friend Match".', 'In Best of 3, the first to win two matches wins. A draw goes to extra time and penalties.'].concat(CT_END_EN)),
         {
             id: 'cards51', name_ar: 'ورق 51', name_en: '51 Card', type: 'realtime', enabled: true,
             icon: CT_IMG + 'cards51/icon.png', poster: CT_IMG + 'cards51/poster.jpg', banner: CT_IMG + 'cards51/background.jpg',
@@ -5554,10 +5579,21 @@ function ctLoad(nk) {
         if (!v.avatars || !v.avatars.length)
             v.avatars = CONTENT_DEFAULT.avatars; // saved before avatars existed
         // a game added in a server update (e.g. domino) shows up even in content saved before it
-        var games = v.games || [];
+        var games = [];
+        // 8 Ball Pool was replaced by eFootball
+        for (var g0 = 0; g0 < (v.games || []).length; g0++)
+            if (v.games[g0].id !== 'pool8')
+                games.push(v.games[g0]);
+        if (v.banners) {
+            var keep = [];
+            for (var b0 = 0; b0 < v.banners.length; b0++)
+                if (String(v.banners[b0].link || '') !== 'game:pool8')
+                    keep.push(v.banners[b0]);
+            v.banners = keep;
+        }
         for (var d = 0; d < CONTENT_DEFAULT.games.length; d++) {
             var def = CONTENT_DEFAULT.games[d];
-            if (rxIndexOf(CT_ENGINES, def.id) === -1 && def.id !== 'discs3')
+            if (rxIndexOf(CT_ENGINES, def.id) === -1 && def.id !== 'discs3' && def.id !== 'efootball')
                 continue;
             var have = false;
             for (var h = 0; h < games.length; h++) {
@@ -5565,11 +5601,15 @@ function ctLoad(nk) {
                     continue;
                 have = true;
                 // the game became playable inside the app: take the new definition, keep on/off
-                if (games[h].type !== 'realtime')
+                if (games[h].type !== 'realtime' && def.type === 'realtime')
                     games[h] = rxMergeOn(def, games[h].enabled !== false);
             }
-            if (!have)
-                games.unshift(def);
+            if (!have) {
+                if (def.type === 'realtime')
+                    games.unshift(def);
+                else
+                    games.push(def);
+            }
         }
         v.games = games;
         return { value: v, version: objs[0].version };
@@ -5935,6 +5975,8 @@ var SP_COLLECTION = 'support';
 var SP_MAX_OPEN = 3;
 function rpcSupportCallback(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
+    if (rxIsGuest(nk, userId))
+        throw rxError(ERR.PERMISSION, 'verify your email first');
     var req = rxParse(payload);
     var phone = String(req.phone || '').replace(/[\s\-()]/g, '');
     if (!/^\+?[0-9]{7,15}$/.test(phone))
@@ -6344,6 +6386,135 @@ function rpcAdminSalesSettings(ctx, logger, nk, payload) {
     }
     return JSON.stringify(slSettings(nk));
 }
+// Account verification, like the check mark on TikTok. A signed-in player asks for it from their
+// account page with their platform, link and followers; the owner looks at it in the dashboard
+// and approves or rejects. A verified account shows the check next to its name and is a
+// celebrity: it can buy points in the app and give them to players.
+var VF_REQ = 'rx_verify';
+var VF_PLATFORMS = ['tiktok', 'youtube', 'instagram', 'snapchat', 'facebook', 'x', 'twitch', 'kick', 'other'];
+function vfState(nk, userId) {
+    var m = wlMeta(nk, userId).value;
+    return { status: m['creator'] === true ? 'approved' : m['verifyStatus'] || 'none', note: m['verifyNote'] || '' };
+}
+function vfSetMeta(nk, userId, fields) {
+    for (var attempt = 0; attempt < 5; attempt++) {
+        var meta = wlMeta(nk, userId);
+        for (var k in fields)
+            meta.value[k] = fields[k];
+        try {
+            wlWriteMeta(nk, userId, meta.value, meta.version);
+            return;
+        }
+        catch (e) { }
+    }
+    throw rxError(ERR.ABORTED, 'busy, try again');
+}
+function rpcVerifyStatus(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    return JSON.stringify(vfState(nk, userId));
+}
+function rpcVerifyRequest(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    rxRequireVerified(nk, userId);
+    var st = vfState(nk, userId);
+    if (st['status'] === 'approved')
+        throw rxError(ERR.FAILED_PRECONDITION, 'already verified');
+    if (st['status'] === 'pending')
+        throw rxError(ERR.FAILED_PRECONDITION, 'your request is being reviewed');
+    var req = rxParse(payload);
+    var platform = String(req.platform || '');
+    if (rxIndexOf(VF_PLATFORMS, platform) === -1)
+        throw rxError(ERR.INVALID, 'choose a platform');
+    var link = String(req.link || '').replace(/^\s+|\s+$/g, '');
+    if (!/^https?:\/\/[^\s<>"]{4,200}$/.test(link) && !/^@?[A-Za-z0-9_.]{2,40}$/.test(link))
+        throw rxError(ERR.INVALID, 'write your account link or @name');
+    var followers = Math.floor(Number(req.followers) || 0);
+    if (followers < 0 || followers > 2000000000)
+        throw rxError(ERR.INVALID, 'followers');
+    var name = String(req.name || '').replace(/[\u0000-\u001f<>]/g, '').substr(0, 60);
+    var note = String(req.note || '').replace(/[\u0000-\u001f<>]/g, ' ').substr(0, 300);
+    var at = Date.now();
+    var acc = nk.accountGetId(userId);
+    var request = {
+        userId: userId,
+        username: acc.user.username,
+        email: acc.email || '',
+        walletId: wlEnsureId(nk, userId),
+        platform: platform,
+        link: link,
+        followers: followers,
+        name: name,
+        note: note,
+        at: at,
+        status: 'pending',
+    };
+    nk.storageWrite([{ collection: VF_REQ, key: String(9999999999999 - at) + '_' + userId, userId: RX.SYSTEM_USER, value: request, permissionRead: 0, permissionWrite: 0 }]);
+    vfSetMeta(nk, userId, { verifyStatus: 'pending', verifyNote: '' });
+    return JSON.stringify({ status: 'pending' });
+}
+function rpcAdminVerifyList(ctx, logger, nk, payload) {
+    wlRequireMoneyStaff(ctx, nk);
+    var req = rxParse(payload);
+    var status = String(req.status || '');
+    var out = [];
+    var pending = 0;
+    var cursor = undefined;
+    for (var page = 0; page < 10; page++) {
+        var res = nk.storageList(RX.SYSTEM_USER, VF_REQ, 100, cursor);
+        var objs = res.objects || [];
+        for (var i = 0; i < objs.length; i++) {
+            var v = objs[i].value;
+            if (v['status'] === 'pending')
+                pending++;
+            if (status && v['status'] !== status)
+                continue;
+            if (out.length < 80) {
+                var row = {};
+                for (var k in v)
+                    row[k] = v[k];
+                row['key'] = objs[i].key;
+                out.push(row);
+            }
+        }
+        cursor = res.cursor || undefined;
+        if (!cursor)
+            break;
+    }
+    return JSON.stringify({ requests: out, pending: pending });
+}
+function rpcAdminVerifyResolve(ctx, logger, nk, payload) {
+    wlRequireMoneyStaff(ctx, nk);
+    var req = rxParse(payload);
+    var key = String(req.key || '');
+    var objs = nk.storageRead([{ collection: VF_REQ, key: key, userId: RX.SYSTEM_USER }]);
+    if (objs.length === 0)
+        throw rxError(ERR.NOT_FOUND, 'no such request');
+    var v = objs[0].value;
+    if (v['status'] !== 'pending')
+        throw rxError(ERR.FAILED_PRECONDITION, 'this request was already handled');
+    var approve = req.approve === true;
+    var note = String(req.note || '').replace(/[\u0000-\u001f<>]/g, ' ').substr(0, 200);
+    if (!approve && note.replace(/\s/g, '').length < 3)
+        throw rxError(ERR.INVALID, 'write why it is rejected');
+    v['status'] = approve ? 'approved' : 'rejected';
+    v['resolvedBy'] = ctx.username || '';
+    v['resolvedAt'] = Date.now();
+    v['resolveNote'] = note;
+    try {
+        nk.storageWrite([{ collection: VF_REQ, key: key, userId: RX.SYSTEM_USER, value: v, version: objs[0].version, permissionRead: 0, permissionWrite: 0 }]);
+    }
+    catch (e) {
+        throw rxError(ERR.ABORTED, 'someone else is handling this request');
+    }
+    var userId = v['userId'];
+    vfSetMeta(nk, userId, approve ? { creator: true, verifyStatus: 'approved', verifyNote: '' } : { verifyStatus: 'rejected', verifyNote: note });
+    adAudit(nk, ctx, approve ? 'creator_on' : 'verify_reject', { userId: userId, username: v['username'], note: approve ? v['platform'] + ' ' + v['link'] : note });
+    try {
+        nk.notificationSend(userId, 'verify', { status: v['status'], note: note }, 102, null, true);
+    }
+    catch (e) { }
+    return JSON.stringify({ ok: true, status: v['status'] });
+}
 // Entry point. Nakama calls InitModule once when the server starts.
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
@@ -6351,7 +6522,7 @@ function InitModule(ctx, logger, nk, initializer) {
     lvEnsureBoards(nk, logger);
     initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
     initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);
-    initializer.registerBeforeAuthenticateDevice(axBlockOtherAuth);
+    initializer.registerBeforeAuthenticateDevice(axBeforeDevice); // visitors only, see 82_auth
     initializer.registerBeforeAuthenticateCustom(stBeforeCustom); // dashboard staff only
     initializer.registerRpc('account_status', rpcAccountStatus);
     initializer.registerRpc('email_resend', rpcEmailResend);
@@ -6371,6 +6542,10 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_transfers', rpcAdminTransfers);
     initializer.registerRpc('admin_wallet_freeze', rpcAdminWalletFreeze);
     initializer.registerRpc('admin_creator_set', rpcAdminCreatorSet);
+    initializer.registerRpc('verify_status', rpcVerifyStatus);
+    initializer.registerRpc('verify_request', rpcVerifyRequest);
+    initializer.registerRpc('admin_verify_list', rpcAdminVerifyList);
+    initializer.registerRpc('admin_verify_resolve', rpcAdminVerifyResolve);
     initializer.registerRpc('sales_info', rpcSalesInfo);
     initializer.registerRpc('purchase_submit', rpcPurchaseSubmit);
     initializer.registerRpc('purchase_mine', rpcPurchaseMine);

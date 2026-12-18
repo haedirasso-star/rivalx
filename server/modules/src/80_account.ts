@@ -59,6 +59,11 @@ function rpcProfileGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
     ratings: ratings,
     avatar: acc.user.avatarUrl || '',
   };
+  if (target === userId && rxIsGuest(nk, userId)) {
+    out.guest = true;
+    out.coins = 0;
+    return JSON.stringify(out);
+  }
   if (target === userId) {
     out.coins = rxBalance(nk, userId);
     var priv = axAccount(nk, userId).value;
@@ -73,6 +78,7 @@ function rpcProfileGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
 
 function rpcProfileUpdate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
+  if (rxIsGuest(nk, userId)) throw rxError(ERR.PERMISSION, 'verify your email first');
   var req = rxParse(payload);
   var out: { [k: string]: any } = {};
   if (req.username !== undefined) {

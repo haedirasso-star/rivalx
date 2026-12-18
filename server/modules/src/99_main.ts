@@ -7,7 +7,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
 
   initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
   initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);
-  initializer.registerBeforeAuthenticateDevice(axBlockOtherAuth);
+  initializer.registerBeforeAuthenticateDevice(axBeforeDevice); // visitors only, see 82_auth
   initializer.registerBeforeAuthenticateCustom(stBeforeCustom); // dashboard staff only
   initializer.registerRpc('account_status', rpcAccountStatus);
   initializer.registerRpc('email_resend', rpcEmailResend);
@@ -28,6 +28,10 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('admin_transfers', rpcAdminTransfers);
   initializer.registerRpc('admin_wallet_freeze', rpcAdminWalletFreeze);
   initializer.registerRpc('admin_creator_set', rpcAdminCreatorSet);
+  initializer.registerRpc('verify_status', rpcVerifyStatus);
+  initializer.registerRpc('verify_request', rpcVerifyRequest);
+  initializer.registerRpc('admin_verify_list', rpcAdminVerifyList);
+  initializer.registerRpc('admin_verify_resolve', rpcAdminVerifyResolve);
   initializer.registerRpc('sales_info', rpcSalesInfo);
   initializer.registerRpc('purchase_submit', rpcPurchaseSubmit);
   initializer.registerRpc('purchase_mine', rpcPurchaseMine);

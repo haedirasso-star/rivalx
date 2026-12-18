@@ -9,8 +9,8 @@ import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../domino/sfx.dart';
 import '../tawla/board.dart' show DieFace;
-import '../widgets/dice3d.dart';
 import '../widgets/common.dart';
+import '../widgets/dice3d.dart';
 import 'engine.dart';
 
 Future<void> openDiscsPractice(BuildContext context, {required int level, required int need}) async {
@@ -20,8 +20,36 @@ Future<void> openDiscsPractice(BuildContext context, {required int level, requir
   ));
 }
 
-/// 3 Discs against the computer: a square wooden table, the dice thrown across it, and three
-/// discs sliding to whoever wins them.
+/// Where everything sits on the long table (portrait: the opponent at the top, me at the
+/// bottom). The three discs ride in a channel along the left; each player's dice cup stands on
+/// the right of their end.
+class _TableGeom {
+  _TableGeom(Size s)
+      : w = s.width,
+        h = s.height {
+    frame = w * 0.06;
+    surface = Rect.fromLTRB(frame, frame, w - frame, h - frame);
+    channel = Rect.fromLTWH(surface.left + w * 0.035, surface.top + h * 0.06, w * 0.17, surface.height - h * 0.12);
+    disc = channel.width * 0.78;
+    play = Rect.fromLTRB(channel.right + w * 0.03, surface.top + w * 0.02, surface.right - w * 0.02, surface.bottom - w * 0.02);
+  }
+  final double w, h;
+  late final double frame, disc;
+  late final Rect surface, channel, play;
+
+  /// A disc's place: in the middle of the channel, or at the owner's end.
+  Offset discAt(int owner, int i, int n) {
+    final cx = channel.center.dx;
+    final step = disc * 1.08;
+    if (owner == -1) return Offset(cx, channel.center.dy + (i - (n - 1) / 2) * step);
+    if (owner == 0) return Offset(cx, channel.bottom - disc * 0.62 - i * step);
+    return Offset(cx, channel.top + disc * 0.62 + i * step);
+  }
+
+  Offset cup(bool mine) => mine ? Offset(play.right - w * 0.13, play.bottom - w * 0.16) : Offset(play.right - w * 0.13, play.top + w * 0.16);
+}
+
+/// Marboot against the computer.
 class DiscsScreen extends StatefulWidget {
   const DiscsScreen({super.key, required this.need, required this.myName, required this.myAvatar, required this.botName});
   final int need;
@@ -34,14 +62,18 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   final _sfx = DominoSfx();
   final _rnd = math.Random();
   late DiscsEngine _e;
+  List<int> _shown = [-1, -1, -1]; // what the table shows (moves once the dice have settled)
   DiceThrowPlan? _plan;
-  double _table = 300; // the table's size on screen, for the dice
-  bool _sounded = false;
-  List<int> _shown = [-1, -1, -1]; // what the table shows (changes once the dice have settled)
+  Size _size = const Size(300, 500);
   bool _busy = false;
-  String? _result; // the text over the table after a throw
+  int _shaker = -1; // whose cup is shaking (-1 none)
+  int _tipped = -1; // whose cup is tipped over (the dice just left it)
+  String? _result;
+  int _resultSeat = 0;
   Color _resultColor = RxColors.bone;
   Timer? _botTimer;
+  late final AnimationController _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+  late final AnimationController _idle = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat(reverse: true);
 
   @override
   void initState() {
@@ -53,6 +85,8 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   @override
   void dispose() {
     _botTimer?.cancel();
+    _shake.dispose();
+    _idle.dispose();
     _sfx.dispose();
     super.dispose();
   }
@@ -63,6 +97,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
       _shown = [-1, -1, -1];
       _result = null;
       _plan = null;
+      _tipped = -1;
     });
     _scheduleBot();
   }
@@ -70,55 +105,65 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   void _scheduleBot() {
     _botTimer?.cancel();
     if (_e.phase == 'roll' && _e.turn == 1) {
-      _botTimer = Timer(Duration(milliseconds: 900 + _rnd.nextInt(500)), () => _roll(1));
+      _botTimer = Timer(Duration(milliseconds: 800 + _rnd.nextInt(600)), () => _throw(1));
     }
   }
 
-  Future<void> _roll(int p) async {
+  /// Shake the cup, tip it, and the dice roll across the table.
+  Future<void> _throw(int p) async {
     if (_busy || _e.phase != 'roll' || _e.turn != p) return;
     _busy = true;
-    if (p == 0) HapticFeedback.mediumImpact();
-    _e.roll(p);
-    // the dice are thrown for real from the thrower's edge across the table
-    final t = _table;
-    final edge = t * 0.075;
-    final plan = DiceThrowPlan.simulate(
-      area: p == 0 ? Rect.fromLTRB(edge, t * 0.3, t - edge, t - edge) : Rect.fromLTRB(edge, edge, t - edge, t * 0.7),
-      from: p == 0 ? AxisDirection.down : AxisDirection.up, // from my edge (bottom) or theirs (top)
-      values: List.of(_e.dice),
-      size: t * 0.11,
-      seed: _rnd.nextInt(1 << 30),
-    );
-    _sounded = false;
     setState(() {
       _result = null;
+      _plan = null;
+      _tipped = -1;
+      _shaker = p;
+    });
+    if (p == 0) HapticFeedback.mediumImpact();
+    _sfx.play('tw_cup');
+    await _shake.forward(from: 0);
+    if (!mounted) return;
+    _e.roll(p);
+    final g = _TableGeom(_size);
+    final cup = g.cup(p == 0);
+    final aim = Offset(g.play.center.dx - g.w * 0.04, p == 0 ? g.play.top + g.play.height * 0.58 : g.play.top + g.play.height * 0.42);
+    final plan = DiceThrowPlan.simulate(
+      area: g.play,
+      from: p == 0 ? AxisDirection.down : AxisDirection.up,
+      values: List.of(_e.dice),
+      size: g.w * 0.095,
+      seed: _rnd.nextInt(1 << 30),
+      start: cup + Offset(-g.w * 0.06, p == 0 ? -g.w * 0.05 : g.w * 0.05),
+      aim: aim,
+    );
+    setState(() {
+      _shaker = -1;
+      _tipped = p;
       _plan = plan;
     });
-    await Future.delayed(Duration(milliseconds: (plan.length / 120 * 1000).round() + 150));
+    await Future.delayed(Duration(milliseconds: (plan.length / 120 * 1000).round() + 120));
     if (!mounted) return;
+    // the result, written above the player who threw
     final s = context.s;
-    final g = _e.lastGain;
-    final d = _e.dice;
-    final dbl = d[0] == d[1];
-    final mine = (g > 0 && p == 0) || (g < 0 && p == 1);
+    final gain = _e.lastGain;
     setState(() {
-      if (g == 0) {
+      _tipped = -1;
+      _resultSeat = p;
+      if (gain == 0) {
         _result = s.t('ds_nothing');
-        _resultColor = const Color(0xCCFFFFFF);
+        _resultColor = const Color(0xE6FFFFFF);
       } else {
-        final who = mine ? s.t('ds_you') : widget.botName;
-        _result = '${dbl ? '${s.t('ds_double')} ${d[0]} · ' : ''}$who +${g.abs()}';
-        _resultColor = mine ? RxColors.win : const Color(0xFFFF6B5A);
+        _result = '${gain > 0 ? s.t('mb_plus') : s.t('mb_minus')} ${gain.abs()}';
+        _resultColor = gain > 0 ? const Color(0xFF4ADE80) : const Color(0xFFFF6B5A);
       }
     });
-    if (g != 0) HapticFeedback.lightImpact();
-    await Future.delayed(const Duration(milliseconds: 1100));
+    if (gain != 0) HapticFeedback.lightImpact();
+    await Future.delayed(const Duration(milliseconds: 650));
     if (!mounted) return;
-    setState(() => _result = null);
     if (_e.moved.isNotEmpty) {
       setState(() => _shown = List.of(_e.owner));
       _sfx.play('tw_move');
-      await Future.delayed(const Duration(milliseconds: 750));
+      await Future.delayed(const Duration(milliseconds: 800));
       if (!mounted) return;
     }
     if (_e.phase == 'round_over' || _e.phase == 'match_over') {
@@ -136,6 +181,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     setState(() {
       _shown = [-1, -1, -1];
       _result = null;
+      _plan = null;
     });
     _scheduleBot();
   }
@@ -151,12 +197,11 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(s.t('ds_rules_title'), style: RxText.display(20)),
             const SizedBox(height: 10),
-            _RuleRow(pairs: const [[3, 3], [5, 5], [6, 6]], text: s.t('ds_rule_plus2'), color: RxColors.win),
-            _RuleRow(pairs: const [[5, 6]], text: s.t('ds_rule_plus1'), color: RxColors.win),
-            _RuleRow(pairs: const [[1, 1], [2, 2], [4, 4], [1, 2]], text: s.t('ds_rule_minus2'), color: const Color(0xFFFF6B5A)),
+            const _RuleRow(pairs: [[6, 6], [5, 5], [3, 3]], text: '+2', color: Color(0xFF4ADE80)),
+            const _RuleRow(pairs: [[5, 6]], text: '+1', color: Color(0xFF4ADE80)),
+            const _RuleRow(pairs: [[1, 1], [2, 2], [4, 4]], text: '−2', color: Color(0xFFFF6B5A)),
+            const _RuleRow(pairs: [[1, 2]], text: '−1', color: Color(0xFFFF6B5A)),
             const SizedBox(height: 8),
-            Text(s.t('ds_rule_rest'), style: RxText.body(13, color: RxColors.muted)),
-            const SizedBox(height: 6),
             Text(s.t('ds_rule_win'), style: RxText.body(14, weight: FontWeight.w700)),
           ]),
         ),
@@ -169,84 +214,56 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     final s = context.s;
     final myTurn = _e.phase == 'roll' && _e.turn == 0 && !_busy;
     return Scaffold(
-      backgroundColor: const Color(0xFF0A111E),
+      backgroundColor: const Color(0xFF0B0806),
       body: Stack(children: [
+        // a warm lamp over the table in a dark room
         const Positioned.fill(
           child: DecoratedBox(
-            decoration: BoxDecoration(gradient: RadialGradient(center: Alignment(0, -0.1), radius: 1.1, colors: [Color(0xFF1E2C44), Color(0xFF070C16)])),
+            decoration: BoxDecoration(gradient: RadialGradient(center: Alignment(0, -0.05), radius: 0.9, colors: [Color(0xFF3A2614), Color(0xFF120B06), Color(0xFF060403)])),
           ),
         ),
         SafeArea(
           child: Column(children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
+              padding: const EdgeInsets.fromLTRB(8, 2, 12, 0),
               child: Row(children: [
                 IconButton(onPressed: () => Navigator.of(context).pop(), icon: const BackButtonIcon(), color: RxColors.bone),
                 Text(s.t('game_discs3'), style: RxText.display(20)),
                 const Spacer(),
-                if (widget.need > 1) _Wins(wins: _e.wins, need: widget.need),
-                const SizedBox(width: 8),
+                if (widget.need > 1)
+                  Directionality(textDirection: TextDirection.ltr, child: Text('${_e.wins[0]} - ${_e.wins[1]}', style: RxText.score(16))),
+                const SizedBox(width: 10),
                 GestureDetector(
                   onTap: _rules,
                   child: Container(
                     width: 34,
                     height: 34,
-                    decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(10)),
-                    alignment: Alignment.center,
-                    child: Text('؟', style: RxText.display(18)),
+                    decoration: BoxDecoration(color: const Color(0x26FFFFFF), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x33FFFFFF))),
+                    child: const Icon(Icons.info_outline_rounded, size: 19, color: RxColors.bone),
                   ),
                 ),
               ]),
             ),
-            _Player(name: widget.botName, avatar: 'robot', discs: _shown.where((o) => o == 1).length, active: _e.phase == 'roll' && _e.turn == 1),
+            _Player(name: widget.botName, avatar: 'robot', discs: _shown.where((o) => o == 1).length, active: _e.phase == 'roll' && _e.turn == 1 || _shaker == 1),
             Expanded(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: LayoutBuilder(builder: (context, box) {
-                      _table = box.maxWidth;
-                      return _tableView(box.maxWidth);
-                    }),
-                  ),
-                ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                child: LayoutBuilder(builder: (context, box) {
+                  // a long table: about 1 : 1.7
+                  var w = box.maxWidth, h = box.maxHeight;
+                  if (h / w > 1.75) h = w * 1.75;
+                  if (h / w < 1.35) w = h / 1.35;
+                  _size = Size(w, h);
+                  return Center(child: SizedBox(width: w, height: h, child: _table(myTurn)));
+                }),
               ),
             ),
-            _Player(name: widget.myName, avatar: widget.myAvatar, discs: _shown.where((o) => o == 0).length, active: myTurn, me: true),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
-              child: GestureDetector(
-                onTap: myTurn ? () => _roll(0) : null,
-                child: _Glow(
-                  on: myTurn,
-                  child: Container(
-                    height: 56,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: myTurn ? const [Color(0xFFE3B451), Color(0xFFA8781E), Color(0xFF7E5712)] : const [Color(0xFF4A3B1C), Color(0xFF33290F)],
-                      ),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: myTurn ? const Color(0xFFFFE6A3) : const Color(0x33FFE6A3), width: 1.2),
-                    ),
-                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Opacity(opacity: myTurn ? 1 : 0.5, child: const DieFace(value: 5, size: 26)),
-                      const SizedBox(width: 6),
-                      Opacity(opacity: myTurn ? 1 : 0.5, child: const DieFace(value: 6, size: 26)),
-                      const SizedBox(width: 12),
-                      Text(myTurn ? s.t('ds_throw') : (_e.phase == 'roll' && _e.turn == 1 ? s.t('dom_thinking') : '…'),
-                          style: RxText.display(20, color: myTurn ? Colors.white : const Color(0x88FFFFFF))),
-                    ]),
-                  ),
-                ),
-              ),
-            ),
+            _Player(name: widget.myName, avatar: widget.myAvatar, discs: _shown.where((o) => o == 0).length, active: myTurn || _shaker == 0, me: true),
+            const SizedBox(height: 8),
           ]),
         ),
-        if (!_busy && _e.phase == 'round_over') Positioned.fill(child: _Overlay(won: _e.roundWinner == 0, title: _e.roundWinner == 0 ? s.t('cd_round_won') : s.t('cd_round_lost'), wins: _e.wins, button: s.t('cd_next_round'), onTap: _nextRound)),
+        if (!_busy && _e.phase == 'round_over')
+          Positioned.fill(child: _Overlay(won: _e.roundWinner == 0, title: _e.roundWinner == 0 ? s.t('cd_round_won') : s.t('cd_round_lost'), wins: _e.wins, button: s.t('cd_next_round'), onTap: _nextRound)),
         if (!_busy && _e.phase == 'match_over')
           Positioned.fill(
             child: _Overlay(
@@ -262,67 +279,99 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     );
   }
 
-  /// The square table: the middle pot, a place for each player's discs, and the dice.
-  Widget _tableView(double size) {
-    final disc = size * 0.14;
-    Offset slot(int owner, int i, int n) {
-      if (owner == -1) {
-        // a little triangle in the middle
-        final a = -math.pi / 2 + i * 2 * math.pi / 3;
-        return Offset(size / 2 + math.cos(a) * disc * 0.6, size / 2 + math.sin(a) * disc * 0.6);
-      }
-      final y = owner == 0 ? size * 0.855 : size * 0.145;
-      final x = size / 2 + (i - (n - 1) / 2) * disc * 1.08;
-      return Offset(x, y);
-    }
-
-    final children = <Widget>[
-      Positioned.fill(child: CustomPaint(painter: _TablePainter())),
-    ];
+  Widget _table(bool myTurn) {
+    final g = _TableGeom(_size);
+    final children = <Widget>[Positioned.fill(child: RepaintBoundary(child: CustomPaint(painter: _TablePainter(g))))];
+    // the three discs in their channel
     for (var d = 0; d < 3; d++) {
       final o = _shown[d];
       final same = [for (var k = 0; k < 3; k++) if (_shown[k] == o) k];
-      final c = slot(o, same.indexOf(d), same.length);
+      final c = g.discAt(o, same.indexOf(d), same.length);
       children.add(AnimatedPositioned(
         key: ValueKey('disc$d'),
-        duration: const Duration(milliseconds: 700),
+        duration: const Duration(milliseconds: 750),
         curve: Curves.easeInOutCubic,
-        left: c.dx - disc / 2,
-        top: c.dy - disc / 2,
-        child: _Disc(size: disc),
+        left: c.dx - g.disc / 2,
+        top: c.dy - g.disc / 2,
+        child: _Disc(size: g.disc),
       ));
     }
+    // the dice on the table
     if (_plan != null) {
       children.add(Positioned.fill(
         child: DiceThrowView(
           plan: _plan!,
-          camera: size * 3,
+          camera: g.h * 3,
           onImpact: () {
-            if (!_sounded) {
-              _sounded = true;
-              _sfx.play('tw_roll');
-            }
+            _sfx.play('tw_clack', volume: 0.9);
             HapticFeedback.selectionClick();
           },
         ),
       ));
     }
-    if (_result != null) {
+    // the two dice cups
+    for (final mine in [false, true]) {
+      final seat = mine ? 0 : 1;
+      final c = g.cup(mine);
+      final cw = g.w * 0.2;
       children.add(Positioned(
-        left: 0,
-        right: 0,
-        top: size * 0.5 - 22,
+        left: c.dx - cw / 2,
+        top: c.dy - cw * 0.65,
+        child: GestureDetector(
+          onTap: mine && myTurn ? () => _throw(0) : null,
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_shake, _idle]),
+            builder: (_, __) {
+              final shaking = _shaker == seat && _shake.isAnimating;
+              final t = _shake.value;
+              final wob = shaking ? math.sin(t * math.pi * 2 * 11) * 0.32 * (0.6 + 0.4 * math.sin(t * math.pi)) : 0.0;
+              final hop = shaking ? -math.sin(t * math.pi * 2 * 11).abs() * cw * 0.08 : 0.0;
+              final tip = _tipped == seat ? (mine ? -1.25 : 1.25) : 0.0;
+              final glow = mine && myTurn ? 0.35 + _idle.value * 0.65 : 0.0;
+              return Transform.translate(
+                offset: Offset(0, hop),
+                child: Transform.rotate(
+                  angle: wob + tip,
+                  alignment: Alignment.bottomCenter,
+                  child: SizedBox(
+                    width: cw,
+                    height: cw * 1.3,
+                    child: CustomPaint(painter: _CupPainter(glow: glow, flip: !mine)),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ));
+    }
+    // the result, over the side of the player who threw
+    if (_result != null) {
+      final top = _resultSeat == 0 ? g.play.top + g.play.height * 0.62 : g.play.top + g.play.height * 0.24;
+      children.add(Positioned(
+        left: g.play.left,
+        right: g.w - g.play.right,
+        top: top,
         child: Center(
           child: TweenAnimationBuilder<double>(
-            key: ValueKey(_result),
-            tween: Tween(begin: 0.5, end: 1),
-            duration: const Duration(milliseconds: 320),
+            key: ValueKey('$_result$_resultSeat${_e.moves}'),
+            tween: Tween(begin: 0, end: 1),
+            duration: const Duration(milliseconds: 420),
             curve: Curves.easeOutBack,
-            builder: (_, t, ch) => Transform.scale(scale: t, child: ch),
+            builder: (_, t, ch) => Opacity(opacity: t.clamp(0.0, 1.0), child: Transform.translate(offset: Offset(0, (1 - t) * 18), child: Transform.scale(scale: 0.7 + 0.3 * t, child: ch))),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-              decoration: BoxDecoration(color: const Color(0xD9101826), borderRadius: BorderRadius.circular(20), border: Border.all(color: _resultColor.withAlpha(160))),
-              child: Text(_result!, style: RxText.display(17, color: _resultColor)),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xCC0E0905),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: _resultColor.withAlpha(170), width: 1.4),
+                boxShadow: [BoxShadow(color: _resultColor.withAlpha(70), blurRadius: 18)],
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(_resultSeat == 0 ? context.s.t('ds_you') : widget.botName, style: RxText.body(14, color: const Color(0xCCFFFFFF), weight: FontWeight.w800)),
+                const SizedBox(width: 8),
+                Text(_result!, style: RxText.display(22, color: _resultColor)),
+              ]),
             ),
           ),
         ),
@@ -330,92 +379,223 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     }
     return Stack(clipBehavior: Clip.none, children: children);
   }
-
 }
 
+/// The long wooden table: a walnut case with a mother-of-pearl inlay band, a lighter playing
+/// surface with lengthwise grain, a carved channel for the discs on the left, and a star
+/// inlaid in the middle.
 class _TablePainter extends CustomPainter {
+  _TablePainter(this.g);
+  final _TableGeom g;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
+    final w = g.w, h = g.h;
     final outer = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(w * 0.05));
-    canvas.drawRRect(outer.shift(Offset(0, w * 0.015)), Paint()
-      ..color = const Color(0xAA000000)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.03));
+    canvas.drawRRect(outer.shift(Offset(0, w * 0.025)), Paint()
+      ..color = const Color(0xCC000000)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.04));
     canvas.drawRRect(
       outer,
-      Paint()..shader = const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF9A4E26), Color(0xFF6E3215), Color(0xFF4A1F0C)]).createShader(Offset.zero & size),
+      Paint()..shader = const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF6B3A1E), Color(0xFF4A2410), Color(0xFF2E1508)]).createShader(Offset.zero & size),
     );
-    final frame = w * 0.055;
-    final field = RRect.fromRectAndRadius(Rect.fromLTWH(frame, frame, w - frame * 2, w - frame * 2), Radius.circular(w * 0.02));
-    canvas.drawRRect(
-      field,
-      Paint()..shader = const RadialGradient(center: Alignment(0, -0.1), radius: 0.8, colors: [Color(0xFFE9A35A), Color(0xFFD38440), Color(0xFFB3652A)]).createShader(field.outerRect),
-    );
-    // planks and grain
-    canvas.save();
-    canvas.clipRRect(field);
-    final rnd = math.Random(5);
-    final grain = Paint()
+    _grain(canvas, Offset.zero & size, 90, 2, 30);
+    canvas.drawRRect(outer.deflate(1), Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8;
-    for (var i = 0; i < 50; i++) {
-      grain.color = Color.fromARGB(20 + rnd.nextInt(22), 122, 58, 14);
-      final x0 = field.left + rnd.nextDouble() * field.width;
-      final path = Path()..moveTo(x0, field.top);
-      for (var y = field.top; y <= field.bottom; y += 12) {
-        path.lineTo(x0 + math.sin(y / (26 + i % 5 * 7) + i) * 3, y);
+      ..strokeWidth = 1.2
+      ..color = const Color(0x55FFC890));
+    // inlay band: small diamonds of mother-of-pearl and pale wood
+    final band = RRect.fromRectAndRadius(Rect.fromLTRB(g.frame * 0.28, g.frame * 0.28, w - g.frame * 0.28, h - g.frame * 0.28), Radius.circular(w * 0.035));
+    final bw = g.frame * 0.38;
+    canvas.drawRRect(band, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = bw
+      ..color = const Color(0xFF2A1408));
+    final dm = bw * 0.62;
+    void diamonds(Offset a, Offset b) {
+      final len = (b - a).distance;
+      final n = (len / (dm * 1.7)).floor();
+      if (n <= 0) return;
+      final u = (b - a) / len;
+      final nrm = Offset(-u.dy, u.dx);
+      for (var i = 0; i < n; i++) {
+        final c = a + u * (dm * 0.85 + i * len / n);
+        final path = Path()
+          ..moveTo((c + u * dm * 0.7).dx, (c + u * dm * 0.7).dy)
+          ..lineTo((c + nrm * dm * 0.42).dx, (c + nrm * dm * 0.42).dy)
+          ..lineTo((c - u * dm * 0.7).dx, (c - u * dm * 0.7).dy)
+          ..lineTo((c - nrm * dm * 0.42).dx, (c - nrm * dm * 0.42).dy)
+          ..close();
+        canvas.drawPath(path, Paint()..color = i.isEven ? const Color(0xFFEDE4D3) : const Color(0xFFC9A46A));
       }
-      canvas.drawPath(path, grain);
     }
-    for (var k = 1; k < 5; k++) {
-      final x = field.left + field.width * k / 5;
-      canvas.drawLine(Offset(x, field.top), Offset(x, field.bottom), Paint()
+
+    final r = band.outerRect;
+    final cr = w * 0.05;
+    diamonds(Offset(r.left + cr, r.top), Offset(r.right - cr, r.top));
+    diamonds(Offset(r.left + cr, r.bottom), Offset(r.right - cr, r.bottom));
+    diamonds(Offset(r.left, r.top + cr), Offset(r.left, r.bottom - cr));
+    diamonds(Offset(r.right, r.top + cr), Offset(r.right, r.bottom - cr));
+    // the playing surface
+    final surf = RRect.fromRectAndRadius(g.surface, Radius.circular(w * 0.025));
+    canvas.drawRRect(
+      surf,
+      Paint()..shader = const RadialGradient(center: Alignment(0, -0.05), radius: 0.85, colors: [Color(0xFFA86A3A), Color(0xFF8A5229), Color(0xFF5E3417)]).createShader(g.surface),
+    );
+    canvas.save();
+    canvas.clipRRect(surf);
+    _grain(canvas, g.surface, 70, 9, 36);
+    for (var k = 1; k < 4; k++) {
+      final x = g.surface.left + g.surface.width * k / 4;
+      canvas.drawLine(Offset(x, g.surface.top), Offset(x, g.surface.bottom), Paint()
         ..strokeWidth = 1
-        ..color = const Color(0x2A5A2A08));
+        ..color = const Color(0x33240E02));
     }
-    canvas.drawRRect(field.inflate(w * 0.02), Paint()
+    canvas.drawRRect(surf.inflate(w * 0.03), Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.05
-      ..color = const Color(0x66000000)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.02));
+      ..strokeWidth = w * 0.06
+      ..color = const Color(0x88000000)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.03));
     canvas.restore();
-    // the carved pot in the middle and a line for each player's discs
-    final c = Offset(w / 2, w / 2);
-    final dark = Paint()
-      ..style = PaintingStyle.stroke
+    // the middle line and an inlaid eight-pointed star
+    final midY = g.surface.center.dy;
+    canvas.drawLine(Offset(g.play.left, midY), Offset(g.surface.right - w * 0.03, midY), Paint()
       ..strokeWidth = w * 0.006
-      ..color = const Color(0x667A3A0E);
-    final light = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.004
-      ..color = const Color(0x50FFE2B0);
-    canvas.drawCircle(c, w * 0.17, Paint()..color = const Color(0x1A000000));
-    canvas.drawCircle(c.translate(0, 1), w * 0.17, light);
-    canvas.drawCircle(c, w * 0.17, dark);
-    canvas.drawCircle(c, w * 0.2, dark);
-    for (var k = 0; k < 8; k++) {
-      final a = k * math.pi / 4;
-      canvas.drawLine(c + Offset(math.cos(a), math.sin(a)) * w * 0.2, c + Offset(math.cos(a), math.sin(a)) * w * 0.24, dark);
+      ..color = const Color(0x66EDE4D3));
+    final sc = Offset(g.play.center.dx, midY);
+    for (final rot in [0.0, math.pi / 4]) {
+      final sq = Path();
+      for (var k = 0; k < 4; k++) {
+        final a = rot + k * math.pi / 2;
+        final p = sc + Offset(math.cos(a), math.sin(a)) * w * 0.055;
+        if (k == 0) {
+          sq.moveTo(p.dx, p.dy);
+        } else {
+          sq.lineTo(p.dx, p.dy);
+        }
+      }
+      sq.close();
+      canvas.drawPath(sq, Paint()..color = const Color(0xFFE9DFCB));
+      canvas.drawPath(sq, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = const Color(0xFF6B4320));
     }
-    for (final y in [w * 0.16, w * 0.84]) {
-      final r = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(w / 2, y), width: w * 0.56, height: w * 0.19), Radius.circular(w * 0.095));
-      canvas.drawRRect(r, Paint()..color = const Color(0x22000000));
-      canvas.drawRRect(r.shift(const Offset(0, 1)), light);
-      canvas.drawRRect(r, dark);
+    canvas.drawCircle(sc, w * 0.022, Paint()..color = const Color(0xFF7A4A22));
+    // the disc channel, carved into the wood
+    final ch = RRect.fromRectAndRadius(g.channel, Radius.circular(g.channel.width / 2));
+    canvas.drawRRect(ch, Paint()..shader = const LinearGradient(colors: [Color(0xFF3A1D0B), Color(0xFF55301A), Color(0xFF3A1D0B)]).createShader(g.channel));
+    canvas.save();
+    canvas.clipRRect(ch);
+    canvas.drawRRect(ch.inflate(6), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 14
+      ..color = const Color(0xAA000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+    canvas.restore();
+    canvas.drawRRect(ch, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = const Color(0x55E9C58A));
+    // brass marks where each side of the channel begins
+    for (final y in [g.channel.top + g.channel.height * 0.33, g.channel.top + g.channel.height * 0.67]) {
+      final rr = Rect.fromCenter(center: Offset(g.channel.center.dx, y), width: g.channel.width * 0.9, height: w * 0.012);
+      canvas.drawRRect(RRect.fromRectAndRadius(rr, const Radius.circular(2)), Paint()..shader = const LinearGradient(colors: [Color(0xFF9A6E1E), Color(0xFFFFE4A0), Color(0xFF9A6E1E)]).createShader(rr));
     }
     // brass corners
+    final cs = g.frame * 1.5;
     final cap = Paint()..shader = const LinearGradient(colors: [Color(0xFFFFE6A3), Color(0xFFB8862C)]).createShader(Offset.zero & size);
-    final cs = frame * 1.4;
-    for (final p in [Offset.zero, Offset(w - cs, 0), Offset(0, w - cs), Offset(w - cs, w - cs)]) {
+    for (final p in [Offset.zero, Offset(w - cs, 0), Offset(0, h - cs), Offset(w - cs, h - cs)]) {
       canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(p.dx, p.dy, cs, cs), Radius.circular(cs * 0.35)), cap);
     }
   }
 
+  void _grain(Canvas canvas, Rect r, int lines, int seed, int alpha) {
+    final rnd = math.Random(seed);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
+    for (var i = 0; i < lines; i++) {
+      paint.color = Color.fromARGB((alpha * (0.5 + rnd.nextDouble())).round().clamp(0, 255), 40, 16, 4);
+      final x0 = r.left + rnd.nextDouble() * r.width;
+      final amp = 1.5 + rnd.nextDouble() * 4;
+      final path = Path()..moveTo(x0, r.top);
+      for (var y = r.top; y <= r.bottom; y += 12) {
+        path.lineTo(x0 + math.sin(y / (28 + i % 6 * 8) + i) * amp, y);
+      }
+      canvas.drawPath(path, paint);
+    }
+  }
+
   @override
-  bool shouldRepaint(_TablePainter old) => false;
+  bool shouldRepaint(_TablePainter old) => old.g.w != g.w || old.g.h != g.h;
 }
 
-/// A disc like a tawla checker: ivory with a gold rim.
+/// A translucent plastic dice cup, seen from above and a little in front.
+class _CupPainter extends CustomPainter {
+  _CupPainter({required this.glow, required this.flip});
+  final double glow;
+  final bool flip;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    if (flip) {
+      canvas.translate(0, h);
+      canvas.scale(1, -1);
+    }
+    final topY = h * 0.18, botY = h * 0.94;
+    final topW = w * 0.98, botW = w * 0.74;
+    final body = Path()
+      ..moveTo((w - topW) / 2, topY)
+      ..lineTo((w + topW) / 2, topY)
+      ..lineTo((w + botW) / 2, botY)
+      ..quadraticBezierTo(w / 2, botY + h * 0.07, (w - botW) / 2, botY)
+      ..close();
+    canvas.drawOval(Rect.fromCenter(center: Offset(w * 0.56, botY + h * 0.03), width: botW * 1.2, height: h * 0.14), Paint()
+      ..color = const Color(0x88000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+    if (glow > 0) {
+      canvas.drawPath(body, Paint()
+        ..color = RxColors.gold.withAlpha((glow * 150).round())
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12));
+    }
+    canvas.drawPath(
+      body,
+      Paint()..shader = const LinearGradient(colors: [Color(0xE6A3121E), Color(0xF2D8323E), Color(0xE6A3121E), Color(0xF27E0B15)], stops: [0, 0.35, 0.7, 1]).createShader(Offset.zero & size),
+    );
+    for (var k = 1; k < 6; k++) {
+      final t = k / 6;
+      final x1 = (w - topW) / 2 + topW * t, x2 = (w - botW) / 2 + botW * t;
+      canvas.drawLine(Offset(x1, topY + h * 0.06), Offset(x2, botY - h * 0.03), Paint()
+        ..strokeWidth = 1
+        ..color = const Color(0x33FFFFFF));
+    }
+    canvas.drawPath(
+      Path()
+        ..moveTo((w - topW) / 2 + topW * 0.16, topY + h * 0.05)
+        ..lineTo((w - topW) / 2 + topW * 0.26, topY + h * 0.05)
+        ..lineTo((w - botW) / 2 + botW * 0.26, botY - h * 0.06)
+        ..lineTo((w - botW) / 2 + botW * 0.18, botY - h * 0.06)
+        ..close(),
+      Paint()..color = const Color(0x55FFFFFF),
+    );
+    final mouth = Rect.fromCenter(center: Offset(w / 2, topY), width: topW, height: h * 0.2);
+    canvas.drawOval(mouth, Paint()..shader = const RadialGradient(colors: [Color(0xFF2A0306), Color(0xFF5A0A12)]).createShader(mouth));
+    canvas.drawOval(mouth, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.035
+      ..color = const Color(0xFFE0505C));
+    canvas.drawArc(mouth.deflate(1), math.pi * 1.1, math.pi * 0.5, false, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.02
+      ..color = const Color(0x99FFFFFF));
+  }
+
+  @override
+  bool shouldRepaint(_CupPainter old) => old.glow != glow || old.flip != flip;
+}
+
+/// A disc like a tawla checker: ivory with turned rings and a gold rim.
 class _Disc extends StatelessWidget {
   const _Disc({required this.size});
   final double size;
@@ -425,10 +605,10 @@ class _Disc extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFE6A3), Color(0xFFA8781E)]),
-          boxShadow: [BoxShadow(color: const Color(0x99000000), blurRadius: size * 0.18, offset: Offset(0, size * 0.1))],
+          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFE6A3), Color(0xFF9A6E1E)]),
+          boxShadow: [BoxShadow(color: const Color(0xAA000000), blurRadius: size * 0.2, offset: Offset(0, size * 0.1))],
         ),
-        padding: EdgeInsets.all(size * 0.08),
+        padding: EdgeInsets.all(size * 0.07),
         child: Container(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
@@ -437,9 +617,12 @@ class _Disc extends StatelessWidget {
           ),
           child: Center(
             child: Container(
-              width: size * 0.42,
-              height: size * 0.42,
-              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0x33A8781E), width: size * 0.035)),
+              width: size * 0.5,
+              height: size * 0.5,
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0x30A8781E), width: size * 0.035)),
+              child: Center(
+                child: Container(width: size * 0.18, height: size * 0.18, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x22A8781E))),
+              ),
             ),
           ),
         ),
@@ -455,49 +638,31 @@ class _Player extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.s;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Row(children: [
         Container(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            boxShadow: active ? [BoxShadow(color: RxColors.gold.withAlpha(150), blurRadius: 16, spreadRadius: 1)] : null,
-          ),
-          child: Avatar(name: name, avatar: avatar, size: 44, ring: active ? RxColors.gold : Colors.transparent),
+          decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: active ? [BoxShadow(color: RxColors.gold.withAlpha(150), blurRadius: 16, spreadRadius: 1)] : null),
+          child: Avatar(name: name, avatar: avatar, size: 42, ring: active ? RxColors.gold : Colors.transparent),
         ),
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(15, weight: FontWeight.w800))),
-            Text(active ? (me ? s.t('ds_your_turn') : s.t('dom_thinking')) : '${s.t('ds_holds')} $discs/3',
+            Text(active ? (me ? s.t('mb_tap_cup') : s.t('dom_thinking')) : '${s.t('ds_holds')} $discs/3',
                 style: RxText.body(12, color: active ? RxColors.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
           ]),
         ),
         for (var i = 0; i < 3; i++)
-          Container(
-            width: 14,
-            height: 14,
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            width: 15,
+            height: 15,
             margin: const EdgeInsets.only(left: 4),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: i < discs ? RxColors.gold : const Color(0x22FFFFFF),
-              border: Border.all(color: const Color(0x55FFFFFF)),
-            ),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: i < discs ? RxColors.gold : const Color(0x22FFFFFF), border: Border.all(color: const Color(0x55FFFFFF))),
           ),
       ]),
     );
   }
-}
-
-class _Wins extends StatelessWidget {
-  const _Wins({required this.wins, required this.need});
-  final List<int> wins;
-  final int need;
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(color: const Color(0x66000000), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0x55FFFFFF))),
-        child: Directionality(textDirection: TextDirection.ltr, child: Text('${wins[0]} - ${wins[1]}', style: RxText.score(14))),
-      );
 }
 
 class _RuleRow extends StatelessWidget {
@@ -511,43 +676,12 @@ class _RuleRow extends StatelessWidget {
         child: Row(children: [
           Expanded(
             child: Wrap(spacing: 8, runSpacing: 6, children: [
-              for (final p in pairs)
-                Row(mainAxisSize: MainAxisSize.min, children: [DieFace(value: p[0], size: 22), const SizedBox(width: 3), DieFace(value: p[1], size: 22)]),
+              for (final p in pairs) Row(mainAxisSize: MainAxisSize.min, children: [DieFace(value: p[0], size: 24), const SizedBox(width: 3), DieFace(value: p[1], size: 24)]),
             ]),
           ),
-          Text(text, style: RxText.body(14, color: color, weight: FontWeight.w900)),
+          Text(text, style: RxText.display(22, color: color)),
         ]),
       );
-}
-
-class _Glow extends StatefulWidget {
-  const _Glow({required this.child, required this.on});
-  final Widget child;
-  final bool on;
-  @override
-  State<_Glow> createState() => _GlowState();
-}
-
-class _GlowState extends State<_Glow> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 850))..repeat(reverse: true);
-  @override
-  void dispose() {
-    _a.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.on) return widget.child;
-    return AnimatedBuilder(
-      animation: _a,
-      builder: (_, ch) => DecoratedBox(
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), boxShadow: [BoxShadow(color: RxColors.gold.withAlpha((60 + 90 * _a.value).round()), blurRadius: 20)]),
-        child: ch,
-      ),
-      child: widget.child,
-    );
-  }
 }
 
 class _Overlay extends StatelessWidget {

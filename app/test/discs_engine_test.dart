@@ -12,7 +12,7 @@ void main() {
     expect(discsFor(1, 1), -2);
     expect(discsFor(2, 2), -2);
     expect(discsFor(4, 4), -2);
-    expect(discsFor(2, 1), -2);
+    expect(discsFor(2, 1), -1);
     expect(discsFor(3, 4), 0);
     expect(discsFor(1, 6), 0);
   });

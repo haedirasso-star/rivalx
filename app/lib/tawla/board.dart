@@ -279,10 +279,9 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
       camera: g.h * 4,
       dim: doubles || v.phase == 'roll' ? const [false, false] : used,
       onImpact: () {
-        if (!_sounded) {
-          _sounded = true;
-          widget.onSound('tw_roll');
-        }
+        // a clack for every hard landing, like real dice on wood
+        _sounded = true;
+        widget.onSound('tw_clack');
         HapticFeedback.selectionClick();
       },
     );

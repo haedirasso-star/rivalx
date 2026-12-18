@@ -86,7 +86,16 @@ class DiceThrowPlan {
 
   /// Simulates a throw inside [area] (the thrower's part of the board), entering from [from]
   /// (a side: left/right/top/bottom) so it rolls across the felt and stops with [values] up.
-  static DiceThrowPlan simulate({required Rect area, required AxisDirection from, required List<int> values, required double size, int? seed}) {
+  /// With [start] and [aim], the dice leave from that point (e.g. a dice cup) towards [aim].
+  static DiceThrowPlan simulate({
+    required Rect area,
+    required AxisDirection from,
+    required List<int> values,
+    required double size,
+    int? seed,
+    Offset? start,
+    Offset? aim,
+  }) {
     final rnd = math.Random(seed);
     final n = values.length;
     final dice = <_Die>[];
@@ -107,6 +116,14 @@ class DiceThrowPlan {
         case AxisDirection.up:
           p = _V(area.center.dx + spread, area.top + size, size * 2.6);
           v = _V((rnd.nextDouble() - 0.5) * speed * 0.35, speed, size * 2);
+      }
+      if (start != null && aim != null) {
+        final dir = aim - start;
+        final u = dir / dir.distance;
+        final side = Offset(-u.dy, u.dx) * ((i - (n - 1) / 2) * size * 1.3);
+        p = _V(start.dx + side.dx, start.dy + side.dy, size * 2.2);
+        final sp = dir.distance * (2.1 + rnd.nextDouble() * 0.5);
+        v = _V(u.dx * sp + (rnd.nextDouble() - .5) * sp * 0.25, u.dy * sp + (rnd.nextDouble() - .5) * sp * 0.25, size * 3);
       }
       final w = _V((rnd.nextDouble() - .5) * 34, (rnd.nextDouble() - .5) * 34, (rnd.nextDouble() - .5) * 18);
       final r = _M.axis(_V(rnd.nextDouble() - .5, rnd.nextDouble() - .5, rnd.nextDouble() - .5).unit, rnd.nextDouble() * math.pi * 2);

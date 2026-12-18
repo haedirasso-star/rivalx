@@ -79,7 +79,7 @@ Map<String, dynamic> _builtin(String id, String ar, String en) => {
     };
 
 final builtinGames = [
-  GameInfo({..._builtin('discs3', '3 أقراص', '3 Discs'), 'type': 'realtime', 'practice_only': true, 'modes': [
+  GameInfo({..._builtin('discs3', 'مربوط', 'Marboot'), 'type': 'realtime', 'practice_only': true, 'modes': [
     {'id': 'single', 'name_ar': 'جولة واحدة', 'name_en': 'One round', 'players': 2},
     {'id': 'bo3_2', 'name_ar': 'أفضل من 3', 'name_en': 'Best of 3', 'players': 2},
   ]}),

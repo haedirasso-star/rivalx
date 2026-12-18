@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
@@ -36,6 +39,17 @@ class _WalletScreenState extends State<WalletScreen> {
       if (mounted) showError(context, e);
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  /// The balance after each of the last movements (oldest first), worked back from today's.
+  List<int> _history(int now) {
+    final out = <int>[now];
+    var b = now;
+    for (final i in _items.take(24)) {
+      b -= (i['amount'] ?? 0) as int;
+      out.add(b);
+    }
+    return out.reversed.toList();
   }
 
   static DateTime _at(Map<String, dynamic> i) {
@@ -85,7 +99,7 @@ class _WalletScreenState extends State<WalletScreen> {
         child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.l, RxSpace.l, 130), children: [
           Text(s.t('nav_wallet'), style: RxText.display(30)),
           const SizedBox(height: RxSpace.l),
-          _BalanceCard(coins: app.coins, name: app.username),
+          _BalanceCard(coins: app.coins, name: app.username, history: _history(app.coins)),
           const SizedBox(height: RxSpace.m),
           Row(children: [
             Expanded(child: _Stat(icon: Icons.south_west_rounded, color: RxColors.win, label: s.t('w_in'), amount: inSum)),
@@ -94,24 +108,11 @@ class _WalletScreenState extends State<WalletScreen> {
           ]),
           const SizedBox(height: RxSpace.xl),
           SectionLabel(s.t('wallet')),
-          Row(children: [
-            for (final f in const ['all', 'in', 'out'])
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child: GestureDetector(
-                  onTap: () => setState(() => _filter = f),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: _filter == f ? RxColors.bone : RxColors.surface2,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(s.t('w_$f'), style: RxText.body(13, color: _filter == f ? RxColors.ink : RxColors.bone, weight: FontWeight.w700)),
-                  ),
-                ),
-              ),
-          ]),
+          _Segmented(
+            value: _filter,
+            options: [for (final f in const ['all', 'in', 'out']) (f, s.t('w_$f'))],
+            onChanged: (f) => setState(() => _filter = f),
+          ),
           const SizedBox(height: RxSpace.m),
           if (_loading && _items.isEmpty)
             const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: RxColors.flare, strokeWidth: 2)))
@@ -145,68 +146,208 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 }
 
-/// The balance as a premium card: deep gradient, gold coin, the holder's name.
-class _BalanceCard extends StatelessWidget {
-  const _BalanceCard({required this.coins, required this.name});
+/// The balance as a green glass card: a light sweeping across it, the amount counting up,
+/// and a line of how the balance moved over the last games.
+class _BalanceCard extends StatefulWidget {
+  const _BalanceCard({required this.coins, required this.name, required this.history});
   final int coins;
   final String name;
+  final List<int> history;
+  @override
+  State<_BalanceCard> createState() => _BalanceCardState();
+}
+
+class _BalanceCardState extends State<_BalanceCard> with SingleTickerProviderStateMixin {
+  late final AnimationController _sweep = AnimationController(vsync: this, duration: const Duration(milliseconds: 5200))..repeat();
+  @override
+  void dispose() {
+    _sweep.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
     return AspectRatio(
-      aspectRatio: 1.72,
+      aspectRatio: 1.62,
       child: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF2A1A12), Color(0xFF16121A), Color(0xFF0E1320)],
-          ),
-          border: Border.all(color: const Color(0x22FFFFFF)),
-          boxShadow: rxCardShadow,
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: [BoxShadow(color: const Color(0xFF10B981).withAlpha(70), blurRadius: 40, offset: const Offset(0, 18))],
         ),
-        child: Stack(children: [
-          // soft light and a large coin in the corner
-          Positioned(
-            right: -40,
-            top: -50,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
             child: Container(
-              width: 200,
-              height: 200,
-              decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [RxColors.flare.withAlpha(90), Colors.transparent])),
-            ),
-          ),
-          PositionedDirectional(end: 22, bottom: 20, child: Opacity(opacity: 0.9, child: CoinMark(size: 54))),
-          Padding(
-            padding: const EdgeInsets.all(22),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Text('RIVALX', style: RxText.score(16, color: const Color(0xCCF4F1EA))),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: RxColors.gold.withAlpha(120))),
-                  child: Text(AppScope.of(context).currency, style: RxText.body(11, color: RxColors.gold, weight: FontWeight.w800)),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(28),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xCC1FAF74), Color(0xB30E7C5A), Color(0xCC064E3B)],
+                ),
+                border: Border.all(color: const Color(0x66FFFFFF), width: 1.2),
+              ),
+              child: Stack(children: [
+                // glass highlight at the top
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: 70,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.white.withAlpha(60), Colors.white.withAlpha(0)])),
+                  ),
+                ),
+                // a soft light passing across the glass
+                AnimatedBuilder(
+                  animation: _sweep,
+                  builder: (_, __) {
+                    final t = _sweep.value;
+                    if (t > 0.4) return const SizedBox.shrink();
+                    return Positioned(
+                      top: -40,
+                      bottom: -40,
+                      left: -120 + t / 0.4 * 600,
+                      child: Transform.rotate(
+                        angle: 0.4,
+                        child: Container(width: 70, decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0x00FFFFFF), Color(0x33FFFFFF), Color(0x00FFFFFF)]))),
+                      ),
+                    );
+                  },
+                ),
+                // how the balance moved
+                if (widget.history.length > 2)
+                  Positioned(left: 0, right: 0, bottom: 0, height: 70, child: CustomPaint(painter: _Spark(widget.history))),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x4DFFFFFF))),
+                        child: Text(s.t('balance_word'), style: RxText.body(13, color: Colors.white, weight: FontWeight.w800)),
+                      ),
+                      const Spacer(),
+                      Text('RIVALX', style: RxText.score(14, color: const Color(0xCCFFFFFF))),
+                    ]),
+                    const Spacer(),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                        CoinMark(size: 36),
+                        const SizedBox(width: 10),
+                        TweenAnimationBuilder<double>(
+                          tween: Tween(end: widget.coins.toDouble()),
+                          duration: const Duration(milliseconds: 900),
+                          curve: Curves.easeOutCubic,
+                          builder: (_, v, __) => Text(_group(v.round()), style: RxText.score(48, color: Colors.white)),
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: 4),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(widget.name.toUpperCase(), style: RxText.body(12, color: const Color(0xCCFFFFFF), weight: FontWeight.w800)),
+                    ),
+                    const SizedBox(height: 26),
+                  ]),
                 ),
               ]),
-              const Spacer(),
-              Text(s.t('balance'), style: RxText.body(13, color: const Color(0xB3F4F1EA), weight: FontWeight.w700)),
-              TweenAnimationBuilder<double>(
-                tween: Tween(end: coins.toDouble()),
-                duration: const Duration(milliseconds: 700),
-                curve: Curves.easeOutCubic,
-                builder: (_, v, __) => Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: Text('${v.round()}', style: RxText.score(46)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _group(int n) {
+    final t = '${n.abs()}';
+    final b = StringBuffer(n < 0 ? '-' : '');
+    for (var i = 0; i < t.length; i++) {
+      if (i > 0 && (t.length - i) % 3 == 0) b.write(',');
+      b.write(t[i]);
+    }
+    return b.toString();
+  }
+}
+
+class _Spark extends CustomPainter {
+  _Spark(this.v);
+  final List<int> v;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final lo = v.reduce(math.min).toDouble(), hi = v.reduce(math.max).toDouble();
+    final span = math.max(1.0, hi - lo);
+    Offset at(int i) => Offset(size.width * i / (v.length - 1), size.height * (0.85 - 0.6 * (v[i] - lo) / span));
+    final line = Path()..moveTo(at(0).dx, at(0).dy);
+    for (var i = 1; i < v.length; i++) {
+      final a = at(i - 1), b = at(i);
+      line.cubicTo((a.dx + b.dx) / 2, a.dy, (a.dx + b.dx) / 2, b.dy, b.dx, b.dy);
+    }
+    final fill = Path.from(line)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(fill, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.white.withAlpha(55), Colors.white.withAlpha(0)]).createShader(Offset.zero & size));
+    canvas.drawPath(line, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = Colors.white.withAlpha(170));
+    canvas.drawCircle(at(v.length - 1), 3.5, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_Spark old) => old.v != v;
+}
+
+/// A glass segmented control with a sliding light.
+class _Segmented extends StatelessWidget {
+  const _Segmented({required this.value, required this.options, required this.onChanged});
+  final String value;
+  final List<(String, String)> options;
+  final ValueChanged<String> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    final i = options.indexWhere((o) => o.$1 == value);
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0x1FFFFFFF))),
+      child: LayoutBuilder(builder: (context, box) {
+        final w = box.maxWidth / options.length;
+        final rtl = Directionality.of(context) == TextDirection.rtl;
+        return Stack(children: [
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            left: rtl ? box.maxWidth - w * (i + 1) : w * i,
+            top: 0,
+            bottom: 0,
+            width: w,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x40FFFFFF), Color(0x1AFFFFFF)]),
+                border: Border.all(color: const Color(0x40FFFFFF)),
+              ),
+            ),
+          ),
+          Row(children: [
+            for (final o in options)
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onChanged(o.$1),
+                  child: Center(
+                    child: Text(o.$2, style: RxText.body(13, color: o.$1 == value ? Colors.white : RxColors.muted, weight: FontWeight.w800)),
+                  ),
                 ),
               ),
-              const SizedBox(height: 6),
-              Directionality(textDirection: TextDirection.ltr, child: Text(name.toUpperCase(), style: RxText.body(12, color: const Color(0x99F4F1EA), weight: FontWeight.w700))),
-            ]),
-          ),
-        ]),
-      ),
+          ]),
+        ]);
+      }),
     );
   }
 }

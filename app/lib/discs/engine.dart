@@ -1,8 +1,9 @@
-// 3 Discs (٣ أقراص): a dice game for two at a square table. Three discs start in the middle.
-// The players take turns, one throw of two dice each:
+// Marboot (مربوط): a dice game for two across a long wooden table. Three discs start in the
+// middle. The players take turns, one throw of two dice each:
 //   3-3, 5-5, 6-6   the thrower wins 2 discs
 //   5-6             the thrower wins 1 disc
-//   1-1, 2-2, 4-4, 1-2   the thrower loses 2 (the opponent wins 2)
+//   1-1, 2-2, 4-4   the thrower loses 2 (the opponent wins 2)
+//   1-2             the thrower loses 1 (the opponent wins 1)
 //   anything else   nothing happens
 // A disc that is won comes from the middle first, then from the other player. Whoever holds
 // all three discs wins the round. A match is one round or best of three.
@@ -15,7 +16,7 @@ int discsFor(int a, int b) {
   if (lo == hi && (lo == 3 || lo == 5 || lo == 6)) return 2;
   if (lo == 5 && hi == 6) return 1;
   if (lo == hi && (lo == 1 || lo == 2 || lo == 4)) return -2;
-  if (lo == 1 && hi == 2) return -2;
+  if (lo == 1 && hi == 2) return -1;
   return 0;
 }
 

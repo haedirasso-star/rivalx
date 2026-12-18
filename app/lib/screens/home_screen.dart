@@ -273,13 +273,17 @@ class _Header extends StatelessWidget {
         GestureDetector(
           onTap: onWallet,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(10, 7, 14, 7),
+            padding: const EdgeInsets.fromLTRB(10, 6, 14, 6),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [Color(0xFF2A2412), Color(0xFF1A1710)]),
+              gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xB31FAF74), Color(0x99064E3B)]),
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: RxColors.gold.withAlpha(110)),
+              border: Border.all(color: const Color(0x66FFFFFF)),
+              boxShadow: [BoxShadow(color: const Color(0xFF10B981).withAlpha(60), blurRadius: 14)],
             ),
-            child: CoinAmount(app.coins, size: 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(s.t('balance_word'), style: RxText.body(10, color: const Color(0xCCFFFFFF), weight: FontWeight.w800)),
+              CoinAmount(app.coins, size: 15, color: Colors.white),
+            ]),
           ),
         ),
       ]),

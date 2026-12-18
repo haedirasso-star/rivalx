@@ -424,7 +424,7 @@ class _Side extends StatelessWidget {
                 border: Border.all(color: const Color(0xFF7A5516), width: 1.5),
               ),
               alignment: Alignment.center,
-              child: const Text('😂', style: TextStyle(fontSize: 21)),
+              child: const Icon(Icons.add_reaction_outlined, size: 21, color: Color(0xFF3A2400)),
             ),
           ),
         ] else

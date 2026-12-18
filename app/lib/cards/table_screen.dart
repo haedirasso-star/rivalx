@@ -378,15 +378,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
 
   // ------------------------------------------------------------ layout
 
-  String _hint(CardView v) {
-    final s = context.s;
-    if (!v.myTurn) return '';
-    if (v.phase == 'draw') return s.t('cd_hint_draw');
-    if (v.taken >= 0) return s.t('cd_hint_use_taken');
-    if (v.isKonkan) return _declareCard >= 0 ? s.t('cd_hint_konkan_ready') : s.t('cd_hint_discard');
-    if (!v.opened[0]) return s.t('cd_hint_open');
-    return s.t('cd_hint_play');
-  }
+
 
   @override
   Widget build(BuildContext context) {
@@ -503,7 +495,6 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
             Directionality(
               textDirection: TextDirection.ltr,
               child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                if (_hint(v).isNotEmpty) const Spacer(),
                 _Stock(count: v.stock, width: 52, active: v.myTurn && v.phase == 'draw', onTap: _draw),
                 const SizedBox(width: 28),
                 DragTarget<int>(
@@ -518,10 +509,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                     onTap: _take,
                   ),
                 ),
-                if (_hint(v).isNotEmpty) ...[
-                  const SizedBox(width: 10),
-                  Expanded(flex: 3, child: _HintBubble(text: _hint(v))),
-                ],
+
               ]),
             ),
           ]);
@@ -753,7 +741,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
           ]),
         ),
         const SizedBox(width: 6),
-        _RoundBtn(child: const Text('😀', style: TextStyle(fontSize: 20)), onTap: _pickEmote),
+        _RoundBtn(child: const Icon(Icons.add_reaction_outlined, size: 20, color: RxColors.bone), onTap: _pickEmote),
         const SizedBox(width: 6),
         _RoundBtn(child: const Icon(Icons.auto_awesome_motion_rounded, size: 20, color: RxColors.bone), onTap: _arrange),
         if (_staged.isNotEmpty) ...[
@@ -818,29 +806,6 @@ class _GoldButton extends StatelessWidget {
   }
 }
 
-class _HintBubble extends StatelessWidget {
-  const _HintBubble({required this.text});
-  final String text;
-  @override
-  Widget build(BuildContext context) => AnimatedSwitcher(
-        duration: const Duration(milliseconds: 250),
-        child: Container(
-          key: ValueKey(text),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          decoration: BoxDecoration(
-            color: const Color(0xE61A1F33),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0x33FFFFFF)),
-            boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 8)],
-          ),
-          child: Text(text, style: RxText.body(12, weight: FontWeight.w800)),
-        ),
-      );
-}
-
-// ------------------------------------------------------------ pieces
-
-/// A row of overlapping cards.
 class _Fan extends StatelessWidget {
   const _Fan({required this.ids, required this.width, required this.step, this.faceDown = false});
   final List<int> ids;

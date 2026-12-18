@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -50,6 +51,8 @@ class LocalTawla extends TawlaController {
   }
 
   final int level;
+  List<TwMove> _pending = [];
+  bool _thinking = false;
   final int target;
   @override
   final List<String> names;
@@ -68,6 +71,7 @@ class LocalTawla extends TawlaController {
   }
 
   void restart() {
+    _pending.clear();
     _timer?.cancel();
     _start();
     notifyListeners();
@@ -157,12 +161,28 @@ class LocalTawla extends TawlaController {
         _after();
       });
     } else if (_e.phase == 'move') {
-      final plan = _e.botPlan(1, level);
-      if (plan.isEmpty) return;
-      final m = plan.first;
-      _timer = Timer(Duration(milliseconds: 650 + _rnd.nextInt(350)), () {
-        _e.move(1, m.from, m.to);
-        _after();
+      if (_pending.isNotEmpty) {
+        final m = _pending.removeAt(0);
+        _timer = Timer(Duration(milliseconds: 650 + _rnd.nextInt(350)), () {
+          if (_e.move(1, m.from, m.to).isNotEmpty) _pending.clear(); // replan if anything changed
+          _after();
+        });
+        return;
+      }
+      if (_thinking) return;
+      _thinking = true;
+      // the whole turn is planned once, away from the screen's thread so nothing stutters
+      final snapshot = _e;
+      final lvl = level;
+      final started = DateTime.now();
+      Isolate.run(() => snapshot.botPlan(1, lvl)).then((plan) async {
+        _thinking = false;
+        if (_disposed || _e.turn != 1 || _e.phase != 'move') return;
+        final waited = DateTime.now().difference(started).inMilliseconds;
+        if (waited < 500) await Future.delayed(Duration(milliseconds: 500 - waited));
+        if (_disposed) return;
+        _pending = List.of(plan);
+        if (_pending.isNotEmpty) _schedule();
       });
     }
   }

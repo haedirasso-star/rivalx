@@ -1,3 +1,4 @@
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -42,22 +43,48 @@ class _RxButtonState extends State<RxButton> {
         child: AnimatedScale(
           scale: _down ? 0.97 : 1,
           duration: const Duration(milliseconds: 90),
-          child: Container(
-            height: 56,
-            decoration: BoxDecoration(
-              gradient: widget.secondary ? null : RxColors.playGradient,
-              color: widget.secondary ? RxColors.surface2 : null,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: widget.secondary ? const Color(0x14FFFFFF) : const Color(0x33FFFFFF)),
-              boxShadow: widget.secondary ? null : [BoxShadow(color: RxColors.flare.withAlpha(_down ? 40 : 90), blurRadius: 18, offset: const Offset(0, 8))],
-            ),
-            child: Center(
-              child: widget.loading
-                  ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: fg))
-                  : Row(mainAxisSize: MainAxisSize.min, children: [
-                      if (widget.icon != null) ...[Icon(widget.icon, color: fg, size: 20), const SizedBox(width: 8)],
-                      Flexible(child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(16, color: fg, weight: FontWeight.w800))),
-                    ]),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: BackdropFilter(
+              filter: widget.secondary ? ImageFilter.blur(sigmaX: 16, sigmaY: 16) : ImageFilter.blur(),
+              child: Container(
+                height: 56,
+                decoration: BoxDecoration(
+                  gradient: widget.secondary
+                      ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x26FFFFFF), Color(0x0DFFFFFF)])
+                      : const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFF6A3D), Color(0xFFFF3D1F), Color(0xFFE0280E)]),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: widget.secondary ? const Color(0x33FFFFFF) : const Color(0x55FFFFFF), width: 1),
+                  boxShadow: widget.secondary ? null : [BoxShadow(color: RxColors.flare.withAlpha(_down ? 40 : 100), blurRadius: 22, offset: const Offset(0, 10))],
+                ),
+                child: Stack(children: [
+                  // the glass highlight across the top half
+                  Positioned(
+                    left: 1,
+                    right: 1,
+                    top: 1,
+                    height: 26,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(17), bottom: Radius.circular(10)),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.white.withAlpha(widget.secondary ? 30 : 70), Colors.white.withAlpha(0)],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Center(
+                    child: widget.loading
+                        ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: fg))
+                        : Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (widget.icon != null) ...[Icon(widget.icon, color: fg, size: 20), const SizedBox(width: 8)],
+                            Flexible(child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(16, color: fg, weight: FontWeight.w800))),
+                          ]),
+                  ),
+                ]),
+              ),
             ),
           ),
         ),
@@ -147,10 +174,9 @@ class Panel extends StatelessWidget {
     final box = Container(
       padding: padding,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF1A1D25), RxColors.surface]),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: accent != null ? fade(accent!, 0.7) : const Color(0x0FFFFFFF)),
-        boxShadow: rxCardShadow,
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0x1FFFFFFF), Color(0x08FFFFFF)]),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: accent != null ? fade(accent!, 0.7) : const Color(0x1AFFFFFF)),
       ),
       child: child,
     );
@@ -347,4 +373,61 @@ class NetImage extends StatelessWidget {
           : AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 280), child: frame == null ? empty : child),
     );
   }
+}
+
+
+/// The living background behind the main screens: soft lights drifting in the dark, so glass
+/// cards and buttons have something to show through.
+class AuroraBackground extends StatefulWidget {
+  const AuroraBackground({super.key});
+  @override
+  State<AuroraBackground> createState() => _AuroraBackgroundState();
+}
+
+class _AuroraBackgroundState extends State<AuroraBackground> with SingleTickerProviderStateMixin {
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(seconds: 24))..repeat();
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _a,
+          builder: (_, __) => CustomPaint(painter: _AuroraPainter(_a.value), size: Size.infinite),
+        ),
+      );
+}
+
+class _AuroraPainter extends CustomPainter {
+  _AuroraPainter(this.t);
+  final double t;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = RxColors.ink);
+    final w = size.width, h = size.height;
+    final a = t * 2 * 3.14159265;
+    void blob(Offset c, double r, Color color) {
+      canvas.drawCircle(c, r, Paint()
+        ..shader = RadialGradient(colors: [color, color.withAlpha(0)]).createShader(Rect.fromCircle(center: c, radius: r)));
+    }
+    blob(Offset(w * (0.15 + 0.12 * _s(a)), h * (0.12 + 0.05 * _c(a))), w * 0.75, const Color(0x40FF4A1C));
+    blob(Offset(w * (0.9 - 0.1 * _c(a * 0.7)), h * (0.35 + 0.08 * _s(a * 0.7))), w * 0.7, const Color(0x335B5BFF));
+    blob(Offset(w * (0.4 + 0.15 * _s(a * 1.3)), h * (0.85 - 0.06 * _c(a))), w * 0.8, const Color(0x2900C2A8));
+  }
+
+  static double _s(double x) => _sin(x);
+  static double _c(double x) => _sin(x + 1.5707963);
+  static double _sin(double x) {
+    // a smooth periodic wave without importing dart:math here
+    x = x % 6.2831853;
+    final y = x < 3.14159265 ? x : x - 3.14159265;
+    final v = 16 * y * (3.14159265 - y) / (49.348022 - 4 * y * (3.14159265 - y));
+    return x < 3.14159265 ? v : -v;
+  }
+
+  @override
+  bool shouldRepaint(_AuroraPainter old) => old.t != t;
 }

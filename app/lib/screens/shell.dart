@@ -87,7 +87,10 @@ class _ShellState extends State<Shell> {
     ];
     return Scaffold(
       extendBody: true,
-      body: PageView(
+      backgroundColor: Colors.transparent,
+      body: Stack(children: [
+        const Positioned.fill(child: AuroraBackground()),
+        PageView(
         controller: _pages,
         physics: const BouncingScrollPhysics(),
         onPageChanged: (i) {
@@ -96,6 +99,7 @@ class _ShellState extends State<Shell> {
         },
         children: [for (final p in pages) _KeepAlive(child: p)],
       ),
+      ]),
       bottomNavigationBar: _NavBar(
         index: _index,
         onTap: go,

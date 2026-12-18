@@ -561,7 +561,12 @@ class _EmptyLive extends StatelessWidget {
         border: Border.all(color: const Color(0x33FF2D46)),
       ),
       child: Row(children: [
-        const Text('🎮', style: TextStyle(fontSize: 30)),
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0x22FF2D46), border: Border.all(color: const Color(0x44FF2D46))),
+          child: const Icon(Icons.sports_esports_rounded, color: Color(0xFFFF6B7D), size: 24),
+        ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

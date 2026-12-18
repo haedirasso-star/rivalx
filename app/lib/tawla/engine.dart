@@ -438,34 +438,142 @@ class TawlaEngine {
     }
   }
 
+  /// Of the 36 rolls, how many let the opponent hit my lone checker on my point r.
+  int _shots(int p, int r) {
+    final q = 1 - p;
+    // the opponent's checkers, in the opponent's own numbering (25 = their bar)
+    final sources = <int>[for (var s = 1; s <= 24; s++) if (own(q, s) > 0) s, if (bar[q] > 0) 25];
+    bool open(int x) => x >= 1 && x <= 24 && own(p, 25 - x) < 2; // their point x is not my made point
+    final target = 25 - r; // my point r, in their numbering
+    var hits = 0;
+    for (var a = 1; a <= 6; a++) {
+      for (var b = 1; b <= 6; b++) {
+        var hit = false;
+        for (final from in sources) {
+          final d = from - target;
+          if (d <= 0) continue;
+          if (a == b) {
+            for (var k = 1; k <= 4 && !hit; k++) {
+              if (a * k == d) {
+                var ok = true;
+                for (var j = 1; j < k; j++) {
+                  if (!open(from - a * j)) ok = false;
+                }
+                hit = ok;
+              }
+            }
+          } else if (d == a || d == b) {
+            hit = true;
+          } else if (d == a + b && (open(from - a) || open(from - b))) {
+            hit = true;
+          }
+          if (hit) break;
+        }
+        if (hit) hits++;
+      }
+    }
+    return hits;
+  }
+
+  /// True while the two armies still have to pass each other.
+  bool _contact(int p) {
+    final q = 1 - p;
+    var myBack = bar[p] > 0 ? 25 : 0;
+    for (var r = 24; r >= 1 && myBack == 0; r--) {
+      if (own(p, r) > 0) myBack = r;
+    }
+    var theirBack = bar[q] > 0 ? 25 : 0;
+    for (var r = 24; r >= 1 && theirBack == 0; r--) {
+      if (own(q, r) > 0) theirBack = r;
+    }
+    return myBack + theirBack > 25;
+  }
+
   /// How good a position is for p (higher is better).
   double _eval(int p, int level) {
     final q = 1 - p;
-    var score = (pips(q) - pips(p)) * 1.0 + off[p] * 6.0 + bar[q] * 14.0 - bar[p] * 14.0;
-    if (level == 0) return score;
-    // blots the opponent can hit, weighted by how far into my side they are
+    if (off[p] == 15) return 10000;
+    if (off[q] == 15) return -10000;
+    var score = (pips(q) - pips(p)) * 1.0 + off[p] * 4.0 - off[q] * 4.0;
+    if (level == 0) return score + bar[q] * 10.0 - bar[p] * 10.0;
+    if (!_contact(p)) {
+      // a pure race: pips, checkers already off, and no checkers left far back
+      var wastage = 0.0;
+      for (var r = 7; r <= 24; r++) {
+        wastage += own(p, r) * (r - 6) * 0.15;
+      }
+      return score * 1.3 - wastage;
+    }
+    // the opponent on the bar, and how hard it is to come in against my home board
+    var homeMade = 0;
+    for (var r = 1; r <= 6; r++) {
+      if (own(p, r) >= 2) homeMade++;
+    }
+    var theirHome = 0;
+    for (var r = 19; r <= 24; r++) {
+      if (own(q, 25 - r) >= 2) theirHome++;
+    }
+    score += bar[q] * (8.0 + homeMade * homeMade * 1.2);
+    score -= bar[p] * (8.0 + theirHome * theirHome * 1.2);
     for (var r = 1; r <= 24; r++) {
       final n = own(p, r);
       if (n == 1) {
-        var shots = 0;
-        for (var d = 1; d <= 12; d++) {
-          final from = 25 - r + d; // the opponent point (their numbering) a d away from my blot
-          if (from >= 1 && from <= 24 && own(q, from) > 0) shots++;
-        }
-        if (bar[q] > 0 && r >= 19) shots += 2;
-        score -= shots * (level == 2 ? 2.2 : 1.2) * (r <= 12 ? 1.4 : 1.0);
+        // a blot: chance of being hit times what a hit would cost me
+        final risk = _shots(p, r) / 36.0;
+        final loss = (25 - r) + 4.0 + theirHome * 2.0;
+        score -= risk * loss * (level >= 2 ? 1.0 : 0.7);
       } else if (n >= 2) {
-        score += r <= 6 ? 5.0 : (r <= 9 ? 3.0 : 1.5); // made points, home board most of all
+        if (r <= 6) {
+          score += 4.0 + (r >= 4 ? 1.5 : 0); // home points; the 4, 5 and 6 most of all
+        } else if (r <= 9) {
+          score += 3.0;
+        } else if (r >= 19) {
+          score += 2.5; // an anchor in their home
+        } else {
+          score += 1.2;
+        }
+        if (n > 3) score -= (n - 3) * 0.8; // too many on one point
       }
     }
-    // a prime in front of the opponent
+    // primes: consecutive made points in front of the opponent's back checkers
     var run = 0, bestRun = 0;
-    for (var r = 1; r <= 12; r++) {
+    for (var r = 1; r <= 18; r++) {
       run = own(p, r) >= 2 ? run + 1 : 0;
       bestRun = max(bestRun, run);
     }
-    score += bestRun * bestRun * 1.5;
+    score += bestRun >= 2 ? bestRun * bestRun * 1.6 : 0;
     return score;
+  }
+
+  /// Master level: what the opponent can do back. Averages over the 21 rolls the opponent's
+  /// best answer (fewer than a full search, enough to avoid leaving obvious shots).
+  double _afterReply(int p) {
+    final q = 1 - p;
+    var total = 0.0, weight = 0.0;
+    for (var a = 1; a <= 6; a++) {
+      for (var b = a; b <= 6; b++) {
+        final w = a == b ? 1.0 : 2.0;
+        final n = _copy();
+        n.turn = q;
+        n.phase = 'move';
+        n.rolled = [a, b];
+        n.dice = a == b ? [a, a, a, a] : [a, b];
+        final finals = <String, (List<TwMove>, TawlaEngine)>{};
+        n._finals(q, [], finals);
+        var best = -1e9;
+        if (finals.isEmpty) {
+          best = n._eval(q, 1);
+        } else {
+          for (final f in finals.values) {
+            final v = f.$2._eval(q, 1);
+            if (v > best) best = v;
+          }
+        }
+        total += -best * w;
+        weight += w;
+      }
+    }
+    return total / weight;
   }
 
   /// The computer's whole turn, as a list of moves.
@@ -480,12 +588,16 @@ class TawlaEngine {
       final all = finals.values.toList();
       return all[_rnd.nextInt(all.length)].$1;
     }
-    var best = finals.values.first;
+    final scored = [for (final f in finals.values) (f, f.$2._eval(p, level) + _rnd.nextDouble() * (level == 1 ? 3 : 0.1))]
+      ..sort((x, y) => y.$2.compareTo(x.$2));
+    if (level < 2 || scored.length == 1) return scored.first.$1.$1;
+    // master: look at the opponent's replies for the few best moves
+    var best = scored.first.$1;
     var bestScore = -1e9;
-    for (final f in finals.values) {
-      final s = f.$2._eval(p, level) + _rnd.nextDouble() * (level == 1 ? 2 : 0.2);
-      if (s > bestScore) {
-        bestScore = s;
+    for (final (f, staticScore) in scored.take(5)) {
+      final v = f.$2.off[p] == 15 ? 1e6 : f.$2._afterReply(p) * 0.7 + staticScore * 0.3;
+      if (v > bestScore) {
+        bestScore = v;
         best = f;
       }
     }

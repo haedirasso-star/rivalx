@@ -183,8 +183,6 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
 
       if (status == 'live' && isPlayer && (AppScope.read(context).game(c['game'] as String)?.storeUrl.isNotEmpty ?? false)) ...[
         RxButton(label: s.t('open_game'), onPressed: () => _openGame(c['game'] as String)),
-        const SizedBox(height: 6),
-        Text(s.t('open_game_hint'), textAlign: TextAlign.center, style: RxText.body(12, color: RxColors.muted)),
         const SizedBox(height: RxSpace.l),
       ],
       if (status == 'live' && c['room'] != null) ...[

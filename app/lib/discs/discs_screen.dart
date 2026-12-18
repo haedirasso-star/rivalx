@@ -9,6 +9,7 @@ import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../domino/sfx.dart';
 import '../tawla/board.dart' show DieFace;
+import '../widgets/dice3d.dart';
 import '../widgets/common.dart';
 import 'engine.dart';
 
@@ -33,27 +34,25 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   final _sfx = DominoSfx();
   final _rnd = math.Random();
   late DiscsEngine _e;
-  late final AnimationController _throw = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+  DiceThrowPlan? _plan;
+  double _table = 300; // the table's size on screen, for the dice
+  bool _sounded = false;
   List<int> _shown = [-1, -1, -1]; // what the table shows (changes once the dice have settled)
-  int _thrower = 0;
   bool _busy = false;
   String? _result; // the text over the table after a throw
   Color _resultColor = RxColors.bone;
   Timer? _botTimer;
-  List<double> _spin = [0, 0];
 
   @override
   void initState() {
     super.initState();
     _e = DiscsEngine(widget.need, _rnd);
-    _throw.value = 1;
     _scheduleBot();
   }
 
   @override
   void dispose() {
     _botTimer?.cancel();
-    _throw.dispose();
     _sfx.dispose();
     super.dispose();
   }
@@ -63,7 +62,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
       _e = DiscsEngine(widget.need, _rnd);
       _shown = [-1, -1, -1];
       _result = null;
-      _throw.value = 1;
+      _plan = null;
     });
     _scheduleBot();
   }
@@ -80,11 +79,22 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     _busy = true;
     if (p == 0) HapticFeedback.mediumImpact();
     _e.roll(p);
-    _thrower = p;
-    _spin = [(_rnd.nextDouble() - .5) * 0.9, (_rnd.nextDouble() - .5) * 0.9];
-    setState(() => _result = null);
-    _sfx.play('tw_roll');
-    await _throw.forward(from: 0);
+    // the dice are thrown for real from the thrower's edge across the table
+    final t = _table;
+    final edge = t * 0.075;
+    final plan = DiceThrowPlan.simulate(
+      area: p == 0 ? Rect.fromLTRB(edge, t * 0.3, t - edge, t - edge) : Rect.fromLTRB(edge, edge, t - edge, t * 0.7),
+      from: p == 0 ? AxisDirection.down : AxisDirection.up, // from my edge (bottom) or theirs (top)
+      values: List.of(_e.dice),
+      size: t * 0.11,
+      seed: _rnd.nextInt(1 << 30),
+    );
+    _sounded = false;
+    setState(() {
+      _result = null;
+      _plan = plan;
+    });
+    await Future.delayed(Duration(milliseconds: (plan.length / 120 * 1000).round() + 150));
     if (!mounted) return;
     final s = context.s;
     final g = _e.lastGain;
@@ -195,7 +205,10 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: AspectRatio(
                     aspectRatio: 1,
-                    child: LayoutBuilder(builder: (context, box) => _table(box.maxWidth)),
+                    child: LayoutBuilder(builder: (context, box) {
+                      _table = box.maxWidth;
+                      return _tableView(box.maxWidth);
+                    }),
                   ),
                 ),
               ),
@@ -250,7 +263,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   }
 
   /// The square table: the middle pot, a place for each player's discs, and the dice.
-  Widget _table(double size) {
+  Widget _tableView(double size) {
     final disc = size * 0.14;
     Offset slot(int owner, int i, int n) {
       if (owner == -1) {
@@ -279,7 +292,21 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
         child: _Disc(size: disc),
       ));
     }
-    children.add(AnimatedBuilder(animation: _throw, builder: (_, __) => _dice(size)));
+    if (_plan != null) {
+      children.add(Positioned.fill(
+        child: DiceThrowView(
+          plan: _plan!,
+          camera: size * 3,
+          onImpact: () {
+            if (!_sounded) {
+              _sounded = true;
+              _sfx.play('tw_roll');
+            }
+            HapticFeedback.selectionClick();
+          },
+        ),
+      ));
+    }
     if (_result != null) {
       children.add(Positioned(
         left: 0,
@@ -304,30 +331,6 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     return Stack(clipBehavior: Clip.none, children: children);
   }
 
-  Widget _dice(double size) {
-    if (_e.dice.length < 2) return const SizedBox.shrink();
-    final t = _throw.value;
-    final ds = size * 0.13;
-    final me = _thrower == 0;
-    return Stack(children: [
-      for (var i = 0; i < 2; i++)
-        () {
-          final start = Offset(size * (0.3 + i * 0.4), me ? size * 1.05 : -size * 0.05);
-          // the dice come to rest on the thrower's side of the pot, clear of the discs
-          final rest = Offset(size * (0.39 + i * 0.22), size * (me ? 0.7 : 0.3) + (i == 0 ? -ds * 0.15 : ds * 0.15));
-          final e = Curves.easeOutCubic.transform(t);
-          final p = Offset.lerp(start, rest, e)!;
-          final bounce = (1 - t) * (1 - t) * math.sin(t * math.pi * 3.4).abs() * ds * 1.4;
-          final angle = (1 - e) * (i == 0 ? 10.0 : -9.0) + _spin[i];
-          final face = t < 0.84 ? 1 + ((t * 38).floor() + i * 2) % 6 : _e.dice[i];
-          return Positioned(
-            left: p.dx - ds / 2,
-            top: p.dy - ds / 2 - bounce,
-            child: Transform.rotate(angle: angle, child: DieFace(value: face, size: ds * (1 + bounce / (ds * 8)), lift: bounce)),
-          );
-        }(),
-    ]);
-  }
 }
 
 class _TablePainter extends CustomPainter {

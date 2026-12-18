@@ -120,6 +120,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
       ]),
     );
     return Scaffold(
+      backgroundColor: widget.standalone ? null : Colors.transparent,
       appBar: widget.standalone ? AppBar(title: Text(s.t('arena_title'))) : null,
       body: widget.standalone ? body : SafeArea(child: body),
       floatingActionButton: Padding(

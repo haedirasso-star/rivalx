@@ -509,7 +509,7 @@ class _PlayerStrip extends StatelessWidget {
               margin: const EdgeInsetsDirectional.only(end: 8),
               decoration: BoxDecoration(color: const Color(0x55000000), shape: BoxShape.circle, border: Border.all(color: const Color(0x22FFFFFF))),
               alignment: Alignment.center,
-              child: const Text('😀', style: TextStyle(fontSize: 22)),
+              child: const Icon(Icons.add_reaction_outlined, size: 22, color: RxColors.bone),
             ),
           ),
         if (v.need > 1)

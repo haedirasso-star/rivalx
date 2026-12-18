@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../widgets/dice3d.dart';
 import 'engine.dart';
 
 const _hl = Color(0xFF55E06E); // movable checkers and where they can go
@@ -107,18 +108,20 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
   Offset? _drag;
   late final AnimationController _slide = AnimationController(vsync: this, duration: const Duration(milliseconds: 360));
   late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
-  late final AnimationController _throw = AnimationController(vsync: this, duration: const Duration(milliseconds: 1050));
   _Flight? _flight;
   int _lastMoveNo = -1;
   bool _throwMine = true;
+  DiceThrowPlan? _plan;
+  int _planFor = -1;
+  Size _boardSize = Size.zero;
+  bool _sounded = false;
+  final List<(int, int)> _trail = []; // the opponent's moves of their last turn
   final _rnd = math.Random();
-  List<double> _spin = [0, 0];
 
   @override
   void initState() {
     super.initState();
     _lastMoveNo = widget.view.moveNo;
-    _throw.value = 1;
   }
 
   @override
@@ -128,6 +131,9 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
     if (v.moveNo != _lastMoveNo) {
       _lastMoveNo = v.moveNo;
       final l = v.last;
+      if (l != null && l.kind == 'move' && l.seat != v.seat) _trail.add((l.from, l.to));
+      if (l != null && l.kind == 'roll' && l.seat != v.seat) _trail.clear();
+      if (l != null && l.kind == 'move' && l.seat == v.seat) _trail.clear();
       if (l != null && l.kind == 'move') {
         _flight = _Flight(l.from, l.to, l.seat == v.seat, l.hit);
         _slide.forward(from: 0);
@@ -136,9 +142,8 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
       }
       if (l != null && (l.kind == 'roll' || l.kind == 'blocked')) {
         _throwMine = l.seat == v.seat;
-        _spin = [(_rnd.nextDouble() - .5) * 1.2, (_rnd.nextDouble() - .5) * 1.2];
-        _throw.forward(from: 0);
-        widget.onSound('tw_roll');
+        _planFor = -1; // a new throw is simulated on the next build
+        _sounded = false;
       }
       if (l != null && l.kind == 'undo') widget.onSound('tw_move');
       _from = null;
@@ -149,7 +154,6 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
   void dispose() {
     _slide.dispose();
     _pulse.dispose();
-    _throw.dispose();
     super.dispose();
   }
 
@@ -230,24 +234,38 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
                   drag: _drag,
                   flight: _slide.isAnimating ? _flight : null,
                   flightT: Curves.easeInOutCubic.transform(_slide.value),
+                  trail: List.of(_trail),
                 ),
               ),
             ),
-            AnimatedBuilder(animation: _throw, builder: (_, __) => _dice(g)),
+            Positioned.fill(child: _dice(g)),
           ]),
         );
       }),
     );
   }
 
-  /// Both dice: thrown from the thrower's tray, bouncing and spinning to a stop.
+  /// Both dice, thrown for real (physics) onto the thrower's half of the board.
   Widget _dice(TwGeom g) {
     final v = widget.view;
     if (v.rolled.length < 2) return const SizedBox.shrink();
     final blocked = v.last?.kind == 'blocked';
     if (v.phase != 'move' && v.phase != 'confirm' && !blocked) return const SizedBox.shrink();
-    final t = _throw.value;
-    final size = g.col * 0.72;
+    final size = Size(g.w, g.h);
+    // one simulation per throw (and again only if the board changes size)
+    if (_plan == null || _planFor == -1 || _boardSize != size) {
+      if (v.last?.kind != 'roll' && v.last?.kind != 'blocked') _throwMine = v.turn == v.seat;
+      final field = _throwMine ? g.rightField : g.leftField;
+      _plan = DiceThrowPlan.simulate(
+        area: field.deflate(g.col * 0.15),
+        from: _throwMine ? AxisDirection.right : AxisDirection.left,
+        values: List.of(v.rolled),
+        size: g.col * 0.62,
+        seed: _rnd.nextInt(1 << 30),
+      );
+      _boardSize = size;
+      _planFor = 0;
+    }
     final left = List.of(v.dice);
     final used = <bool>[];
     for (final d in v.rolled) {
@@ -256,43 +274,18 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
       if (i >= 0) left.removeAt(i);
     }
     final doubles = v.rolled[0] == v.rolled[1];
-    final settled = t >= 1;
-    return Stack(children: [
-      for (var i = 0; i < 2; i++)
-        () {
-          final rest = g.diceRest(_throwMine, i);
-          // start just above the thrower's tray, travel with decaying bounces
-          final start = Offset(_throwMine ? g.trayRX + g.trayW * 0.2 : g.frame + g.trayW * 0.8, g.midY + (i == 0 ? g.col * 1.6 : -g.col * 1.4));
-          final e = Curves.easeOutCubic.transform(t);
-          final p = Offset.lerp(start, rest, e)!;
-          final bounce = (1 - t) * (1 - t) * math.sin(t * math.pi * 3.2).abs() * g.col * 0.9;
-          final angle = (1 - e) * (i == 0 ? 9.0 : -8.0) + (settled ? _spin[i] * 0.3 : 0);
-          final face = t < 0.82 ? 1 + ((t * 40).floor() + i * 3) % 6 : v.rolled[i];
-          final dim = settled && v.phase != 'roll' && !doubles && used[i];
-          return Positioned(
-            left: p.dx - size / 2,
-            top: p.dy - size / 2 - bounce,
-            child: Transform.rotate(
-              angle: angle,
-              child: Opacity(opacity: dim ? 0.4 : 1, child: DieFace(value: face, size: size * (1 + bounce / (g.col * 6)), lift: bounce)),
-            ),
-          );
-        }(),
-      if (doubles && settled && v.phase == 'move')
-        Positioned(
-          left: g.diceRest(_throwMine, 1).dx + size * 0.75,
-          top: g.midY - size * 0.55,
-          child: Column(children: [
-            for (var k = 0; k < 4; k++)
-              Container(
-                width: size * 0.17,
-                height: size * 0.17,
-                margin: EdgeInsets.symmetric(vertical: size * 0.03),
-                decoration: BoxDecoration(shape: BoxShape.circle, color: k < v.dice.length ? const Color(0xFFFFE08A) : const Color(0x44000000)),
-              ),
-          ]),
-        ),
-    ]);
+    return DiceThrowView(
+      plan: _plan!,
+      camera: g.h * 4,
+      dim: doubles || v.phase == 'roll' ? const [false, false] : used,
+      onImpact: () {
+        if (!_sounded) {
+          _sounded = true;
+          widget.onSound('tw_roll');
+        }
+        HapticFeedback.selectionClick();
+      },
+    );
   }
 }
 
@@ -517,6 +510,7 @@ class _PiecesPainter extends CustomPainter {
     required this.drag,
     required this.flight,
     required this.flightT,
+    this.trail = const [],
   });
   final TwGeom g;
   final TawlaView v;
@@ -527,9 +521,42 @@ class _PiecesPainter extends CustomPainter {
   final Offset? drag;
   final _Flight? flight;
   final double flightT;
+  final List<(int, int)> trail;
+
+  Offset _spot(int p, bool mine) {
+    if (p == 25) return g.barAt(mine, 0);
+    if (p <= 0) return g.trayRect(mine).center;
+    return g.checkerAt(p, 0);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    // the opponent's last moves, as faint curved arrows
+    for (final (from, to) in trail) {
+      final a = _spot(from, false), b = _spot(to, false);
+      final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2) + Offset(0, (a.dy < g.midY ? 1 : -1) * g.col * 0.9);
+      final path = Path()
+        ..moveTo(a.dx, a.dy)
+        ..quadraticBezierTo(mid.dx, mid.dy, b.dx, b.dy);
+      canvas.drawPath(path, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = g.checker * 0.12
+        ..strokeCap = StrokeCap.round
+        ..color = const Color(0x8CFFFFFF));
+      final dir = (b - mid);
+      final len = dir.distance;
+      if (len > 0) {
+        final u = dir / len;
+        final n = Offset(-u.dy, u.dx);
+        final tip = b - u * g.checker * 0.45;
+        final head = Path()
+          ..moveTo(tip.dx + u.dx * g.checker * 0.3, tip.dy + u.dy * g.checker * 0.3)
+          ..lineTo(tip.dx + n.dx * g.checker * 0.22, tip.dy + n.dy * g.checker * 0.22)
+          ..lineTo(tip.dx - n.dx * g.checker * 0.22, tip.dy - n.dy * g.checker * 0.22)
+          ..close();
+        canvas.drawPath(head, Paint()..color = const Color(0xB3FFFFFF));
+      }
+    }
     // where the selected checker may go: the point lights up
     for (final t in targets) {
       _targetGlow(canvas, t);

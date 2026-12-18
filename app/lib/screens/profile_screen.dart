@@ -9,6 +9,7 @@ import '../widgets/common.dart';
 import 'splash_screen.dart';
 import 'support_screen.dart';
 import 'transfer_screen.dart';
+import 'verify_screen.dart';
 
 /// My account: picture (drawn avatars only), personal details, security, how RivalX
 /// keeps things fair, language and sign out. No internal IDs or server details.
@@ -88,13 +89,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     // grouped settings rows: a coloured icon tile, the title, the value, a chevron
     Widget row(String title, String value, IconData icon, VoidCallback? onTap, {Widget? badge, Color tint = RxColors.flare}) => ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-          leading: Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(color: tint.withAlpha(34), borderRadius: BorderRadius.circular(11)),
-            child: Icon(icon, size: 19, color: tint),
-          ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
           title: Text(title, style: RxText.body(14.5, weight: FontWeight.w700)),
           subtitle: value.isEmpty
               ? null
@@ -146,7 +141,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Directionality(
                       textDirection: TextDirection.ltr,
-                      child: Text(app.username, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(26)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Flexible(child: Text(app.username, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(26))),
+                        if (app.isCreator) const Padding(padding: EdgeInsets.only(left: 6), child: VerifiedMark(size: 20)),
+                      ]),
                     ),
                     const SizedBox(height: 4),
                     CoinAmount(app.coins, size: 16),
@@ -162,8 +160,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             textDirection: TextDirection.ltr,
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
                               Text('ID ${app.walletId}', style: RxText.mono(12.5, color: RxColors.muted)),
-                              const SizedBox(width: 4),
-                              const Icon(Icons.copy_rounded, size: 12, color: RxColors.muted),
+
                             ]),
                           ),
                         ),
@@ -215,6 +212,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Panel(
             padding: EdgeInsets.zero,
             child: Column(children: [
+              row(s.t('vf_title'), '', Icons.verified_rounded, () async {
+                await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const VerifyScreen()));
+                _load();
+              }, badge: app.isCreator ? const VerifiedMark(size: 20) : null),
+              const Divider(),
               row(
                 s.t('email'),
                 email,
@@ -223,10 +225,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 badge: _Badge(ok: app.emailVerified, label: s.t(app.emailVerified ? 'email_verified' : 'email_not_verified')),
               ),
               const Divider(),
-              row(s.t('change_password'), s.t('change_password_sub'), Icons.lock_rounded, _changePassword, tint: RxColors.sky),
-              row(s.t('w_pin_title'), s.t('w_pin_sub'), Icons.pin_rounded, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PinSetupScreen(change: true))), tint: const Color(0xFF10B981)),
+              row(s.t('change_password'), '', Icons.lock_rounded, _changePassword, tint: RxColors.sky),
+              row(s.t('w_pin_title'), '', Icons.pin_rounded, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PinSetupScreen(change: true))), tint: const Color(0xFF10B981)),
               const Divider(),
-              row(s.t('security_tips'), s.t('security_tips_sub'), Icons.shield_rounded, tint: RxColors.win, () {
+              row(s.t('security_tips'), '', Icons.shield_rounded, tint: RxColors.win, () {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _InfoScreen(kind: 'security')));
               }),
             ]),
@@ -237,7 +239,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Panel(
             padding: EdgeInsets.zero,
             child: Column(children: [
-              row(s.t('callback_title'), s.t('callback_sub'), Icons.support_agent_rounded, tint: RxColors.win, () {
+              row(s.t('callback_title'), '', Icons.support_agent_rounded, tint: RxColors.win, () {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SupportScreen()));
               }),
             ]),
@@ -248,7 +250,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Panel(
             padding: EdgeInsets.zero,
             child: Column(children: [
-              row(s.t('fair_title'), s.t('fair_sub'), Icons.balance_rounded, tint: RxColors.gold, () {
+              row(s.t('fair_title'), '', Icons.balance_rounded, tint: RxColors.gold, () {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _InfoScreen(kind: 'fair')));
               }),
               const Divider(),
@@ -285,12 +287,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const SplashScreen()), (_) => false);
                 }
               },
-              leading: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(color: const Color(0x26FF3B30), borderRadius: BorderRadius.circular(12)),
-                child: const Icon(Icons.logout_rounded, color: Color(0xFFFF5A4F), size: 21),
-              ),
               title: Text(s.t('sign_out'), style: RxText.body(15, color: const Color(0xFFFF5A4F), weight: FontWeight.w800)),
             ),
           ),

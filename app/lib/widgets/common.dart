@@ -6,6 +6,7 @@ import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/nakama.dart';
 import '../core/theme.dart';
+import 'guest_gate.dart';
 
 /// Main action button: a warm gradient that presses in under the finger.
 class RxButton extends StatefulWidget {
@@ -79,7 +80,6 @@ class _RxButtonState extends State<RxButton> {
                     child: widget.loading
                         ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: fg))
                         : Row(mainAxisSize: MainAxisSize.min, children: [
-                            if (widget.icon != null) ...[Icon(widget.icon, color: fg, size: 20), const SizedBox(width: 8)],
                             Flexible(child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(16, color: fg, weight: FontWeight.w800))),
                           ]),
                   ),
@@ -300,6 +300,11 @@ void showError(BuildContext context, Object error) {
       'timeout': 'server_down',
     };
     text = m;
+    // a visitor tapped something that needs an account
+    if (AppScope.read(context).isGuest && (m.contains('verify your email') || m.contains('sign in required') || m.contains('signed out'))) {
+      askToSignIn(context);
+      return;
+    }
     final code = RegExp(r'w_[a-z_]+').firstMatch(m)?.group(0);
     if (code != null && s.t(code) != code) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t(code))));
@@ -432,4 +437,38 @@ class _AuroraPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_AuroraPainter old) => old.t != t;
+}
+
+
+/// The verified mark next to a name (blue circle, white tick), like TikTok's.
+class VerifiedMark extends StatelessWidget {
+  const VerifiedMark({super.key, this.size = 16});
+  final double size;
+  @override
+  Widget build(BuildContext context) => SizedBox(width: size, height: size, child: CustomPaint(painter: _VerifiedPainter()));
+}
+
+class _VerifiedPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width / 2;
+    final c = Offset(r, r);
+    canvas.drawCircle(c, r, Paint()..color = const Color(0xFF20D5EC));
+    canvas.drawCircle(c, r * 0.94, Paint()..color = const Color(0xFF1DA1F2));
+    final path = Path()
+      ..moveTo(size.width * 0.28, size.height * 0.52)
+      ..lineTo(size.width * 0.44, size.height * 0.67)
+      ..lineTo(size.width * 0.73, size.height * 0.36);
+    canvas.drawPath(
+        path,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = size.width * 0.12
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round);
+  }
+
+  @override
+  bool shouldRepaint(_VerifiedPainter old) => false;
 }

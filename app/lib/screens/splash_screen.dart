@@ -10,6 +10,7 @@ import '../widgets/common.dart';
 import '../widgets/intro.dart';
 import 'auth/auth_flow.dart';
 import 'auth/welcome_screen.dart';
+import 'shell.dart';
 
 /// First screen: plays the intro while it restores the saved session, then opens the
 /// app (or the account screens if there is no session).
@@ -41,8 +42,19 @@ class _SplashScreenState extends State<SplashScreen> {
     try {
       if (!app.ready) await app.init();
       if (!app.hasSavedSession) {
+        // no account on this phone: open the app as a visitor
+        try {
+          await _withWakeUp(app.startGuest);
+        } on NakamaException catch (e) {
+          if (e.message.contains('sign in with email')) {
+            await _intro.future;
+            _go(const WelcomeScreen()); // a server without visitors
+            return;
+          }
+          rethrow;
+        }
         await _intro.future;
-        _go(const WelcomeScreen());
+        if (mounted) _go(const Shell());
         return;
       }
       await _withWakeUp(app.resume);
@@ -50,8 +62,9 @@ class _SplashScreenState extends State<SplashScreen> {
       if (mounted) goAfterAuth(context);
     } on NakamaException catch (e) {
       if (e.code == 16) {
-        await _intro.future;
-        _go(const WelcomeScreen()); // session ended: sign in again
+        await app.signOut();
+        if (mounted) _start(); // session ended: back to visiting
+        return;
       } else if (mounted) {
         setState(() => _failed = true);
       }

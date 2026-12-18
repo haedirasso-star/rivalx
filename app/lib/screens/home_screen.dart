@@ -9,6 +9,7 @@ import '../core/games.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import '../widgets/guest_gate.dart';
 import '../widgets/live.dart';
 import '../widgets/media.dart';
 import 'arena_screen.dart';
@@ -504,6 +505,16 @@ class _Header extends StatelessWidget {
           ]),
         ),
         const Spacer(),
+        if (app.isGuest)
+          GestureDetector(
+            onTap: () => askToSignIn(context),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
+              decoration: BoxDecoration(color: RxColors.flare, borderRadius: BorderRadius.circular(20)),
+              child: Text(context.s.t('sign_in'), style: RxText.body(13.5, color: Colors.white, weight: FontWeight.w800)),
+            ),
+          )
+        else
         GestureDetector(
           onTap: onWallet,
           child: Container(

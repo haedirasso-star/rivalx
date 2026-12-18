@@ -88,6 +88,12 @@ class NakamaClient {
     return NakamaSession(res['token'] as String, (res['refresh_token'] ?? '') as String);
   }
 
+  /// Visitor sign-in with an id kept on the phone (no account, no email).
+  Future<NakamaSession> authenticateDevice(String id) async {
+    final res = await _post(_uri('/v2/account/authenticate/device', {'create': 'true'}), _basic, {'id': id});
+    return NakamaSession(res['token'] as String, (res['refresh_token'] ?? '') as String);
+  }
+
   Future<NakamaSession> refresh(NakamaSession s) async {
     final res = await _post(_uri('/v2/account/session/refresh'), _basic, {'token': s.refreshToken});
     return NakamaSession(res['token'] as String, (res['refresh_token'] ?? s.refreshToken) as String);

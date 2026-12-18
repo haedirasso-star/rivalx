@@ -237,7 +237,7 @@ class _SendScreenState extends State<SendScreen> {
                   if (_looking)
                     const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: _green)))
                   else
-                    IconButton(onPressed: _paste, icon: const Icon(Icons.content_paste_rounded, color: RxColors.muted)),
+                    TextButton(onPressed: _paste, child: Text(s.t('w_paste'), style: RxText.body(14, color: _green, weight: FontWeight.w800))),
                 ]),
               ),
             ),
@@ -251,8 +251,6 @@ class _SendScreenState extends State<SendScreen> {
                           key: const ValueKey('err'),
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Row(children: [
-                            const Icon(Icons.error_outline_rounded, color: RxColors.flare, size: 18),
-                            const SizedBox(width: 6),
                             Text(s.t(_lookupError!), style: RxText.body(13.5, color: RxColors.flare, weight: FontWeight.w700)),
                           ]),
                         )
@@ -289,7 +287,7 @@ class _SendScreenState extends State<SendScreen> {
                 controller: _note,
                 maxLength: 80,
                 style: RxText.body(14),
-                decoration: InputDecoration(hintText: s.t('w_note_hint'), counterText: '', prefixIcon: const Icon(Icons.edit_note_rounded)),
+                decoration: InputDecoration(hintText: s.t('w_note_hint'), counterText: ''),
               ),
             ],
           ]),
@@ -316,7 +314,6 @@ class _RecipientCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.s;
     final name = '${card['username'] ?? ''}';
-    final verified = card['verified'] == true;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -336,23 +333,12 @@ class _RecipientCard extends StatelessWidget {
                   child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(17, weight: FontWeight.w800)),
                 ),
               ),
-              if (verified) ...[const SizedBox(width: 5), const Icon(Icons.verified_rounded, color: RxColors.sky, size: 18)],
-              if (card['creator'] == true) ...[const SizedBox(width: 4), const Icon(Icons.workspace_premium_rounded, color: Color(0xFFF5C451), size: 18)],
+              if (card['creator'] == true) ...[const SizedBox(width: 5), const VerifiedMark(size: 17)],
             ]),
             const SizedBox(height: 2),
             Directionality(textDirection: TextDirection.ltr, child: Text('ID ${_spaced('${card['walletId'] ?? ''}')}', style: RxText.mono(13, color: RxColors.muted))),
           ]),
         ),
-        if (!compact)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(color: _green.withAlpha(40), borderRadius: BorderRadius.circular(20)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.check_rounded, size: 15, color: _green),
-              const SizedBox(width: 3),
-              Text(s.t('w_found'), style: RxText.body(11.5, color: _green, weight: FontWeight.w800)),
-            ]),
-          ),
       ]),
     );
   }
@@ -420,7 +406,6 @@ class _GreenButton extends StatelessWidget {
             child: loading
                 ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
                 : Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (icon != null) ...[Icon(icon, color: Colors.white, size: 20), const SizedBox(width: 8)],
                     Text(label, style: RxText.body(16, color: Colors.white, weight: FontWeight.w800)),
                   ]),
           ),
@@ -511,11 +496,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
               if (widget.note.isNotEmpty) _line(s.t('w_note'), widget.note),
               _line(s.t('w_after'), _fmt(app.coins - widget.amount)),
               const SizedBox(height: 8),
-              Row(children: [
-                const Icon(Icons.info_outline_rounded, size: 15, color: RxColors.muted),
-                const SizedBox(width: 6),
-                Expanded(child: Text(s.t('w_final'), style: RxText.body(12, color: RxColors.muted))),
-              ]),
+              Text(s.t('w_final'), style: RxText.body(12, color: RxColors.muted)),
             ],
           ]),
         ),
@@ -523,7 +504,7 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
         if (!_pinStep)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: RxSpace.l),
-            child: _GreenButton(key: const ValueKey('confirm_send'), label: s.t('w_send_now'), icon: Icons.lock_rounded, onTap: () => setState(() => _pinStep = true)),
+            child: _GreenButton(key: const ValueKey('confirm_send'), label: s.t('w_send_now'), onTap: () => setState(() => _pinStep = true)),
           )
         else ...[
           TweenAnimationBuilder<double>(
@@ -658,13 +639,6 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
       title: s.t('w_pin_title'),
       child: Column(children: [
         const Spacer(),
-        Container(
-          width: 76,
-          height: 76,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: _green.withAlpha(36), border: Border.all(color: _green.withAlpha(140))),
-          child: const Icon(Icons.shield_rounded, color: _green, size: 38),
-        ),
-        const SizedBox(height: 18),
         Text(title, style: RxText.display(20)),
         const SizedBox(height: 6),
         Padding(
@@ -768,18 +742,17 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
           padding: const EdgeInsets.fromLTRB(RxSpace.l, 0, RxSpace.l, RxSpace.l),
           child: Row(children: [
             Expanded(
-              child: OutlinedButton.icon(
+              child: OutlinedButton(
                 style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56), side: const BorderSide(color: Color(0x33FFFFFF)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: '${r['tx']}'));
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t('copied'))));
                 },
-                icon: const Icon(Icons.copy_rounded, color: RxColors.bone, size: 18),
-                label: Text(s.t('w_copy_tx'), style: RxText.body(14, weight: FontWeight.w800)),
+                child: Text(s.t('w_copy_tx'), style: RxText.body(14, weight: FontWeight.w800)),
               ),
             ),
             const SizedBox(width: 10),
-            Expanded(child: _GreenButton(label: s.t('w_share'), icon: Icons.ios_share_rounded, loading: _sharing, onTap: _share)),
+            Expanded(child: _GreenButton(label: s.t('w_share'), loading: _sharing, onTap: _share)),
           ]),
         ),
       ]),
@@ -821,7 +794,7 @@ class _ReceiptCard extends StatelessWidget {
                       child: Text('${p['username'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(15, weight: FontWeight.w800)),
                     ),
                   ),
-                  if (p['verified'] == true) ...[const SizedBox(width: 4), const Icon(Icons.verified_rounded, color: RxColors.sky, size: 15)],
+                  if (p['creator'] == true) ...[const SizedBox(width: 4), const VerifiedMark(size: 15)],
                 ]),
               ]),
             ),
@@ -891,8 +864,6 @@ class _ReceiptCard extends StatelessWidget {
                 ]),
               ),
               const Spacer(),
-              const Icon(Icons.verified_user_rounded, size: 15, color: _green),
-              const SizedBox(width: 5),
               Text(s.t('w_secured'), style: RxText.body(11.5, color: _green, weight: FontWeight.w800)),
             ]),
           ]),
@@ -1014,21 +985,19 @@ class ReceiveScreen extends StatelessWidget {
         const SizedBox(height: 22),
         Row(children: [
           Expanded(
-            child: OutlinedButton.icon(
+            child: OutlinedButton(
               style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56), side: const BorderSide(color: Color(0x33FFFFFF)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: id));
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t('copied'))));
               },
-              icon: const Icon(Icons.copy_rounded, color: RxColors.bone, size: 18),
-              label: Text(s.t('w_copy_id'), style: RxText.body(14, weight: FontWeight.w800)),
+              child: Text(s.t('w_copy_id'), style: RxText.body(14, weight: FontWeight.w800)),
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: _GreenButton(
               label: s.t('w_share'),
-              icon: Icons.ios_share_rounded,
               onTap: () => Share.share('${s.t('w_share_id_text')} $id'),
             ),
           ),

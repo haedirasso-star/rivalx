@@ -8,7 +8,7 @@ import '../core/app_state.dart';
 import '../core/config.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
-import '../widgets/common.dart' show AuroraBackground;
+import '../widgets/guest_gate.dart';
 import 'arena_screen.dart';
 import 'home_screen.dart';
 import 'play_screen.dart';
@@ -79,18 +79,18 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     final s = context.s;
+    final guest = AppScope.of(context).isGuest;
     final pages = [
       HomeScreen(onNavigate: go),
       const ArenaScreen(),
       const PlayScreen(),
-      const WalletScreen(),
-      const ProfileScreen(),
+      guest ? GuestGate(title: s.t('nav_wallet')) : const WalletScreen(),
+      guest ? GuestGate(title: s.t('nav_me')) : const ProfileScreen(),
     ];
     return Scaffold(
       extendBody: true,
-      backgroundColor: Colors.transparent,
+      backgroundColor: Colors.black,
       body: Stack(children: [
-        const Positioned.fill(child: AuroraBackground()),
         PageView(
         controller: _pages,
         // the bottom bar switches pages; swiping is left to the sections inside each page

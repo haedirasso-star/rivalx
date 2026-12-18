@@ -19,6 +19,8 @@ import 'package:rivalx/screens/profile_screen.dart';
 import 'package:rivalx/screens/wallet_screen.dart';
 import 'package:rivalx/screens/transfer_screen.dart';
 import 'package:rivalx/screens/buy_screen.dart';
+import 'package:rivalx/screens/verify_screen.dart';
+import 'package:rivalx/widgets/guest_gate.dart';
 import 'package:rivalx/tawla/controller.dart';
 import 'package:rivalx/tawla/table_screen.dart';
 
@@ -45,6 +47,8 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
   switch (id) {
     case 'profile_get':
       return {..._profile, 'creator': _fakeCreator};
+    case 'verify_status':
+      return {'status': 'none'};
     case 'sales_info':
       return {
         'rate': 1000,
@@ -249,6 +253,22 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await run(t, 500);
     _fakeCreator = false;
+    AppState.fakeServer = null;
+  });
+
+  testWidgets('visitor gate and verification request', (t) async {
+    AppState.fakeServer = fake;
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    await t.pumpWidget(host(const Scaffold(body: GuestGate(title: 'المحفظة'))));
+    await run(t, 300);
+    await shoot(t, 'guest_gate');
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(host(const VerifyScreen()));
+    await run(t, 500);
+    await shoot(t, 'verify');
+    await t.pumpWidget(const SizedBox());
+    await run(t, 300);
     AppState.fakeServer = null;
   });
 

@@ -26,7 +26,7 @@ class GameInfo {
   String get storeUrl => (raw['store_url'] as String?)?.isNotEmpty == true ? raw['store_url'] as String : (_launch[id]?[1] ?? '');
   static const _launch = {
     'pubgm': ['com.tencent.ig', 'https://play.google.com/store/apps/details?id=com.tencent.ig'],
-    'pool8': ['com.miniclip.eightballpool', 'https://play.google.com/store/apps/details?id=com.miniclip.eightballpool'],
+    'efootball': ['jp.konami.pesam', 'https://play.google.com/store/apps/details?id=jp.konami.pesam'],
   };
   String get icon => raw['icon'] as String? ?? '';
   String get poster => raw['poster'] as String? ?? '';
@@ -94,7 +94,7 @@ final builtinGames = [
   ]}),
   GameInfo(_builtin('pubgm', 'PUBG MOBILE', 'PUBG MOBILE')),
   GameInfo(_builtin('cs2', 'Counter-Strike 2', 'Counter-Strike 2')),
-  GameInfo(_builtin('pool8', '8 Ball Pool', '8 Ball Pool')),
+  GameInfo({..._builtin('efootball', 'بيس موبايل eFootball', 'eFootball'), 'video': '${_img}efootball/video.mp4'}),
   GameInfo({..._builtin('cards51', 'ورق 51', '51 Card'), 'type': 'realtime', 'modes': [
     {'id': 'c51_101', 'name_ar': '51 — حتى 101', 'name_en': '51 — to 101', 'players': 2},
     {'id': 'c51_bo3', 'name_ar': '51 — أفضل من 3', 'name_en': '51 — best of 3', 'players': 2},

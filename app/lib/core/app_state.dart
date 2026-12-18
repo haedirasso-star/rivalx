@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -97,6 +98,24 @@ class AppState extends ChangeNotifier {
   }
 
   bool get hasSavedSession => session != null;
+
+  /// Browsing without an account: home, games and practice work; the account and wallet
+  /// pages and anything with coins ask to sign in.
+  bool get isGuest => profile?['guest'] == true;
+
+  /// Signs in as a visitor with an id kept on this phone (the same visitor every time).
+  Future<void> startGuest() async {
+    var id = _prefs!.getString('guest_id');
+    if (id == null) {
+      final r = math.Random.secure();
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+      id = 'rxg_${List.generate(32, (_) => chars[r.nextInt(chars.length)]).join()}';
+      await _prefs!.setString('guest_id', id);
+    }
+    session = await client.authenticateDevice(id);
+    await _saveSession();
+    await refreshProfile();
+  }
 
   /// New account. The server checks the password strength, the username and the robot check,
   /// then emails a 6-digit code.

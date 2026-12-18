@@ -74,7 +74,7 @@ ThemeData buildTheme() {
   final base = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
-    scaffoldBackgroundColor: RxColors.ink,
+    scaffoldBackgroundColor: Colors.black,
     colorScheme: const ColorScheme.dark(
       primary: RxColors.flare,
       onPrimary: RxColors.ink,

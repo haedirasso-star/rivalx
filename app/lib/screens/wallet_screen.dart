@@ -274,7 +274,7 @@ class _BalanceCardState extends State<_BalanceCard> with SingleTickerProviderSta
                               child: Row(mainAxisSize: MainAxisSize.min, children: [
                                 Text('ID ${widget.walletId}', style: RxText.mono(12.5, color: Colors.white)),
                                 const SizedBox(width: 6),
-                                const Icon(Icons.copy_rounded, size: 13, color: Colors.white70),
+                                const SizedBox.shrink(),
                               ]),
                             ),
                           ),
@@ -407,13 +407,6 @@ class _Stat extends StatelessWidget {
     return Panel(
       padding: const EdgeInsets.all(14),
       child: Row(children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(color: color.withAlpha(36), borderRadius: BorderRadius.circular(12)),
-          child: Icon(icon, color: color, size: 20),
-        ),
-        const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(label, style: RxText.body(12, color: RxColors.muted, weight: FontWeight.w700)),
@@ -444,15 +437,7 @@ class _CreatorBuy extends StatelessWidget {
           boxShadow: [BoxShadow(color: const Color(0xFFF5C451).withAlpha(50), blurRadius: 18, offset: const Offset(0, 6))],
         ),
         child: Row(children: [
-          const Icon(Icons.workspace_premium_rounded, color: Color(0xFF3B2A05), size: 28),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(s.t('buy_title'), style: RxText.body(16, color: const Color(0xFF2A1E03), weight: FontWeight.w800)),
-              Text(s.t('buy_bar_sub'), style: RxText.body(12, color: const Color(0xCC2A1E03), weight: FontWeight.w700)),
-            ]),
-          ),
-          const Icon(Icons.chevron_left_rounded, color: Color(0xFF2A1E03)),
+          Expanded(child: Text(s.t('buy_title'), textAlign: TextAlign.center, style: RxText.body(16, color: const Color(0xFF2A1E03), weight: FontWeight.w800))),
         ]),
       ),
     );
@@ -480,8 +465,6 @@ class _Action extends StatelessWidget {
           border: Border.all(color: filled ? const Color(0x55FFFFFF) : const Color(0x22FFFFFF)),
         ),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icon, color: Colors.white, size: 20),
-          const SizedBox(width: 8),
           Text(label, style: RxText.body(15, color: Colors.white, weight: FontWeight.w800)),
         ]),
       ),
@@ -540,7 +523,6 @@ class _LedgerRow extends StatelessWidget {
           ]),
         ),
         CoinAmount(amount, size: 15, signed: true, color: amount > 0 ? RxColors.win : RxColors.bone),
-        if (tx.isNotEmpty) const Padding(padding: EdgeInsetsDirectional.only(start: 4), child: Icon(Icons.chevron_left_rounded, size: 18, color: RxColors.muted)),
       ]),
     ),
     );

@@ -142,7 +142,6 @@ class _BuyScreenState extends State<BuyScreen> {
         context: context,
         builder: (_) => AlertDialog(
           backgroundColor: RxColors.surface,
-          icon: const Icon(Icons.schedule_rounded, color: _gold, size: 40),
           title: Text(s.t('buy_sent'), style: RxText.display(18)),
           content: Text('${s.t('buy_sent_sub')}\n${o['id']}', textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted)),
           actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(s.t('ok')))],
@@ -196,8 +195,6 @@ class _BuyScreenState extends State<BuyScreen> {
                     border: Border.all(color: _gold.withAlpha(110)),
                   ),
                   child: Row(children: [
-                    const Icon(Icons.workspace_premium_rounded, color: _gold, size: 34),
-                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(s.t('buy_creator'), style: RxText.body(15, weight: FontWeight.w800)),
@@ -290,12 +287,12 @@ class _BuyScreenState extends State<BuyScreen> {
                         const SizedBox(height: 4),
                         Row(children: [
                           Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text('${m['number']}', style: RxText.score(26)))),
-                          IconButton(
+                          TextButton(
                             onPressed: () {
                               Clipboard.setData(ClipboardData(text: '${m['number']}'));
                               ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t('copied'))));
                             },
-                            icon: const Icon(Icons.copy_rounded, color: _green),
+                            child: Text(s.t('copy'), style: RxText.body(14, color: _green, weight: FontWeight.w800)),
                           ),
                         ]),
                         if ('${m['name'] ?? ''}'.isNotEmpty) Text('${s.t('buy_name')} ${m['name']}', style: RxText.body(13.5, weight: FontWeight.w700)),
@@ -313,7 +310,7 @@ class _BuyScreenState extends State<BuyScreen> {
                     controller: _ref,
                     keyboardType: card ? TextInputType.number : TextInputType.text,
                     style: RxText.mono(16),
-                    decoration: InputDecoration(labelText: s.t(card ? 'buy_card_no' : 'buy_ref'), prefixIcon: Icon(card ? Icons.sim_card_rounded : Icons.tag_rounded)),
+                    decoration: InputDecoration(labelText: s.t(card ? 'buy_card_no' : 'buy_ref')),
                   ),
                   const SizedBox(height: 10),
                   Row(children: [
@@ -333,16 +330,12 @@ class _BuyScreenState extends State<BuyScreen> {
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: _photo == null
-                          ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                              const Icon(Icons.add_photo_alternate_rounded, color: RxColors.muted),
-                              const SizedBox(width: 8),
-                              Text(s.t(card ? 'buy_photo_card' : 'buy_photo'), style: RxText.body(14, weight: FontWeight.w700)),
-                            ])
+                          ? Center(child: Text(s.t(card ? 'buy_photo_card' : 'buy_photo'), style: RxText.body(14, weight: FontWeight.w700)))
                           : Image.memory(_photo!, fit: BoxFit.cover, width: double.infinity),
                     ),
                   ),
                   const SizedBox(height: 16),
-                  RxButton(label: s.t('buy_send'), loading: _sending, icon: Icons.send_rounded, onPressed: _send),
+                  RxButton(label: s.t('buy_send'), loading: _sending, onPressed: _send),
                 ],
                 const SizedBox(height: RxSpace.xl),
                 SectionLabel(s.t('buy_orders')),

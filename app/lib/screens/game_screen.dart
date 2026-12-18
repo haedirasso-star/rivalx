@@ -126,9 +126,27 @@ class _GameScreenState extends State<GameScreen> {
     final steps = g.steps(ar);
     final practice = g.practiceOnly;
     final top = MediaQuery.of(context).padding.top;
+    // a game with a video plays it behind the whole page
+    final bgVideo = g.video.isNotEmpty;
 
     return Scaffold(
+      backgroundColor: Colors.black,
       body: Stack(children: [
+        if (bgVideo) ...[
+          Positioned.fill(child: PromoVideo(url: g.video, fallback: g.background)),
+          const Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0, 0.35, 0.7, 1],
+                  colors: [Color(0x26000000), Color(0x66000000), Color(0xC7000000), Color(0xE6000000)],
+                ),
+              ),
+            ),
+          ),
+        ],
         RefreshIndicator(
           color: RxColors.flare,
           backgroundColor: RxColors.surface,
@@ -138,8 +156,9 @@ class _GameScreenState extends State<GameScreen> {
             SizedBox(
               height: 300 + top,
               child: Stack(fit: StackFit.expand, children: [
-                if (g.video.isNotEmpty) PromoVideo(url: g.video, fallback: g.background) else DriftImage(url: g.background),
-                const DecoratedBox(
+                if (!bgVideo) DriftImage(url: g.background),
+                if (!bgVideo)
+                  const DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,

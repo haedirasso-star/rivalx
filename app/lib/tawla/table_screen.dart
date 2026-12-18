@@ -206,7 +206,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
           const Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                gradient: RadialGradient(center: Alignment(0, 0.1), radius: 1.0, colors: [Color(0x66000000), Color(0xD9000000)]),
+                gradient: RadialGradient(center: Alignment(0, 0.1), radius: 1.0, colors: [Color(0x22000000), Color(0x73000000)]),
               ),
             ),
           ),

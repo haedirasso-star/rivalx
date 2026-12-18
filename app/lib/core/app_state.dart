@@ -22,15 +22,8 @@ class AppState extends ChangeNotifier {
   String get userId => session?.userId ?? (profile?['userId'] ?? '') as String;
 
   /// The wallet's number: nine digits that never change for this account.
-  String get walletId {
-    final hex = userId.replaceAll('-', '');
-    if (hex.isEmpty) return '';
-    var n = 0;
-    for (var i = 0; i < hex.length; i++) {
-      n = (n * 31 + hex.codeUnitAt(i)) % 900000000;
-    }
-    return '${n + 100000000}';
-  }
+  /// The 9-digit wallet number the server gave this player (others send to it).
+  String get walletId => (profile?['walletId'] ?? '') as String;
   int get coins => (profile?['coins'] ?? 0) as int;
   String get username => (profile?['username'] ?? session?.username ?? '') as String;
 

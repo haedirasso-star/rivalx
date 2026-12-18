@@ -8,6 +8,7 @@ import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import 'transfer_screen.dart';
 
 /// Wallet: a card with the balance, what came in and went out, and every movement
 /// grouped by day, straight from the server's ledger.
@@ -101,6 +102,29 @@ class _WalletScreenState extends State<WalletScreen> {
           Text(s.t('nav_wallet'), style: RxText.display(30)),
           const SizedBox(height: RxSpace.l),
           _BalanceCard(coins: app.coins, name: app.username, walletId: app.walletId, history: _history(app.coins)),
+          const SizedBox(height: RxSpace.m),
+          Row(children: [
+            Expanded(
+              child: _Action(
+                key: const ValueKey('w_send_btn'),
+                icon: Icons.north_east_rounded,
+                label: s.t('w_send'),
+                filled: true,
+                onTap: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SendScreen()));
+                  _load();
+                },
+              ),
+            ),
+            const SizedBox(width: RxSpace.m),
+            Expanded(
+              child: _Action(
+                icon: Icons.qr_code_2_rounded,
+                label: s.t('w_receive'),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ReceiveScreen())),
+              ),
+            ),
+          ]),
           const SizedBox(height: RxSpace.m),
           Row(children: [
             Expanded(child: _Stat(icon: Icons.south_west_rounded, color: RxColors.win, label: s.t('w_in'), amount: inSum)),
@@ -393,6 +417,36 @@ class _Stat extends StatelessWidget {
   }
 }
 
+/// Send / receive: big glass buttons under the card.
+class _Action extends StatelessWidget {
+  const _Action({super.key, required this.icon, required this.label, required this.onTap, this.filled = false});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool filled;
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 56,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          gradient: filled
+              ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF22C58B), Color(0xFF0E7C5A)])
+              : const LinearGradient(colors: [Color(0x1AFFFFFF), Color(0x0AFFFFFF)]),
+          border: Border.all(color: filled ? const Color(0x55FFFFFF) : const Color(0x22FFFFFF)),
+        ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, color: Colors.white, size: 20),
+          const SizedBox(width: 8),
+          Text(label, style: RxText.body(15, color: Colors.white, weight: FontWeight.w800)),
+        ]),
+      ),
+    );
+  }
+}
+
 class _LedgerRow extends StatelessWidget {
   const _LedgerRow({required this.item, required this.at});
   final Map<String, dynamic> item;
@@ -404,6 +458,7 @@ class _LedgerRow extends StatelessWidget {
     if (reason.startsWith('refund') || reason == 'stake_adjust') return Icons.undo_rounded;
     if (reason == 'gift' || reason == 'award') return Icons.card_giftcard_rounded;
     if (reason == 'correction') return Icons.tune_rounded;
+    if (reason == 'transfer') return Icons.swap_horiz_rounded;
     return Icons.swap_horiz_rounded;
   }
 
@@ -415,9 +470,18 @@ class _LedgerRow extends StatelessWidget {
     final game = (item['game'] ?? '') as String;
     final note = (item['note'] ?? '') as String;
     final time = '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-    final sub = [if (game.isNotEmpty) gameLabel(context, game), if (note.isNotEmpty) note, time].join(' · ');
+    final other = (item['with'] ?? '') as String;
+    final tx = (item['tx'] ?? '') as String;
+    final sub = [
+      if (other.isNotEmpty) '${s.t(amount < 0 ? 'w_to' : 'w_from')} $other',
+      if (game.isNotEmpty) gameLabel(context, game),
+      if (note.isNotEmpty) note,
+      time,
+    ].join(' · ');
     final c = amount > 0 ? RxColors.win : RxColors.flare;
-    return Padding(
+    return InkWell(
+      onTap: tx.isEmpty ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReceiptScreen(tx: tx))),
+      child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(children: [
         Container(
@@ -434,7 +498,9 @@ class _LedgerRow extends StatelessWidget {
           ]),
         ),
         CoinAmount(amount, size: 15, signed: true, color: amount > 0 ? RxColors.win : RxColors.bone),
+        if (tx.isNotEmpty) const Padding(padding: EdgeInsetsDirectional.only(start: 4), child: Icon(Icons.chevron_left_rounded, size: 18, color: RxColors.muted)),
       ]),
+    ),
     );
   }
 }

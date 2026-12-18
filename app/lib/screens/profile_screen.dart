@@ -8,6 +8,7 @@ import '../widgets/auth_fields.dart';
 import '../widgets/common.dart';
 import 'splash_screen.dart';
 import 'support_screen.dart';
+import 'transfer_screen.dart';
 
 /// My account: picture (drawn avatars only), personal details, security, how RivalX
 /// keeps things fair, language and sign out. No internal IDs or server details.
@@ -223,6 +224,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const Divider(),
               row(s.t('change_password'), s.t('change_password_sub'), Icons.lock_rounded, _changePassword, tint: RxColors.sky),
+              row(s.t('w_pin_title'), s.t('w_pin_sub'), Icons.pin_rounded, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PinSetupScreen(change: true))), tint: const Color(0xFF10B981)),
               const Divider(),
               row(s.t('security_tips'), s.t('security_tips_sub'), Icons.shield_rounded, tint: RxColors.win, () {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _InfoScreen(kind: 'security')));

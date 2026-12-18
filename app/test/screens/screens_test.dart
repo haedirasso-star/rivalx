@@ -17,6 +17,7 @@ import 'package:rivalx/domino/sfx.dart';
 import 'package:rivalx/screens/home_screen.dart';
 import 'package:rivalx/screens/profile_screen.dart';
 import 'package:rivalx/screens/wallet_screen.dart';
+import 'package:rivalx/screens/transfer_screen.dart';
 import 'package:rivalx/tawla/controller.dart';
 import 'package:rivalx/tawla/table_screen.dart';
 
@@ -37,11 +38,27 @@ Future<void> loadFonts() async {
 
 // sample answers in place of the server
 final _now = DateTime.now().millisecondsSinceEpoch;
-final _profile = {'userId': '7f3c9a10-2b44-4d1e-9a51-0c6e1f2a7b88', 'username': 'Haedir', 'coins': 2480, 'avatar': '', 'email': 'h@rivalx.app', 'emailVerified': true, 'phone': '+9647700000000', 'trust': 92, 'ratings': {'tawla': {'games': 18, 'wins': 12}, 'domino': {'games': 9, 'wins': 5}}};
+final _profile = {'userId': '7f3c9a10-2b44-4d1e-9a51-0c6e1f2a7b88', 'username': 'Haedir', 'coins': 2480, 'avatar': '', 'email': 'h@rivalx.app', 'emailVerified': true, 'phone': '+9647700000000', 'walletId': '482913675', 'trust': 92, 'ratings': {'tawla': {'games': 18, 'wins': 12}, 'domino': {'games': 9, 'wins': 5}}};
 Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
   switch (id) {
     case 'profile_get':
       return _profile;
+    case 'wallet_info':
+      return {'walletId': '482913675', 'hasPin': true, 'coins': 2480, 'p2p': true, 'perTransferMax': 1000, 'dailyMax': 3000, 'sentToday': 300};
+    case 'wallet_lookup':
+      return {'walletId': p?['walletId'], 'username': 'Ali_Star', 'avatar': '', 'verified': true, 'since': 1760000000};
+    case 'wallet_transfer':
+      return {
+        'tx': 'RX4820917365',
+        'kind': 'transfer',
+        'at': _now,
+        'amount': p?['amount'],
+        'note': p?['note'],
+        'from': {'walletId': '482913675', 'username': 'Haedir', 'avatar': ''},
+        'to': {'walletId': p?['to'], 'username': 'Ali_Star', 'avatar': '', 'verified': true},
+        'senderBalanceAfter': 2480 - (p?['amount'] as int),
+        'direction': 'out',
+      };
     case 'challenge_list':
       return {
         'challenges': [
@@ -140,6 +157,52 @@ void main() {
     await shoot(t, 'account');
     await t.pumpWidget(const SizedBox());
     await run(t, 2000);
+    AppState.fakeServer = null;
+  });
+
+  testWidgets('wallet: send by number, confirm with PIN, the receipt', (t) async {
+    AppState.fakeServer = fake;
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    await t.pumpWidget(host(const SendScreen()));
+    await run(t, 300);
+    await t.enterText(find.byKey(const ValueKey('send_id')), '731554208');
+    await run(t, 600);
+    for (final k in ['2', '5', '0']) {
+      await t.tap(find.byKey(ValueKey('key_$k')));
+      await t.pump();
+    }
+    await t.enterText(find.byType(TextField).last, 'مبروك الفوز');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await run(t, 500);
+    await shoot(t, 'send_amount');
+    await t.tap(find.byKey(const ValueKey('send_continue')));
+    await run(t, 700);
+    await shoot(t, 'send_confirm');
+    await t.tap(find.byKey(const ValueKey('confirm_send')));
+    await run(t, 400);
+    for (final k in ['4', '8', '2', '6', '1']) {
+      await t.tap(find.byKey(ValueKey('key_$k')).last);
+      await t.pump();
+    }
+    await run(t, 200);
+    await shoot(t, 'send_pin');
+    await t.tap(find.byKey(const ValueKey('key_9')).last);
+    await run(t, 1600);
+    await shoot(t, 'receipt');
+    await t.pumpWidget(host(const ReceiveScreen()));
+    await run(t, 400);
+    await shoot(t, 'receive');
+    await t.pumpWidget(host(const PinSetupScreen()));
+    await run(t, 300);
+    for (final k in ['4', '8', '2']) {
+      await t.tap(find.byKey(ValueKey('key_$k')));
+      await t.pump();
+    }
+    await run(t, 200);
+    await shoot(t, 'pin_setup');
+    await t.pumpWidget(const SizedBox());
+    await run(t, 500);
     AppState.fakeServer = null;
   });
 

@@ -300,6 +300,11 @@ void showError(BuildContext context, Object error) {
       'timeout': 'server_down',
     };
     text = m;
+    final code = RegExp(r'w_[a-z_]+').firstMatch(m)?.group(0);
+    if (code != null && s.t(code) != code) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t(code))));
+      return;
+    }
     for (final e in known.entries) {
       if (m.contains(e.key)) {
         text = s.t(e.value);

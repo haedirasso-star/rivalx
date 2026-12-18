@@ -291,7 +291,6 @@ const VIEWS = [
   { id: 'support', label: 'طلبات الاتصال', icon: '☎', show: () => has('referee') },
   { id: 'matches', label: 'المباريات الجارية', icon: '▶', show: () => has('referee') },
   { id: 'bank', label: 'البنك والعملة', icon: '◈', show: () => true },
-  { id: 'buy', label: 'شراء رصيد', icon: '＋', show: () => has('distributor') },
   { id: 'gift', label: 'إرسال هدية', icon: '✦', show: () => has('distributor') },
   { id: 'sales', label: 'طلبات الشراء والدفع', icon: '₪', show: () => has('treasurer') },
   { id: 'transfers', label: 'التحويلات والمحافظ', icon: '⇄', show: () => has('treasurer') },
@@ -406,8 +405,12 @@ async function userDrawer(id) {
         <div class="ltr" style="margin-top:6px">${esc(u.email)}</div>
         <div style="margin-top:4px">${u.emailVerified ? '<span class="badge ok">البريد مؤكد</span>' : '<span class="badge gold">البريد غير مؤكد</span>'} ${u.banned ? '<span class="badge bad">محظور</span>' : ''}</div>
         <div class="muted" style="font-size:13px;margin-top:6px">الهاتف: <span class="ltr">${esc(u.phone || '—')}</span> · الثقة ${u.trust}/100</div>
-        <div class="muted" style="font-size:13px">الأدوار: ${u.roles.length ? u.roles.map((r) => ROLE_AR[r] || r).join('، ') : '—'}</div></div>
+        <div class="muted" style="font-size:13px">الأدوار: ${u.roles.length ? u.roles.map((r) => ROLE_AR[r] || r).join('، ') : '—'}</div>
+        <div class="muted" style="font-size:13px">رقم المحفظة: <span class="mono ltr">${esc(u.walletId || '—')}</span> ${u.frozen ? '<span class="badge bad">مجمّدة</span>' : ''}</div></div>
     </div>
+    ${canMoney ? `<div class="card row" style="margin-top:12px;align-items:center;gap:12px;${u.creator ? 'border-color:#f5c45188;background:#f5c45110' : ''}">
+      <div style="flex:1"><b>${u.creator ? '★ حساب مشهور' : 'حساب لاعب'}</b><div class="muted" style="font-size:13px">المشهور يشتري الرصيد من داخل التطبيق ويوزّعه على اللاعبين بدون حدود التحويل.</div></div>
+      <button class="btn ${u.creator ? 'ghost' : ''}" id="crbtn">${u.creator ? 'إلغاء صفة المشهور' : 'اجعله مشهوراً'}</button></div>` : ''}
     ${canMoney ? `<h2>إرسال من الاحتياطي</h2>
       <div class="card"><div class="grid g2">
         <div class="field"><label>النوع</label><select id="gk"><option value="gift">هدية</option><option value="award">جائزة فائز</option><option value="correction">تصحيح خطأ (يقبل سالب)</option></select></div>
@@ -431,6 +434,12 @@ async function userDrawer(id) {
         toast(r.duplicate ? 'نُفذت سابقاً، لم تُدفع مرتين' : `تم. الرصيد الآن ${fmt(r.entry.balanceAfter)}`);
         rid = reqId('dash'); userDrawer(u.userId);
       } catch (e) { toast(e.message, true); $('#gsend').disabled = false; }
+    };
+  }
+  if (canMoney) {
+    $('#crbtn').onclick = async () => {
+      if (!(await ask(u.creator ? `إلغاء صفة المشهور عن ${u.username}؟` : `جعل ${u.username} مشهوراً؟ سيستطيع شراء الرصيد من التطبيق وتوزيعه.`))) return;
+      try { await call('admin_creator_set', { userId: u.userId, on: !u.creator }); toast('تم'); userDrawer(u.userId); } catch (e) { toast(e.message, true); }
     };
   }
   if (canBan) {
@@ -740,7 +749,7 @@ function cashSound() {
 RENDER.sales = async () => {
   let st = 'pending';
   $('#main').innerHTML = `
-    <h1>طلبات الشراء والدفع</h1><p class="sub">المشاهير يشترون الرصيد هنا. تأكد أن المبلغ وصل فعلاً إلى حسابك قبل القبول؛ القبول يشحن رصيدهم من الاحتياطي مرة واحدة.</p>
+    <h1>طلبات الشراء والدفع</h1><p class="sub">المشاهير يشترون الرصيد من التطبيق، وتصل طلباتهم هنا. اجعل اللاعب مشهوراً من صفحته في المستخدمين. تأكد أن المبلغ وصل فعلاً إلى حسابك قبل القبول؛ القبول يشحن رصيدهم من الاحتياطي مرة واحدة.</p>
     <div class="row" style="gap:8px">${Object.keys(ORDER_AR).filter((k) => k !== 'approving').map((k) => `<button class="btn ${k === st ? '' : 'ghost'}" data-st="${k}">${ORDER_AR[k][0]}</button>`).join('')}<button class="btn ghost" data-st="">الكل</button></div>
     <div id="sl" style="margin-top:12px"></div>
     <h2 style="margin-top:28px">أرقام الدفع والسعر</h2><div id="sset"></div>`;
@@ -1170,7 +1179,7 @@ const DEMO = (() => {
     admin_user_get: (b) => {
       const u = find(b.query) || fail('no account');
       const mine = challenges.filter((c) => c.creator.userId === u.userId || (c.opponent && c.opponent.userId === u.userId));
-      return Object.assign({}, u, { roles: [], verified: true, ledgerEntries: 4 + (u.coins % 7), ledgerSum: u.coins, challenges: mine,
+      return Object.assign({}, u, { walletId: walletOf(u), roles: [], verified: true, ledgerEntries: 4 + (u.coins % 7), ledgerSum: u.coins, challenges: mine,
         recent: [{ reason: 'gift', note: 'هدية بث مباشر', by: 'streamer_abbas', amount: 300, at: now - 40 * H }, { reason: 'escrow', amount: -100, at: now - 20 * H }, { reason: 'prize', amount: 180, at: now - 19 * H }] });
     },
     treasury_grant: (b) => {
@@ -1178,6 +1187,7 @@ const DEMO = (() => {
       if (b.amount > recount().reserve) fail('reserve does not have'); if ((b.note || '').length < 3) fail('note explaining');
       u.coins += b.amount; log({ kind: b.kind, username: u.username || u.email, amount: b.amount, note: b.note }); return { entry: { balanceAfter: u.coins } };
     },
+    admin_creator_set: (b) => { const u = find(b.userId); u.creator = b.on; return { ok: true, creator: b.on }; },
     admin_user_ban: (b) => { const u = find(b.userId); u.banned = b.banned; log({ kind: b.banned ? 'ban' : 'unban', username: u.username, note: b.note }); return {}; },
     admin_challenges: (b) => ({ challenges: challenges.filter((c) => (!b.status || c.status === b.status) && (!b.game || c.game === b.game) && (!b.query || c.id.includes(b.query) || c.creator.username.includes(b.query) || (c.opponent && c.opponent.username.includes(b.query)))) }),
     challenge_get: (b) => challenges.find((c) => c.id === b.id),

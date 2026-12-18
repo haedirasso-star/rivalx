@@ -96,6 +96,7 @@ function wlCard(nk: nkruntime.Nakama, userId: string): { [k: string]: any } {
     username: acc.user.username,
     avatar: acc.user.avatarUrl || '',
     verified: axIsVerified(nk, userId),
+    creator: wlIsCreator(nk, userId),
     since: acc.user.createTime,
   };
 }
@@ -207,6 +208,12 @@ function wlReceiptFor(receipt: { [k: string]: any }, viewer: string, staff: bool
   return out;
 }
 
+// Celebrities and streamers are players with this mark (set by the owner in the dashboard):
+// they buy balance in the app and give it to players without the player limits.
+function wlIsCreator(nk: nkruntime.Nakama, userId: string): boolean {
+  return wlMeta(nk, userId).value['creator'] === true;
+}
+
 function wlFrozen(nk: nkruntime.Nakama, userId: string): boolean {
   return wlMeta(nk, userId).value['frozen'] === true;
 }
@@ -218,7 +225,23 @@ function rpcWalletInfo(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
   var userId = rxRequireUser(ctx);
   var meta = wlMeta(nk, userId).value;
   var p = wlPolicy(nk);
+  if (meta['creator'] === true) {
+    // a celebrity: no player limits, only their own balance
+    return JSON.stringify({
+      walletId: wlEnsureId(nk, userId),
+      hasPin: !!meta['pinHash'],
+      pinLocked: meta['pinLockUntil'] > Date.now(),
+      frozen: meta['frozen'] === true,
+      coins: rxBalance(nk, userId),
+      creator: true,
+      p2p: true,
+      perTransferMax: RX.TREASURY_MAX_PER_GRANT,
+      dailyMax: 1e12,
+      sentToday: wlSentToday(nk, userId),
+    });
+  }
   return JSON.stringify({
+    creator: false,
     walletId: wlEnsureId(nk, userId),
     hasPin: !!meta['pinHash'],
     pinLocked: meta['pinLockUntil'] > Date.now(),
@@ -275,6 +298,8 @@ function rpcWalletTransfer(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   rxRequireVerified(nk, userId);
   var req = rxParse(payload);
   var p = wlPolicy(nk);
+  var creator = wlIsCreator(nk, userId);
+  if (creator) p = { p2p: true, perTransferMax: RX.TREASURY_MAX_PER_GRANT, dailyMax: 1e12, minAccountDays: 0 };
   if (!p.p2p) throw rxError(ERR.FAILED_PRECONDITION, 'w_off');
   var amount = Number(req.amount);
   if (!(amount > 0) || amount !== Math.floor(amount)) throw rxError(ERR.INVALID, 'w_amount');
@@ -301,7 +326,7 @@ function rpcWalletTransfer(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   }
   var receipt: { [k: string]: any };
   try {
-    receipt = wlMove(nk, userId, target, amount, note, 'transfer', requestId);
+    receipt = wlMove(nk, userId, target, amount, note, creator ? 'gift' : 'transfer', requestId);
   } catch (e) {
     adFree(nk, requestId);
     try {
@@ -392,4 +417,26 @@ function rpcAdminWalletFreeze(ctx: nkruntime.Context, logger: nkruntime.Logger, 
   var acc = nk.accountGetId(target);
   adAudit(nk, ctx, frozen ? 'wallet_freeze' : 'wallet_unfreeze', { userId: target, username: acc.user.username, note: String(req.note || '').substr(0, 200) });
   return JSON.stringify({ ok: true, frozen: frozen });
+}
+
+// The owner marks a player as a celebrity (or removes the mark).
+function rpcAdminCreatorSet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  wlRequireMoneyStaff(ctx, nk);
+  var req = rxParse(payload);
+  var target = wlUserOfId(nk, String(req.walletId || '')) || String(req.userId || '');
+  if (!target) throw rxError(ERR.NOT_FOUND, 'w_not_found');
+  if (stIsStaff(nk, target)) throw rxError(ERR.INVALID, 'dashboard accounts cannot be celebrities');
+  var on = req.on === true;
+  for (var attempt = 0; attempt < 5; attempt++) {
+    var meta = wlMeta(nk, target);
+    meta.value['creator'] = on;
+    if (!meta.value['walletId']) meta.value['walletId'] = wlEnsureId(nk, target);
+    try {
+      wlWriteMeta(nk, target, meta.value, meta.version);
+      break;
+    } catch (e) {}
+  }
+  var acc = nk.accountGetId(target);
+  adAudit(nk, ctx, on ? 'creator_on' : 'creator_off', { userId: target, username: acc.user.username, note: String(req.note || '').substr(0, 200) });
+  return JSON.stringify({ ok: true, creator: on });
 }

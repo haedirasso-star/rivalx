@@ -79,4 +79,28 @@ const bank = await rpc(T, 'bank_status');
 assert.strictEqual(bank.balanced, true, JSON.stringify(bank));
 assert(bank.soldIqd >= 25000);
 
+// a celebrity is a player the owner marks: they buy in the app and give without player limits
+assert.notStrictEqual((await call(P, 'admin_creator_set', { userId: P.userId, on: true })).status, 200, 'players cannot mark themselves');
+await rpc(T, 'admin_creator_set', { userId: P.userId, on: true });
+assert.strictEqual((await rpc(P, 'profile_get')).creator, true);
+assert((await rpc(P, 'sales_info', {})).methods.length > 0);
+const po = await rpc(P, 'purchase_submit', { method: 'fib', iqd: 50000, ref: 'FIB' + Date.now(), photo: jpg });
+await rpc(T, 'admin_sale_resolve', { id: po.id, approve: true });
+assert.strictEqual((await rpc(P, 'wallet_info')).coins, 50000);
+const fan = await player(`sf_${tag}@rivalx.test`, 'sf_' + tag);
+const fanId = (await rpc(fan, 'wallet_info')).walletId;
+assert.strictEqual((await rpc(P, 'wallet_lookup', { walletId: (await rpc(P, 'wallet_info')).walletId === fanId ? '' : fanId })).username, 'sf_' + tag);
+await rpc(P, 'wallet_pin_set', { pin: '583920' });
+// even with player transfers off and a small limit, a celebrity can give
+await rpc(T, 'admin_wallet_policy', { set: { p2p: false, perTransferMax: 100, dailyMax: 100, minAccountDays: 5 } });
+const gift = await rpc(P, 'wallet_transfer', { to: fanId, amount: 20000, pin: '583920', note: 'فائز البطولة', requestId: 'cg' + Date.now().toString(36) });
+assert.strictEqual(gift.kind, 'gift');
+assert.strictEqual((await rpc(fan, 'wallet_info')).coins, 20000);
+// the fan cannot pass it on while transfers are off
+await rpc(fan, 'wallet_pin_set', { pin: '583920' });
+assert.match(JSON.stringify((await call(fan, 'wallet_transfer', { to: (await rpc(P, 'wallet_info')).walletId, amount: 10, pin: '583920', requestId: 'cf' + Date.now().toString(36) })).body), /w_off/);
+await rpc(T, 'admin_wallet_policy', { set: { p2p: true, perTransferMax: 1000, dailyMax: 3000, minAccountDays: 1 } });
+await rpc(T, 'admin_creator_set', { userId: P.userId, on: false });
+assert.notStrictEqual((await call(P, 'sales_info', {})).status, 200, 'the mark removed: no more buying');
+
 passed('sales: numbers, orders, approval once, rejection');

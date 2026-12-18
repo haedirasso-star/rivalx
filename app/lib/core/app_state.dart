@@ -24,6 +24,9 @@ class AppState extends ChangeNotifier {
   /// The wallet's number: nine digits that never change for this account.
   /// The 9-digit wallet number the server gave this player (others send to it).
   String get walletId => (profile?['walletId'] ?? '') as String;
+
+  /// A celebrity: buys balance in the app and gives it to players.
+  bool get isCreator => profile?['creator'] == true;
   int get coins => (profile?['coins'] ?? 0) as int;
   String get username => (profile?['username'] ?? session?.username ?? '') as String;
 

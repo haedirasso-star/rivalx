@@ -18,6 +18,7 @@ import 'package:rivalx/screens/home_screen.dart';
 import 'package:rivalx/screens/profile_screen.dart';
 import 'package:rivalx/screens/wallet_screen.dart';
 import 'package:rivalx/screens/transfer_screen.dart';
+import 'package:rivalx/screens/buy_screen.dart';
 import 'package:rivalx/tawla/controller.dart';
 import 'package:rivalx/tawla/table_screen.dart';
 
@@ -39,10 +40,31 @@ Future<void> loadFonts() async {
 // sample answers in place of the server
 final _now = DateTime.now().millisecondsSinceEpoch;
 final _profile = {'userId': '7f3c9a10-2b44-4d1e-9a51-0c6e1f2a7b88', 'username': 'Haedir', 'coins': 2480, 'avatar': '', 'email': 'h@rivalx.app', 'emailVerified': true, 'phone': '+9647700000000', 'walletId': '482913675', 'trust': 92, 'ratings': {'tawla': {'games': 18, 'wins': 12}, 'domino': {'games': 9, 'wins': 5}}};
+var _fakeCreator = false;
 Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
   switch (id) {
     case 'profile_get':
-      return _profile;
+      return {..._profile, 'creator': _fakeCreator};
+    case 'sales_info':
+      return {
+        'rate': 1000,
+        'minIqd': 10000,
+        'maxIqd': 5000000,
+        'methods': [
+          {'id': 'zaincash', 'label': 'زين كاش', 'kind': 'transfer', 'number': '07700000000', 'name': 'RivalX', 'note': ''},
+          {'id': 'fib', 'label': 'FIB', 'kind': 'transfer', 'number': '7000000000', 'name': 'RivalX', 'note': ''},
+          {'id': 'superqi', 'label': 'سوبر كي', 'kind': 'transfer', 'number': '7111111111', 'name': 'RivalX', 'note': ''},
+          {'id': 'asiacell', 'label': 'رصيد آسيا سيل', 'kind': 'card', 'number': '', 'name': '', 'note': ''},
+        ]
+      };
+    case 'purchase_mine':
+      return {
+        'orders': [
+          {'id': 'PO481204417', 'methodLabel': 'زين كاش', 'iqd': 250000, 'coins': 250000, 'status': 'pending', 'note': ''},
+          {'id': 'PO481100982', 'methodLabel': 'رصيد آسيا سيل', 'iqd': 25000, 'coins': 25000, 'status': 'approved', 'note': ''},
+          {'id': 'PO480977310', 'methodLabel': 'FIB', 'iqd': 50000, 'coins': 50000, 'status': 'rejected', 'note': 'لم يصل المبلغ'},
+        ]
+      };
     case 'wallet_info':
       return {'walletId': '482913675', 'hasPin': true, 'coins': 2480, 'p2p': true, 'perTransferMax': 1000, 'dailyMax': 3000, 'sentToday': 300};
     case 'wallet_lookup':
@@ -205,6 +227,28 @@ void main() {
     await shoot(t, 'pin_setup');
     await t.pumpWidget(const SizedBox());
     await run(t, 500);
+    AppState.fakeServer = null;
+  });
+
+  testWidgets('celebrity: wallet with buying, the buy page', (t) async {
+    AppState.fakeServer = fake;
+    _fakeCreator = true;
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    await t.pumpWidget(host(const Scaffold(body: WalletScreen())));
+    await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+    await run(t, 1500);
+    await shoot(t, 'creator_wallet');
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(host(const BuyScreen()));
+    await run(t, 400);
+    await t.enterText(find.byKey(const ValueKey('buy_iqd')), '50000');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await run(t, 400);
+    await shoot(t, 'buy');
+    await t.pumpWidget(const SizedBox());
+    await run(t, 500);
+    _fakeCreator = false;
     AppState.fakeServer = null;
   });
 

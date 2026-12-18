@@ -66,6 +66,7 @@ function rpcProfileGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
     out.emailVerified = priv['emailVerified'] === true;
     out.phone = priv['phone'] || '';
     out.walletId = wlEnsureId(nk, userId);
+    out.creator = wlIsCreator(nk, userId);
   }
   return JSON.stringify(out);
 }

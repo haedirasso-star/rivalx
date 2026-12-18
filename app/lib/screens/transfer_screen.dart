@@ -162,8 +162,8 @@ class _SendScreenState extends State<SendScreen> {
     if (v > coins) return 'w_not_enough';
     final info = _info;
     if (info != null) {
-      if (v > ((info['perTransferMax'] ?? 1 << 30) as int)) return 'w_over_max';
-      if (v + ((info['sentToday'] ?? 0) as int) > ((info['dailyMax'] ?? 1 << 30) as int)) return 'w_daily';
+      if (v > ((info['perTransferMax'] ?? 1 << 30) as num)) return 'w_over_max';
+      if (v + ((info['sentToday'] ?? 0) as num) > ((info['dailyMax'] ?? 1 << 30) as num)) return 'w_daily';
     }
     return null;
   }
@@ -203,7 +203,7 @@ class _SendScreenState extends State<SendScreen> {
     final problem = _amountProblem(app.coins);
     final ready = _to != null && _value > 0 && problem == null;
     final info = _info;
-    final left = info == null ? null : ((info['dailyMax'] ?? 0) as int) - ((info['sentToday'] ?? 0) as int);
+    final left = info == null || info['creator'] == true ? null : ((info['dailyMax'] ?? 0) as num).toInt() - ((info['sentToday'] ?? 0) as num).toInt();
     return _WalletPage(
       title: s.t('w_send'),
       child: Column(children: [
@@ -337,6 +337,7 @@ class _RecipientCard extends StatelessWidget {
                 ),
               ),
               if (verified) ...[const SizedBox(width: 5), const Icon(Icons.verified_rounded, color: RxColors.sky, size: 18)],
+              if (card['creator'] == true) ...[const SizedBox(width: 4), const Icon(Icons.workspace_premium_rounded, color: Color(0xFFF5C451), size: 18)],
             ]),
             const SizedBox(height: 2),
             Directionality(textDirection: TextDirection.ltr, child: Text('ID ${_spaced('${card['walletId'] ?? ''}')}', style: RxText.mono(13, color: RxColors.muted))),

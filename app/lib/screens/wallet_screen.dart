@@ -8,6 +8,7 @@ import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import 'buy_screen.dart';
 import 'transfer_screen.dart';
 
 /// Wallet: a card with the balance, what came in and went out, and every movement
@@ -125,6 +126,13 @@ class _WalletScreenState extends State<WalletScreen> {
               ),
             ),
           ]),
+          if (app.isCreator) ...[
+            const SizedBox(height: RxSpace.m),
+            _CreatorBuy(onTap: () async {
+              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+              _load();
+            }),
+          ],
           const SizedBox(height: RxSpace.m),
           Row(children: [
             Expanded(child: _Stat(icon: Icons.south_west_rounded, color: RxColors.win, label: s.t('w_in'), amount: inSum)),
@@ -413,6 +421,40 @@ class _Stat extends StatelessWidget {
           ]),
         ),
       ]),
+    );
+  }
+}
+
+/// Only for celebrities: a gold bar that opens buying.
+class _CreatorBuy extends StatelessWidget {
+  const _CreatorBuy({required this.onTap});
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    return GestureDetector(
+      key: const ValueKey('creator_buy'),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFF7D27A), Color(0xFFC99A2E)]),
+          border: Border.all(color: const Color(0x66FFFFFF)),
+          boxShadow: [BoxShadow(color: const Color(0xFFF5C451).withAlpha(50), blurRadius: 18, offset: const Offset(0, 6))],
+        ),
+        child: Row(children: [
+          const Icon(Icons.workspace_premium_rounded, color: Color(0xFF3B2A05), size: 28),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(s.t('buy_title'), style: RxText.body(16, color: const Color(0xFF2A1E03), weight: FontWeight.w800)),
+              Text(s.t('buy_bar_sub'), style: RxText.body(12, color: const Color(0xCC2A1E03), weight: FontWeight.w700)),
+            ]),
+          ),
+          const Icon(Icons.chevron_left_rounded, color: Color(0xFF2A1E03)),
+        ]),
+      ),
     );
   }
 }

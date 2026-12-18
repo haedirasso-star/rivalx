@@ -33,6 +33,7 @@ flutter:
     - assets/brand/
     - assets/audio/
     - assets/scenes/
+    - assets/pay/
   fonts:
     - family: Anton
       fonts:

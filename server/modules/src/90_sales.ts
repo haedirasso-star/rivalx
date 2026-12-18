@@ -1,4 +1,5 @@
-// Selling balance to streamers and celebrities (dashboard accounts with the distributor role).
+// Selling balance to streamers and celebrities: players the owner marked as celebrities buy in
+// the app (the owner can also buy from the dashboard).
 // Players never buy: they get balance only as gifts and prizes.
 //
 // The streamer pays by Zain Cash, FIB, SuperQi or an Asiacell card outside the app, then sends an
@@ -102,8 +103,16 @@ function slView(o: { [k: string]: any }, withPhoto: boolean): { [k: string]: any
 
 // ---- streamers ----
 
+// Celebrities (players with the mark) buy in the app; the owner can also buy from the dashboard.
+function slRequireBuyer(ctx: nkruntime.Context, nk: nkruntime.Nakama): string {
+  var userId = rxRequireUser(ctx);
+  if (wlIsCreator(nk, userId)) return userId;
+  if (rxHasRole(ctx, nk, userId, 'distributor')) return userId;
+  throw rxError(ERR.PERMISSION, 'celebrities only');
+}
+
 function rpcSalesInfo(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
-  rxRequireRole(ctx, nk, 'distributor');
+  slRequireBuyer(ctx, nk);
   var st = slSettings(nk);
   var methods: PayMethod[] = [];
   for (var i = 0; i < st.methods.length; i++) if (st.methods[i].enabled && (st.methods[i].number || st.methods[i].kind === 'card')) methods.push(st.methods[i]);
@@ -111,7 +120,7 @@ function rpcSalesInfo(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
 }
 
 function rpcPurchaseSubmit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
-  var by = rxRequireRole(ctx, nk, 'distributor');
+  var by = slRequireBuyer(ctx, nk);
   var req = rxParse(payload);
   var st = slSettings(nk);
   var method: PayMethod | null = null;
@@ -204,7 +213,7 @@ function slMine(nk: nkruntime.Nakama, userId: string): { [k: string]: any }[] {
 }
 
 function rpcPurchaseMine(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
-  var by = rxRequireRole(ctx, nk, 'distributor');
+  var by = slRequireBuyer(ctx, nk);
   var list = slMine(nk, by);
   var out: any[] = [];
   for (var i = 0; i < list.length; i++) out.push(slView(list[i], false));

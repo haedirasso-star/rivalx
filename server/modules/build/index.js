@@ -3955,6 +3955,7 @@ function rpcProfileGet(ctx, logger, nk, payload) {
         out.emailVerified = priv['emailVerified'] === true;
         out.phone = priv['phone'] || '';
         out.walletId = wlEnsureId(nk, userId);
+        out.creator = wlIsCreator(nk, userId);
     }
     return JSON.stringify(out);
 }
@@ -4353,6 +4354,7 @@ function wlCard(nk, userId) {
         username: acc.user.username,
         avatar: acc.user.avatarUrl || '',
         verified: axIsVerified(nk, userId),
+        creator: wlIsCreator(nk, userId),
         since: acc.user.createTime,
     };
 }
@@ -4466,6 +4468,11 @@ function wlReceiptFor(receipt, viewer, staff) {
     out['direction'] = receipt['from']['userId'] === viewer ? 'out' : receipt['to']['userId'] === viewer ? 'in' : '';
     return out;
 }
+// Celebrities and streamers are players with this mark (set by the owner in the dashboard):
+// they buy balance in the app and give it to players without the player limits.
+function wlIsCreator(nk, userId) {
+    return wlMeta(nk, userId).value['creator'] === true;
+}
 function wlFrozen(nk, userId) {
     return wlMeta(nk, userId).value['frozen'] === true;
 }
@@ -4475,7 +4482,23 @@ function rpcWalletInfo(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
     var meta = wlMeta(nk, userId).value;
     var p = wlPolicy(nk);
+    if (meta['creator'] === true) {
+        // a celebrity: no player limits, only their own balance
+        return JSON.stringify({
+            walletId: wlEnsureId(nk, userId),
+            hasPin: !!meta['pinHash'],
+            pinLocked: meta['pinLockUntil'] > Date.now(),
+            frozen: meta['frozen'] === true,
+            coins: rxBalance(nk, userId),
+            creator: true,
+            p2p: true,
+            perTransferMax: RX.TREASURY_MAX_PER_GRANT,
+            dailyMax: 1e12,
+            sentToday: wlSentToday(nk, userId),
+        });
+    }
     return JSON.stringify({
+        creator: false,
         walletId: wlEnsureId(nk, userId),
         hasPin: !!meta['pinHash'],
         pinLocked: meta['pinLockUntil'] > Date.now(),
@@ -4537,6 +4560,9 @@ function rpcWalletTransfer(ctx, logger, nk, payload) {
     rxRequireVerified(nk, userId);
     var req = rxParse(payload);
     var p = wlPolicy(nk);
+    var creator = wlIsCreator(nk, userId);
+    if (creator)
+        p = { p2p: true, perTransferMax: RX.TREASURY_MAX_PER_GRANT, dailyMax: 1e12, minAccountDays: 0 };
     if (!p.p2p)
         throw rxError(ERR.FAILED_PRECONDITION, 'w_off');
     var amount = Number(req.amount);
@@ -4572,7 +4598,7 @@ function rpcWalletTransfer(ctx, logger, nk, payload) {
     }
     var receipt;
     try {
-        receipt = wlMove(nk, userId, target, amount, note, 'transfer', requestId);
+        receipt = wlMove(nk, userId, target, amount, note, creator ? 'gift' : 'transfer', requestId);
     }
     catch (e) {
         adFree(nk, requestId);
@@ -4667,6 +4693,31 @@ function rpcAdminWalletFreeze(ctx, logger, nk, payload) {
     var acc = nk.accountGetId(target);
     adAudit(nk, ctx, frozen ? 'wallet_freeze' : 'wallet_unfreeze', { userId: target, username: acc.user.username, note: String(req.note || '').substr(0, 200) });
     return JSON.stringify({ ok: true, frozen: frozen });
+}
+// The owner marks a player as a celebrity (or removes the mark).
+function rpcAdminCreatorSet(ctx, logger, nk, payload) {
+    wlRequireMoneyStaff(ctx, nk);
+    var req = rxParse(payload);
+    var target = wlUserOfId(nk, String(req.walletId || '')) || String(req.userId || '');
+    if (!target)
+        throw rxError(ERR.NOT_FOUND, 'w_not_found');
+    if (stIsStaff(nk, target))
+        throw rxError(ERR.INVALID, 'dashboard accounts cannot be celebrities');
+    var on = req.on === true;
+    for (var attempt = 0; attempt < 5; attempt++) {
+        var meta = wlMeta(nk, target);
+        meta.value['creator'] = on;
+        if (!meta.value['walletId'])
+            meta.value['walletId'] = wlEnsureId(nk, target);
+        try {
+            wlWriteMeta(nk, target, meta.value, meta.version);
+            break;
+        }
+        catch (e) { }
+    }
+    var acc = nk.accountGetId(target);
+    adAudit(nk, ctx, on ? 'creator_on' : 'creator_off', { userId: target, username: acc.user.username, note: String(req.note || '').substr(0, 200) });
+    return JSON.stringify({ ok: true, creator: on });
 }
 // Tamper-evident audit log. Every entry carries the hash of the entry before it, so
 // changing or deleting any past entry (even directly in the database) breaks the chain,
@@ -5168,6 +5219,9 @@ function rpcAdminUserGet(ctx, logger, nk, payload) {
         createdAt: user.createTime,
         banned: banned.length > 0 && banned[0]['b'] === true,
         roles: rxRolesOf(ctx, nk, user.userId),
+        creator: wlIsCreator(nk, user.userId),
+        walletId: wlEnsureId(nk, user.userId),
+        frozen: wlFrozen(nk, user.userId),
         coins: check.balance,
         verified: check.ok,
         ledgerSum: check.ledgerSum,
@@ -5951,7 +6005,8 @@ function rpcAdminSupportDone(ctx, logger, nk, payload) {
     nk.storageWrite([{ collection: SP_COLLECTION, key: key, userId: RX.SYSTEM_USER, value: v, version: r[0].version, permissionRead: 0, permissionWrite: 0 }]);
     return JSON.stringify({ ok: true });
 }
-// Selling balance to streamers and celebrities (dashboard accounts with the distributor role).
+// Selling balance to streamers and celebrities: players the owner marked as celebrities buy in
+// the app (the owner can also buy from the dashboard).
 // Players never buy: they get balance only as gifts and prizes.
 //
 // The streamer pays by Zain Cash, FIB, SuperQi or an Asiacell card outside the app, then sends an
@@ -6037,8 +6092,17 @@ function slView(o, withPhoto) {
     return out;
 }
 // ---- streamers ----
+// Celebrities (players with the mark) buy in the app; the owner can also buy from the dashboard.
+function slRequireBuyer(ctx, nk) {
+    var userId = rxRequireUser(ctx);
+    if (wlIsCreator(nk, userId))
+        return userId;
+    if (rxHasRole(ctx, nk, userId, 'distributor'))
+        return userId;
+    throw rxError(ERR.PERMISSION, 'celebrities only');
+}
 function rpcSalesInfo(ctx, logger, nk, payload) {
-    rxRequireRole(ctx, nk, 'distributor');
+    slRequireBuyer(ctx, nk);
     var st = slSettings(nk);
     var methods = [];
     for (var i = 0; i < st.methods.length; i++)
@@ -6047,7 +6111,7 @@ function rpcSalesInfo(ctx, logger, nk, payload) {
     return JSON.stringify({ rate: st.rate, minIqd: st.minIqd, maxIqd: st.maxIqd, methods: methods });
 }
 function rpcPurchaseSubmit(ctx, logger, nk, payload) {
-    var by = rxRequireRole(ctx, nk, 'distributor');
+    var by = slRequireBuyer(ctx, nk);
     var req = rxParse(payload);
     var st = slSettings(nk);
     var method = null;
@@ -6153,7 +6217,7 @@ function slMine(nk, userId) {
     return out;
 }
 function rpcPurchaseMine(ctx, logger, nk, payload) {
-    var by = rxRequireRole(ctx, nk, 'distributor');
+    var by = slRequireBuyer(ctx, nk);
     var list = slMine(nk, by);
     var out = [];
     for (var i = 0; i < list.length; i++)
@@ -6306,6 +6370,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_wallet_policy', rpcAdminWalletPolicy);
     initializer.registerRpc('admin_transfers', rpcAdminTransfers);
     initializer.registerRpc('admin_wallet_freeze', rpcAdminWalletFreeze);
+    initializer.registerRpc('admin_creator_set', rpcAdminCreatorSet);
     initializer.registerRpc('sales_info', rpcSalesInfo);
     initializer.registerRpc('purchase_submit', rpcPurchaseSubmit);
     initializer.registerRpc('purchase_mine', rpcPurchaseMine);

@@ -27,6 +27,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('admin_wallet_policy', rpcAdminWalletPolicy);
   initializer.registerRpc('admin_transfers', rpcAdminTransfers);
   initializer.registerRpc('admin_wallet_freeze', rpcAdminWalletFreeze);
+  initializer.registerRpc('admin_creator_set', rpcAdminCreatorSet);
   initializer.registerRpc('sales_info', rpcSalesInfo);
   initializer.registerRpc('purchase_submit', rpcPurchaseSubmit);
   initializer.registerRpc('purchase_mine', rpcPurchaseMine);

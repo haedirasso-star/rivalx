@@ -114,7 +114,6 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
   DiceThrowPlan? _plan;
   int _planFor = -1;
   Size _boardSize = Size.zero;
-  bool _sounded = false;
   final List<(int, int)> _trail = []; // the opponent's moves of their last turn
   final _rnd = math.Random();
 
@@ -143,7 +142,6 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
       if (l != null && (l.kind == 'roll' || l.kind == 'blocked')) {
         _throwMine = l.seat == v.seat;
         _planFor = -1; // a new throw is simulated on the next build
-        _sounded = false;
       }
       if (l != null && l.kind == 'undo') widget.onSound('tw_move');
       _from = null;
@@ -280,7 +278,6 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
       dim: doubles || v.phase == 'roll' ? const [false, false] : used,
       onImpact: () {
         // a clack for every hard landing, like real dice on wood
-        _sounded = true;
         widget.onSound('tw_clack');
         HapticFeedback.selectionClick();
       },

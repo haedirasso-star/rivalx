@@ -1,0 +1,1362 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>RivalX — لوحة التحكم</title>
+<meta name="claude:search" content="لوحة تحكم منصة تحديات الألعاب RivalX: بنك العملة UT، المستخدمون، التحديات والنزاعات، المحتوى والصور، الأدوار وسجل العمليات. واجهة داكنة عربية مع وضع تجريبي ببيانات نموذجية.">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Anton&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#0E0F11;--surface:#17191C;--surface2:#1F2226;--line:#2A2E33;--bone:#F2EEE6;--muted:#8A8F98;
+    --flare:#FF4A1C;--win:#3DDC84;--gold:#E8C468;--radius:8px;
+    --sans:'IBM Plex Sans Arabic',system-ui,sans-serif;--mono:'IBM Plex Mono',ui-monospace,monospace;--display:'Anton',Impact,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ink);color:var(--bone);font:15px/1.5 var(--sans)}
+  a{color:var(--gold)}
+  button,input,select,textarea{font:inherit;color:inherit}
+  .mono{font-family:var(--mono)}
+  .muted{color:var(--muted)}
+  .ltr{direction:ltr;unicode-bidi:isolate}
+  /* layout */
+  .app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+  main{min-width:0}
+  .eq{overflow-wrap:anywhere}
+  input,select,textarea{max-width:100%}
+  aside{border-inline-end:1px solid var(--line);padding:20px 14px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px}
+  .brand b{font-family:var(--display);font-size:24px;letter-spacing:.5px;direction:ltr}
+  .brand b span{color:var(--flare)}
+  nav button{all:unset;display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:6px;cursor:pointer;color:var(--muted);font-weight:600}
+  nav button:hover{background:var(--surface)}
+  nav button.on{background:var(--surface);color:var(--bone);box-shadow:inset -3px 0 0 var(--flare)}
+  .who{margin-top:auto;padding:12px;border-top:1px solid var(--line);font-size:13px}
+  main{padding:28px 32px;max-width:1280px;width:100%}
+  h1{font-size:26px;margin:0 0 4px;font-weight:700}
+  .sub{color:var(--muted);margin:0 0 22px}
+  h2{font-size:13px;letter-spacing:.6px;color:var(--bone);margin:26px 0 10px;display:flex;align-items:center;gap:8px}
+  h2:before{content:"";width:3px;height:14px;background:var(--flare)}
+  /* components */
+  .grid{display:grid;gap:12px}
+  .g4{grid-template-columns:repeat(4,minmax(0,1fr))} .g3{grid-template-columns:repeat(3,minmax(0,1fr))} .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .card.accent{border-color:color-mix(in srgb,var(--flare) 60%,transparent)}
+  .k{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.4px}
+  .v{font-family:var(--mono);font-size:26px;font-weight:600;margin-top:6px;direction:ltr;text-align:end}
+  .v small{font-size:13px;color:var(--muted);margin-inline-start:4px}
+  .badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 8px;border-radius:4px;border:1px solid var(--line)}
+  .navcount{margin-inline-start:auto;background:var(--flare);color:#fff;border-radius:10px;padding:0 7px;font-size:12px;line-height:20px}
+  .paym{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+  .paym.on{border-color:#10b981;background:#10b98114}
+  .paym img{width:54px;height:54px;object-fit:contain;background:#fff;border-radius:10px;padding:4px}
+  .badge.ok{color:var(--win);border-color:color-mix(in srgb,var(--win) 50%,transparent)}
+  .badge.bad{color:var(--flare);border-color:color-mix(in srgb,var(--flare) 60%,transparent)}
+  .badge.gold{color:var(--gold);border-color:color-mix(in srgb,var(--gold) 50%,transparent)}
+  table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  th,td{padding:10px 12px;text-align:start;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
+  th{font-size:12px;color:var(--muted);font-weight:600;background:var(--surface2)}
+  tr.click{cursor:pointer} tr.click:hover td{background:var(--surface2)}
+  td.num{font-family:var(--mono);direction:ltr;text-align:end}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+  .field label{font-size:12px;font-weight:600;color:var(--bone)}
+  input,select,textarea{background:var(--ink);border:1px solid var(--line);border-radius:6px;padding:10px 12px;outline:none;min-width:0}
+  input:focus,select:focus,textarea:focus{border-color:var(--bone)}
+  textarea{min-height:90px;resize:vertical}
+  .btn{border:0;border-radius:6px;padding:10px 16px;font-weight:700;cursor:pointer;background:var(--flare);color:var(--ink)}
+  .btn.sec{background:var(--surface2);color:var(--bone);border:1px solid var(--line)}
+  .btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+  .btn[disabled]{opacity:.5;cursor:default}
+  .empty{color:var(--muted);padding:18px;text-align:center}
+  .drawer{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;justify-content:flex-start;z-index:5}
+  .drawer.open{display:flex}
+  .drawer .panel{width:min(620px,100%);height:100%;overflow:auto;background:var(--ink);border-inline-end:1px solid var(--line);padding:24px}
+  .toast{position:fixed;bottom:20px;inset-inline-start:50%;transform:translateX(50%);background:var(--surface2);border:1px solid var(--line);padding:12px 16px;border-radius:6px;display:none;z-index:9;max-width:90vw}
+  .toast.err{border-color:var(--flare)}
+  .login{min-height:100vh;display:grid;place-items:center;padding:20px}
+  .login .card{width:min(420px,100%);padding:28px}
+  .thumb{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:var(--surface2);border:1px solid var(--line)}
+  .thumb.sq{aspect-ratio:1}
+  .thumb.none{border-style:dashed;background:repeating-linear-gradient(45deg,var(--surface),var(--surface) 8px,var(--surface2) 8px,var(--surface2) 16px)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{padding:6px 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-family:var(--mono);font-size:13px;user-select:none}
+  .chip.on{border-color:var(--flare);color:var(--flare);background:color-mix(in srgb,var(--flare) 12%,transparent)}
+  .eq{font-family:var(--mono);direction:ltr;text-align:center;font-size:14px;color:var(--muted);padding:10px}
+  .hide{display:none!important}
+  .tbl{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:var(--radius)}
+  .tbl table{min-width:640px}
+  .preview{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);min-height:300px;background:#000 center/cover no-repeat}
+  .preview .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,15,17,.15) 0%,rgba(14,15,17,.75) 55%,#0E0F11 100%)}
+  .preview .in{position:relative;padding:18px;display:flex;flex-direction:column;gap:10px;justify-content:flex-end;min-height:300px}
+  .preview .ic{width:56px;height:56px;border-radius:14px;object-fit:cover;border:1px solid rgba(255,255,255,.15)}
+  .preview ol{margin:0;padding-inline-start:18px;font-size:13px;color:#d9d4ca}
+  .mobilebar{display:none}
+  @media (max-width:900px){
+    .app{grid-template-columns:minmax(0,1fr)}
+    html,body{overflow-x:hidden}
+    aside{min-width:0}
+    [data-m]{width:auto!important;flex:1 1 120px!important}
+    aside{position:sticky;top:0;z-index:4;height:auto;flex-direction:row;align-items:center;gap:0;padding:8px 10px;background:var(--ink);border-inline-end:0;border-bottom:1px solid var(--line)}
+    .brand{padding:0 4px 0 10px}.brand .badge{display:none}
+    nav{display:flex;overflow-x:auto;gap:2px;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+    nav button{white-space:nowrap;padding:8px 10px;font-size:14px}
+    nav button.on{box-shadow:inset 0 -3px 0 var(--flare)}
+    .who{display:none}.mobilebar{display:flex}
+    .g4,.g3,.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+    main{padding:16px}h1{font-size:22px}.v{font-size:21px}
+    .drawer .panel{width:100%;padding:16px}
+  }
+  @media (max-width:520px){.g3,.g2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<!-- Login -->
+<section id="loginView" class="login hide">
+  <div class="card">
+    <div class="brand" style="justify-content:center"><b>RIVAL<span>X</span></b></div>
+    <p class="muted" style="text-align:center;margin-top:-8px">لوحة التحكم — للإدارة فقط</p>
+    <div class="field"><label>البريد الإلكتروني</label><input id="lEmail" class="ltr" type="email" autocomplete="username"></div>
+    <div class="field hide" id="fCode"><label>رمز الإعداد أو الدعوة</label><input id="lCode" class="ltr" autocomplete="one-time-code" placeholder="XXXX-XXXX"></div>
+    <div class="field"><label id="lPassLbl">كلمة المرور</label><input id="lPass" type="password" class="ltr" autocomplete="current-password"></div>
+    <div class="field hide" id="fPass2"><label>تأكيد كلمة المرور</label><input id="lPass2" type="password" class="ltr" autocomplete="new-password">
+      <span class="muted" style="font-size:12px">8 أحرف على الأقل، فيها حرف كبير وصغير ورقم ورمز.</span></div>
+    <details style="margin-bottom:12px"><summary class="muted" style="cursor:pointer;font-size:13px">إعدادات الخادم</summary>
+      <div class="field" style="margin-top:10px"><label>عنوان الخادم</label><input id="lServer" class="ltr" placeholder="https://..."></div>
+      <div class="field"><label>مفتاح الخادم</label><input id="lKey" class="ltr"></div></details>
+    <button class="btn" id="lBtn" style="width:100%">دخول</button>
+    <button class="btn ghost" id="lFirst" style="width:100%;margin-top:10px">أول دخول؟ لديّ رمز إعداد أو دعوة</button>
+    <button class="btn sec" id="lDemo" style="width:100%;margin-top:10px">جرّب اللوحة ببيانات تجريبية</button>
+    <a href="intro/index.html" class="btn ghost" style="display:block;text-align:center;margin-top:10px;text-decoration:none">شاهد مقدمة التطبيق ▶</a>
+    <p class="muted" style="font-size:12px;margin-bottom:0">حسابات الإدارة منفصلة عن حسابات اللاعبين. لا يمكن إنشاء حساب من هنا: المالك يضيف فريقه، وكل شخص يدخل أول مرة برمز لمرة واحدة.</p>
+  </div>
+</section>
+
+<!-- App -->
+<div id="appView" class="app hide">
+  <aside>
+    <div class="brand"><b>RIVAL<span>X</span></b><span class="badge gold">ADMIN</span></div>
+    <nav id="nav"></nav>
+    <button class="btn ghost mobilebar" id="logout2" style="margin-inline-start:auto;padding:8px 10px">خروج</button>
+    <div class="who"><div id="whoName" class="ltr"></div><div id="whoRoles" class="muted"></div>
+      <button class="btn ghost" id="logout" style="margin-top:10px;width:100%">خروج</button></div>
+  </aside>
+  <main id="main"></main>
+</div>
+
+<div class="drawer" id="drawer"><div class="panel" id="drawerBody"></div></div>
+<div class="toast" id="toast"></div>
+<div class="drawer" id="dlg" style="justify-content:center;align-items:center;z-index:8"><div class="card" style="width:min(420px,92vw)">
+  <p id="dlgMsg" style="margin-top:0;font-weight:600"></p><input id="dlgIn" class="ltr hide" style="width:100%;margin-bottom:12px">
+  <div class="row" style="justify-content:flex-end"><button class="btn ghost" id="dlgNo">إلغاء</button><button class="btn" id="dlgYes">تأكيد</button></div></div></div>
+
+<script>
+'use strict';
+// ───────────────────────── state & API ─────────────────────────
+const DEFAULT_KEY = 'rvx_688211901afc60456103ad4dea834506';
+const store = {
+  get: (k, ses) => { try { return (ses ? sessionStorage : localStorage).getItem(k); } catch (_) { return null; } },
+  set: (k, v, ses) => { try { (ses ? sessionStorage : localStorage).setItem(k, v); } catch (_) {} },
+  del: (k, ses) => { try { (ses ? sessionStorage : localStorage).removeItem(k); } catch (_) {} },
+};
+const S = {
+  server: store.get('rx.server') || (location.protocol === 'https:' ? '' : 'http://127.0.0.1:7350'),
+  key: store.get('rx.key') || DEFAULT_KEY,
+  token: store.get('rx.token', true) || '', demo: false,
+  me: null, content: null, contentVersion: null, cur: 'UT',
+};
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => Number(n || 0).toLocaleString('en-US');
+const reqId = (p) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const when = (t) => { if (!t) return ''; const d = new Date(typeof t === 'number' ? (t < 1e12 ? t * 1000 : t) : t); return d.toLocaleString('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+const has = (role) => !!S.me && (S.me.roles.includes('owner') || S.me.roles.includes(role));
+
+function ask(msg, input = false) {
+  return new Promise((res) => {
+    $('#dlgMsg').textContent = msg; $('#dlgIn').value = ''; $('#dlgIn').classList.toggle('hide', !input);
+    $('#dlg').classList.add('open'); if (input) $('#dlgIn').focus();
+    const done = (v) => { $('#dlg').classList.remove('open'); $('#dlgYes').onclick = $('#dlgNo').onclick = null; res(v); };
+    $('#dlgYes').onclick = () => done(input ? $('#dlgIn').value.trim() : true);
+    $('#dlgNo').onclick = () => done(input ? '' : false);
+  });
+}
+
+function toast(msg, err = false) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.style.display = 'block';
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.style.display = 'none'), 4200);
+}
+
+// screenshots uploaded from the phone are kept on the server, shown only to referees
+async function showShot(btn, id, userId) {
+  btn.disabled = true;
+  try {
+    const r = await call('evidence_get', { id, userId });
+    if (!r.data) { btn.textContent = 'لا توجد صورة'; return; }
+    const img = document.createElement('img');
+    img.src = (r.data.startsWith('/9j/') ? 'data:image/jpeg;base64,' : 'data:image/png;base64,') + r.data;
+    img.style.cssText = 'max-width:100%;border-radius:10px;margin-top:8px;display:block';
+    btn.replaceWith(img);
+  } catch (e) { btn.disabled = false; btn.textContent = 'تعذّر التحميل'; }
+}
+async function call(id, body) {
+  if (S.demo) return DEMO.call(id, body || {});
+  const r = await fetch(`${S.server}/v2/rpc/${id}?unwrap`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  const text = await r.text();
+  const data = text ? JSON.parse(text) : {};
+  if (r.status === 401) { logout(); throw new Error('انتهت الجلسة، سجّل الدخول مرة أخرى'); }
+  if (r.status !== 200) throw new Error(translate(data.message || ('HTTP ' + r.status)));
+  return data;
+}
+
+function translate(m) {
+  const map = [
+    ['owners only', 'هذه العملية للمالك فقط'], ['treasurers only', 'لمسؤولي الخزينة فقط'], ['referees only', 'للحكام فقط'],
+    ['contents only', 'لمحرري المحتوى فقط'], ['distributors only', 'لموزعي الهدايا فقط'], ['staff only', 'هذا الحساب ليس من الإدارة'],
+    ['reserve does not have', 'الاحتياطي لا يكفي. اسكّ (Mint) كمية أولاً'], ['does not have that many', 'الحساب لا يملك هذا الرصيد'],
+    ['not enough coins', 'رصيدك لا يكفي'], ['note explaining', 'اكتب سبباً واضحاً (3 أحرف على الأقل)'], ['per-grant limit', 'المبلغ أكبر من الحد المسموح للعملية'],
+    ['daily treasury limit', 'تجاوزت الحد اليومي للخزينة'], ['no account', 'لا يوجد حساب بهذا الاسم أو المعرّف'], ['changed since', 'تغيّر المحتوى من مكان آخر، أعد تحميل الصفحة'],
+    ['has not verified', 'هذا اللاعب لم يؤكد بريده بعد'], ['Invalid credentials', 'بيانات الدخول غير صحيحة'], ['wrong email/username', 'بيانات الدخول غير صحيحة'],
+  ];
+  for (const [k, v] of map) if (m.includes(k)) return v;
+  return m;
+}
+
+// ───────────────────────── staff sign-in ─────────────────────────
+let first = false;
+function setFirst(on) {
+  first = on;
+  $('#fCode').classList.toggle('hide', !on); $('#fPass2').classList.toggle('hide', !on);
+  $('#lPassLbl').textContent = on ? 'كلمة مرور جديدة' : 'كلمة المرور';
+  $('#lBtn').textContent = on ? 'تفعيل الحساب والدخول' : 'دخول';
+  $('#lFirst').textContent = on ? 'لديّ كلمة مرور، رجوع للدخول' : 'أول دخول؟ لديّ رمز إعداد أو دعوة';
+}
+const strong = (p) => p.length >= 8 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p) && /[^A-Za-z0-9]/.test(p);
+function authError(m) {
+  if (m.includes('weak_password')) return 'كلمة المرور ضعيفة: 8 أحرف على الأقل مع حرف كبير وصغير ورقم ورمز';
+  if (m.includes('wrong code')) return 'الرمز غير صحيح أو انتهت صلاحيته';
+  if (m.includes('wrong email or password')) return 'البريد أو كلمة المرور غير صحيحة';
+  if (m.includes('too many attempts')) return 'محاولات خاطئة كثيرة. انتظر 15 دقيقة';
+  if (m.includes('bad email')) return 'اكتب بريداً صحيحاً';
+  return translate(m);
+}
+async function login() {
+  const server = $('#lServer').value.trim().replace(/\/+$/, ''), key = $('#lKey').value.trim();
+  const email = $('#lEmail').value.trim().toLowerCase(), pass = $('#lPass').value;
+  if (!server) return toast('عنوان الخادم غير مضبوط (إعدادات الخادم)', true);
+  if (!email || !pass) return;
+  const vars = { password: pass };
+  if (first) {
+    if (!strong(pass)) return toast('كلمة المرور ضعيفة: 8 أحرف على الأقل مع حرف كبير وصغير ورقم ورمز', true);
+    if (pass !== $('#lPass2').value) return toast('كلمتا المرور غير متطابقتين', true);
+    vars.code = $('#lCode').value.trim();
+    if (!vars.code) return toast('اكتب الرمز', true);
+  }
+  $('#lBtn').disabled = true;
+  try {
+    const r = await fetch(`${server}/v2/account/authenticate/custom?create=true`, {
+      method: 'POST', headers: { Authorization: 'Basic ' + btoa(key + ':'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'staff:' + email, vars }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.status !== 200) throw new Error(authError(data.message || 'تعذّر الدخول'));
+    Object.assign(S, { server, key, token: data.token });
+    store.set('rx.server', server); store.set('rx.key', key); store.set('rx.token', data.token, true);
+    $('#lPass').value = ''; $('#lPass2').value = ''; $('#lCode').value = ''; setFirst(false);
+    await boot();
+  } catch (e) {
+    const mixed = location.protocol === 'https:' && server.startsWith('http:');
+    toast(mixed ? 'يجب أن يبدأ عنوان الخادم بـ https://' : e.message === 'Failed to fetch' ? 'تعذّر الوصول إلى الخادم' : e.message, true);
+  } finally { $('#lBtn').disabled = false; }
+}
+
+function logout() {
+  store.del('rx.token', true); S.token = ''; S.me = null; S.demo = false;
+  $('#appView').classList.add('hide'); $('#loginView').classList.remove('hide');
+}
+
+// ───────────────────────── shell ─────────────────────────
+const VIEWS = [
+  { id: 'overview', label: 'نظرة عامة', icon: '◧', show: () => true },
+  { id: 'users', label: 'المستخدمون', icon: '◉', show: () => has('treasurer') || has('referee') },
+  { id: 'challenges', label: 'التحديات والنزاعات', icon: '⚑', show: () => has('referee') },
+  { id: 'support', label: 'طلبات الاتصال', icon: '☎', show: () => has('referee') },
+  { id: 'matches', label: 'المباريات الجارية', icon: '▶', show: () => has('referee') },
+  { id: 'bank', label: 'البنك والعملة', icon: '◈', show: () => true },
+  { id: 'gift', label: 'إرسال هدية', icon: '✦', show: () => has('distributor') },
+  { id: 'sales', label: 'طلبات الإيداع', icon: '₪', show: () => has('treasurer') },
+  { id: 'withdraw', label: 'طلبات السحب', icon: '⇩', show: () => has('treasurer') },
+  { id: 'verify', label: 'طلبات التوثيق', icon: '✓', show: () => has('treasurer') },
+  { id: 'transfers', label: 'التحويلات والمحافظ', icon: '⇄', show: () => has('treasurer') },
+  { id: 'content', label: 'المحتوى والصور', icon: '▦', show: () => has('content') },
+  { id: 'team', label: 'فريق الإدارة', icon: '⚿', show: () => has('owner') },
+  { id: 'audit', label: 'سجل العمليات', icon: '☰', show: () => has('treasurer') },
+];
+const ROLE_AR = { owner: 'المالك', treasurer: 'الخزينة', referee: 'حكم', distributor: 'موزع هدايا', content: 'محرر محتوى' };
+
+async function boot() {
+  S.me = await call('admin_me'); $('#toast').style.display = 'none';
+  if (!S.me.roles.length) { toast('هذا الحساب ليس له دور في الإدارة', true); logout(); return; }
+  try { const c = await call('content_get'); S.content = c.content; S.contentVersion = c.version; } catch (_) {}
+  S.cur = 'د.ع'; // the balance is Iraqi dinars
+  $('#loginView').classList.add('hide'); $('#appView').classList.remove('hide');
+  $('#whoName').textContent = S.me.email || S.me.username;
+  $('#whoRoles').textContent = S.me.roles.map((r) => ROLE_AR[r] || r).join(' · ') + (S.demo ? ' · عرض تجريبي' : '');
+  $('#nav').innerHTML = VIEWS.filter((v) => v.show()).map((v) => `<button data-v="${v.id}"><span>${v.icon}</span>${v.label}${v.id === 'sales' ? '<b id="salesBadge" class="navcount" hidden></b>' : ''}${v.id === 'verify' ? '<b id="verifyBadge" class="navcount" hidden></b>' : ''}${v.id === 'withdraw' ? '<b id="wdBadge" class="navcount" hidden></b>' : ''}</button>`).join('');
+  if (has('treasurer')) watchSales();
+  $('#nav').onclick = (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
+  go(location.hash.slice(1) || 'overview');
+}
+
+function go(id) {
+  const v = VIEWS.find((x) => x.id === id && x.show()) || VIEWS[0];
+  location.hash = v.id;
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === v.id));
+  $('#main').innerHTML = '<div class="empty">…</div>';
+  RENDER[v.id]().catch((e) => { $('#main').innerHTML = `<div class="card accent">${esc(e.message)}</div>`; });
+}
+
+function openDrawer(html) { $('#drawerBody').innerHTML = html; $('#drawer').classList.add('open'); }
+function closeDrawer() { $('#drawer').classList.remove('open'); }
+$('#drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') closeDrawer(); });
+
+const coin = (n, signed) => `<span class="mono ltr">${signed && n > 0 ? '+' : ''}${fmt(n)} <span class="muted">${esc(S.cur)}</span></span>`;
+const STATUS_AR = { open: 'بانتظار خصم', live: 'جارية', disputed: 'نزاع', resolved: 'منتهية', cancelled: 'ملغاة', void: 'أعيدت' };
+const STATUS_CLS = { live: 'gold', disputed: 'bad', resolved: 'ok' };
+const KIND_AR = { mint: 'سكّ عملة', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', distributor_gift: 'هدية موزع', ban: 'حظر', unban: 'فك حظر', roles: 'أدوار', content: 'محتوى' };
+const REASON_AR = { purchase: 'إيداع', withdraw_hold: 'طلب سحب (محجوز)', withdraw_paid: 'سحب مدفوع', withdraw_reject: 'سحب مرفوض: أعيد', withdraw_cancel: 'سحب ملغى: أعيد', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', escrow: 'حجز', prize: 'جائزة مباراة', refund_cancel: 'استرداد', refund_void: 'استرداد', refund_referee: 'استرداد حكم', refund_no_show: 'استرداد', mint: 'سكّ' };
+const gameName = (id) => (S.content?.games || []).find((g) => g.id === id)?.name_ar || id;
+
+// ───────────────────────── views ─────────────────────────
+const RENDER = {};
+
+RENDER.overview = async () => {
+  const o = await call('admin_overview');
+  const b = o.bank, c = o.challenges;
+  $('#main').innerHTML = `
+    <h1>نظرة عامة</h1><p class="sub">كل شيء في المنصة الآن.</p>
+    <div class="grid g4">
+      <div class="card"><div class="k">إجمالي العملة المسكوكة</div><div class="v">${fmt(b.supply)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">الاحتياطي (عند المنصة)</div><div class="v">${fmt(b.reserve)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">عند اللاعبين</div><div class="v">${fmt(b.circulating)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">محجوز في التحديات</div><div class="v">${fmt(b.escrow)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">محجوز لطلبات السحب</div><div class="v">${fmt(b.payout || 0)}<small>${esc(S.cur)}</small></div></div>
+    </div>
+    <div class="card" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div class="eq">${fmt(b.supply)} = ${fmt(b.reserve)} + ${fmt(b.escrow)} + ${fmt(b.payout || 0)} + ${fmt(b.circulating)}</div>
+      ${b.balanced ? '<span class="badge ok">✓ الحسابات متطابقة</span>' : `<span class="badge bad">✗ فرق ${fmt(b.difference)} — راجع السجل فوراً</span>`}
+    </div>
+    <div class="grid g4" style="margin-top:12px">
+      <div class="card"><div class="k">رسوم المنصة المحصلة</div><div class="v">${fmt(b.feesTotal)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">أرسلتها الخزينة</div><div class="v">${fmt(b.grantedTotal)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">مبيعات للمشاهير</div><div class="v">${fmt(b.soldIqd || 0)}<small>IQD</small></div><div class="muted">${fmt(b.soldTotal || 0)} رصيد</div></div>
+      <div class="card"><div class="k">المستخدمون</div><div class="v">${fmt(o.users.total)}</div><div class="muted" style="font-size:12px">اليوم ${fmt(o.users.today)} · محظور ${fmt(o.users.banned)}</div></div>
+      <div class="card"><div class="k">مباريات جارية الآن</div><div class="v">${fmt(o.liveMatches)}</div></div>
+    </div>
+    <h2>التحديات</h2>
+    <div class="grid g4">
+      ${['open', 'live', 'disputed', 'resolved'].map((k) => `<div class="card ${k === 'disputed' && c[k] ? 'accent' : ''}"><div class="k">${STATUS_AR[k]}</div><div class="v">${fmt(c[k] || 0)}</div></div>`).join('')}
+    </div>
+    <h2>آخر العمليات</h2>
+    ${auditTable(o.recent)}`;
+};
+
+function auditTable(entries) {
+  if (!entries.length) return '<div class="card empty">لا توجد عمليات بعد</div>';
+  return `<div class="tbl"><table><thead><tr><th>الوقت</th><th>العملية</th><th>الحساب</th><th>المبلغ</th><th>السبب</th><th>بواسطة</th></tr></thead><tbody>
+    ${entries.map((e) => `<tr><td class="mono ltr">${when(e.at)}</td><td>${esc(KIND_AR[e.kind] || e.kind)}</td><td class="ltr">${esc(e.username || '—')}</td>
+      <td class="num">${e.amount ? coin(e.amount, true) : '—'}</td><td>${esc(e.note || '')}</td><td class="ltr">${esc(e.byName || '')}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+
+// Users
+RENDER.users = async () => {
+  $('#main').innerHTML = `
+    <h1>المستخدمون</h1><p class="sub">ابحث بالاسم أو البريد أو المعرّف (ID). اضغط على أي مستخدم لفتح صفحته.</p>
+    <div class="row"><input id="uq" class="ltr" style="flex:1;max-width:460px" placeholder="username / email / ID"><button class="btn" id="ugo">بحث</button></div>
+    <div id="ures" style="margin-top:16px"></div>`;
+  const run = async () => {
+    const r = await call('admin_user_search', { query: $('#uq').value.trim() });
+    $('#ures').innerHTML = !r.users.length ? '<div class="card empty">لا نتائج</div>' : `<div class="tbl"><table><thead><tr><th>المستخدم</th><th>البريد</th><th>الرصيد</th><th>الحالة</th><th>التسجيل</th></tr></thead><tbody>
+      ${r.users.map((u) => `<tr class="click" data-id="${esc(u.userId)}"><td class="ltr"><b>${esc(u.username)}</b></td><td class="ltr muted">${esc(u.email || '')}</td>
+        <td class="num">${coin(u.coins)}</td><td>${u.banned ? '<span class="badge bad">محظور</span>' : '<span class="badge ok">نشط</span>'}</td><td class="mono ltr muted">${when(u.createdAt)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+    $('#ures').onclick = (e) => { const tr = e.target.closest('tr.click'); if (tr) userDrawer(tr.dataset.id); };
+  };
+  $('#ugo').onclick = run; $('#uq').onkeydown = (e) => e.key === 'Enter' && run();
+  run();
+};
+
+async function userDrawer(id) {
+  openDrawer('<div class="empty">…</div>');
+  const u = await call('admin_user_get', { query: id });
+  const canMoney = has('treasurer'), canBan = has('referee');
+  openDrawer(`
+    <div class="row" style="justify-content:space-between"><h1 class="ltr">${esc(u.username)}</h1><button class="btn ghost" onclick="closeDrawer()">إغلاق</button></div>
+    <p class="sub ltr mono" style="font-size:12px">${esc(u.userId)}</p>
+    <div class="grid g2">
+      <div class="card"><div class="k">الرصيد على خوادمنا</div><div class="v">${fmt(u.coins)}<small>${esc(S.cur)}</small></div>
+        <div style="margin-top:8px">${u.verified ? `<span class="badge ok">✓ مطابق لسجل ${u.ledgerEntries} حركة</span>` : `<span class="badge bad">✗ لا يطابق السجل (${fmt(u.ledgerSum)})</span>`}</div></div>
+      <div class="card"><div class="k">الحساب</div>
+        <div class="ltr" style="margin-top:6px">${esc(u.email)}</div>
+        <div style="margin-top:4px">${u.emailVerified ? '<span class="badge ok">البريد مؤكد</span>' : '<span class="badge gold">البريد غير مؤكد</span>'} ${u.banned ? '<span class="badge bad">محظور</span>' : ''}</div>
+        <div class="muted" style="font-size:13px;margin-top:6px">الهاتف: <span class="ltr">${esc(u.phone || '—')}</span> · الثقة ${u.trust}/100</div>
+        <div class="muted" style="font-size:13px">الأدوار: ${u.roles.length ? u.roles.map((r) => ROLE_AR[r] || r).join('، ') : '—'}</div>
+        <div class="muted" style="font-size:13px">رقم المحفظة: <span class="mono ltr">${esc(u.walletId || '—')}</span> ${u.frozen ? '<span class="badge bad">مجمّدة</span>' : ''}</div></div>
+    </div>
+    ${canMoney ? `<div class="card row" style="margin-top:12px;align-items:center;gap:12px;${u.creator ? 'border-color:#f5c45188;background:#f5c45110' : ''}">
+      <div style="flex:1"><b>${u.creator ? '★ حساب مشهور' : 'حساب لاعب'}</b><div class="muted" style="font-size:13px">المشهور يشتري الرصيد من داخل التطبيق ويوزّعه على اللاعبين بدون حدود التحويل.</div></div>
+      <button class="btn ${u.creator ? 'ghost' : ''}" id="crbtn">${u.creator ? 'إلغاء صفة المشهور' : 'اجعله مشهوراً'}</button></div>` : ''}
+    ${canMoney ? `<h2>إرسال من الاحتياطي</h2>
+      <div class="card"><div class="grid g2">
+        <div class="field"><label>النوع</label><select id="gk"><option value="gift">هدية</option><option value="award">جائزة فائز</option><option value="correction">تصحيح خطأ (يقبل سالب)</option></select></div>
+        <div class="field"><label>المبلغ (${esc(S.cur)})</label><input id="ga" class="ltr" type="number" step="1"></div></div>
+        <div class="field"><label>السبب (يظهر للاعب وفي السجل)</label><input id="gn"></div>
+        <button class="btn" id="gsend">تأكيد</button></div>` : ''}
+    ${canBan ? `<h2>الحظر</h2><div class="card row"><input id="bn" style="flex:1" placeholder="السبب"><button class="btn ${u.banned ? 'sec' : ''}" id="bbtn">${u.banned ? 'فك الحظر' : 'حظر الحساب'}</button></div>` : ''}
+    <h2>آخر الحركات</h2>
+    ${u.recent.length ? `<table><tbody>${u.recent.map((r) => `<tr><td>${esc(REASON_AR[r.reason] || r.reason)}<div class="muted" style="font-size:12px">${esc(r.note || '')}${r.by ? ' · ' + esc(r.by) : ''}</div></td><td class="num">${coin(r.amount, true)}<div class="muted mono" style="font-size:11px">${when(r.at)}</div></td></tr>`).join('')}</tbody></table>` : '<div class="card empty">لا حركات</div>'}
+    <h2>التحديات</h2>
+    ${challengeTable(u.challenges)}`);
+  if (canMoney) {
+    let rid = reqId('dash'); // one id per form: double clicks never pay twice
+    $('#gsend').onclick = async () => {
+      const amount = Number($('#ga').value);
+      if (!Number.isInteger(amount) || amount === 0) return toast('اكتب مبلغاً صحيحاً', true);
+      if (!(await ask(`إرسال ${fmt(amount)} ${S.cur} إلى ${u.username}؟`))) return;
+      $('#gsend').disabled = true;
+      try {
+        const r = await call('treasury_grant', { userId: u.userId, amount, kind: $('#gk').value, note: $('#gn').value.trim(), requestId: rid });
+        toast(r.duplicate ? 'نُفذت سابقاً، لم تُدفع مرتين' : `تم. الرصيد الآن ${fmt(r.entry.balanceAfter)}`);
+        rid = reqId('dash'); userDrawer(u.userId);
+      } catch (e) { toast(e.message, true); $('#gsend').disabled = false; }
+    };
+  }
+  if (canMoney) {
+    $('#crbtn').onclick = async () => {
+      if (!(await ask(u.creator ? `إلغاء صفة المشهور عن ${u.username}؟` : `جعل ${u.username} مشهوراً؟ سيستطيع شراء الرصيد من التطبيق وتوزيعه.`))) return;
+      try { await call('admin_creator_set', { userId: u.userId, on: !u.creator }); toast('تم'); userDrawer(u.userId); } catch (e) { toast(e.message, true); }
+    };
+  }
+  if (canBan) {
+    $('#bbtn').onclick = async () => {
+      try { await call('admin_user_ban', { userId: u.userId, banned: !u.banned, note: $('#bn').value.trim() }); toast('تم'); userDrawer(u.userId); }
+      catch (e) { toast(e.message, true); }
+    };
+  }
+  $('#drawerBody').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-ch]'); if (tr) challengeDrawer(tr.dataset.ch); });
+}
+
+function challengeTable(list) {
+  if (!list.length) return '<div class="card empty">لا تحديات</div>';
+  return `<div class="tbl"><table><thead><tr><th>اللعبة</th><th>اللاعبون</th><th>الدخول</th><th>الحالة</th><th>التاريخ</th></tr></thead><tbody>
+    ${list.map((c) => `<tr class="click" data-ch="${esc(c.id)}"><td>${esc(gameName(c.game))}</td>
+      <td class="ltr">${esc(c.creator.username)} <span class="muted">vs</span> ${esc(c.opponent?.username || '—')}</td>
+      <td class="num">${coin(c.stake)}</td><td><span class="badge ${STATUS_CLS[c.status] || ''}">${STATUS_AR[c.status] || c.status}</span></td><td class="mono ltr muted">${when(c.createdAt)}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+
+// Callback requests from players: call them, then mark done
+RENDER.support = async () => {
+  $('#main').innerHTML = `<h1>طلبات معاودة الاتصال</h1><p class="sub">لاعبون طلبوا أن يتصل بهم الفريق. اتصل ثم اضغط "تم".</p><div id="sres"></div>`;
+  const load = async () => {
+    let r;
+    try { r = await call('admin_support', {}); } catch (e) { $('#sres').innerHTML = `<p class="muted">${esc(e.message || e)}</p>`; return; }
+    const list = r.requests || [];
+    if (!list.length) { $('#sres').innerHTML = '<div class="card"><p class="muted">لا توجد طلبات.</p></div>'; return; }
+    $('#sres').innerHTML = `<div class="card"><table><thead><tr><th>اللاعب</th><th>الهاتف</th><th>المشكلة</th><th>الوقت</th><th></th></tr></thead><tbody>
+      ${list.map((x) => `<tr><td class="ltr">${esc(x.username)}</td><td class="ltr"><a href="tel:${esc(x.phone)}">${esc(x.phone)}</a></td><td style="max-width:420px">${esc(x.problem)}</td>
+        <td class="mono ltr muted">${when(x.at)}</td>
+        <td>${x.status === 'open' ? `<button class="btn" data-done="${esc(x.key)}">تم</button>` : `<span class="badge">تم · ${esc(x.doneBy)}</span>`}</td></tr>`).join('')}
+    </tbody></table></div>`;
+    $('#sres').querySelectorAll('[data-done]').forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      try { await call('admin_support_done', { key: b.dataset.done }); toast('تم'); load(); } catch (e) { toast(e.message || e, true); b.disabled = false; }
+    }));
+  };
+  load();
+};
+
+// Challenges & disputes
+RENDER.challenges = async () => {
+  $('#main').innerHTML = `
+    <h1>التحديات والنزاعات</h1><p class="sub">ابحث بلاعب أو برقم التحدي. النزاعات تحتاج قرارك.</p>
+    <div class="row">
+      <select id="cs"><option value="">كل الحالات</option>${Object.keys(STATUS_AR).map((k) => `<option value="${k}" ${k === 'disputed' ? 'selected' : ''}>${STATUS_AR[k]}</option>`).join('')}</select>
+      <select id="cg"><option value="">كل الألعاب</option>${(S.content?.games || []).map((g) => `<option value="${esc(g.id)}">${esc(g.name_ar)}</option>`).join('')}</select>
+      <input id="cq" class="ltr" placeholder="player / challenge id" style="flex:1;max-width:320px"><button class="btn" id="cgo">بحث</button>
+    </div><div id="cres" style="margin-top:16px"></div>`;
+  const run = async () => {
+    const r = await call('admin_challenges', { status: $('#cs').value, game: $('#cg').value, query: $('#cq').value.trim() });
+    $('#cres').innerHTML = challengeTable(r.challenges);
+    $('#cres').onclick = (e) => { const tr = e.target.closest('tr[data-ch]'); if (tr) challengeDrawer(tr.dataset.ch); };
+  };
+  ['cs', 'cg'].forEach((i) => ($('#' + i).onchange = run)); $('#cgo').onclick = run; $('#cq').onkeydown = (e) => e.key === 'Enter' && run();
+  run();
+};
+
+async function challengeDrawer(id) {
+  openDrawer('<div class="empty">…</div>');
+  const c = await call('challenge_get', { id });
+  const rep = c.reports || {};
+  const line = (p) => {
+    if (!p) return '';
+    const r = rep[p.userId];
+    const claim = !r ? '<span class="muted">لم يسجّل</span>' : r.winnerId === p.userId ? '<span class="badge gold">يقول إنه فاز</span>' : '<span class="badge">يقول إن الخصم فاز</span>';
+    return `<div class="card"><div class="row" style="justify-content:space-between"><b class="ltr">${esc(p.username)}</b>${claim}</div>
+      ${r?.note ? `<p>${esc(r.note)}</p>` : ''}${r?.evidenceUrl === 'rx:shot' ? `<p><button class="btn ghost" onclick="showShot(this,'${esc(c.id)}','${esc(p.userId)}')">عرض صورة النتيجة</button></p>` : r?.evidenceUrl ? `<p><a class="ltr" href="${esc(r.evidenceUrl)}" target="_blank" rel="noopener noreferrer">فتح الدليل ↗</a></p>` : ''}</div>`;
+  };
+  const canJudge = has('referee') && (c.status === 'disputed' || c.status === 'live');
+  openDrawer(`
+    <div class="row" style="justify-content:space-between"><h1>${esc(gameName(c.game))}</h1><button class="btn ghost" onclick="closeDrawer()">إغلاق</button></div>
+    <p class="sub"><span class="badge ${STATUS_CLS[c.status] || ''}">${STATUS_AR[c.status] || c.status}</span> · الدخول ${coin(c.stake)} · الجائزة ${coin(c.prize)}</p>
+    <p class="muted mono ltr" style="font-size:12px">${esc(c.id)}</p>
+    <div class="grid g2">${line(c.creator)}${line(c.opponent)}</div>
+    ${c.winnerId ? `<h2>النتيجة</h2><div class="card">الفائز: <b class="ltr">${esc(c.winnerId === c.creator.userId ? c.creator.username : c.opponent?.username)}</b> <span class="muted">(${esc(c.resolvedBy)})</span></div>` : ''}
+    ${canJudge ? `<h2>قرار الحكم</h2><div class="card"><p class="muted" style="margin-top:0">القرار نهائي ويحرر الـ UT المحجوزة فوراً. من كذب في تقريره تنقص ثقته 15 نقطة.</p>
+      <div class="row"><button class="btn" data-w="${esc(c.creator.userId)}">الفوز لـ ${esc(c.creator.username)}</button>
+      ${c.opponent ? `<button class="btn" data-w="${esc(c.opponent.userId)}">الفوز لـ ${esc(c.opponent.username)}</button>` : ''}
+      <button class="btn sec" data-w="void">إلغاء وإعادة الـ UT</button></div></div>` : ''}`);
+  $('#drawerBody').querySelectorAll('[data-w]').forEach((b) => (b.onclick = async () => {
+    if (!(await ask('تأكيد القرار؟ القرار نهائي ويحرر الـ UT المحجوزة.'))) return;
+    try { await call('admin_resolve', { id: c.id, winnerId: b.dataset.w }); toast('تم القرار'); challengeDrawer(c.id); if (location.hash === '#challenges') RENDER.challenges(); }
+    catch (e) { toast(e.message, true); }
+  }));
+}
+
+RENDER.matches = async () => {
+  const r = await call('admin_matches');
+  $('#main').innerHTML = `<h1>المباريات الجارية</h1><p class="sub">مباريات الألعاب التي يحكمها الخادم مباشرة (مثل لودو).</p>
+    ${!r.matches.length ? '<div class="card empty">لا مباريات الآن</div>' : `<table><thead><tr><th>المباراة</th><th>اللعبة</th><th>اللاعبون المتصلون</th><th>الدخول</th></tr></thead><tbody>
+    ${r.matches.map((m) => `<tr><td class="mono ltr" style="font-size:12px">${esc(m.matchId)}</td><td>${esc(gameName(m.game))}</td><td class="num">${m.size}</td><td class="num">${coin(m.stake)}</td></tr>`).join('')}</tbody></table>`}`;
+};
+
+// Bank
+RENDER.bank = async () => {
+  const b = await call('bank_status');
+  $('#main').innerHTML = `
+    <h1>البنك والعملة</h1><p class="sub">العملة <b>${esc(S.cur)}</b> كميتها ثابتة: تُسكّ مرة في الاحتياطي ثم تتنقل فقط. لا شيء يُصنع من لا شيء.</p>
+    <div class="card"><div class="eq">المسكوك ${fmt(b.supply)} = الاحتياطي ${fmt(b.reserve)} + المحجوز ${fmt(b.escrow)} + السحب المعلّق ${fmt(b.payout || 0)} + عند اللاعبين ${fmt(b.circulating)}</div>
+      <div style="text-align:center">${b.balanced ? '<span class="badge ok">✓ متطابق</span>' : `<span class="badge bad">✗ فرق ${fmt(b.difference)}</span>`}</div></div>
+    <div class="grid g3" style="margin-top:12px">
+      <div class="card"><div class="k">الاحتياطي المتاح للإرسال</div><div class="v">${fmt(b.reserve)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">رجعت للاحتياطي كرسوم</div><div class="v">${fmt(b.feesTotal)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">رجعت بالتصحيح</div><div class="v">${fmt(b.returnedTotal)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">دُفعت للاعبين (سحب)</div><div class="v">${fmt(b.paidOutTotal || 0)}<small>${esc(S.cur)}</small></div></div>
+    </div>
+    <h2>فحص النزاهة</h2>
+    <div class="card"><p class="muted" style="margin-top:0">يفحص ثلاثة أشياء: معادلة البنك، ورصيد كل حساب مقابل سجل حركاته، وسلسلة سجل العمليات (كل عملية مختومة ببصمة العملية التي قبلها، فأي تعديل أو حذف ولو مباشرة في قاعدة البيانات يكسر السلسلة).</p>
+      <button class="btn sec" id="igo">افحص الآن</button><div id="ires" style="margin-top:12px"></div></div>
+        ${has('owner') ? `<h2>سكّ كمية جديدة (للمالك فقط)</h2>
+      <div class="card"><p class="muted" style="margin-top:0">تزيد الكمية الكلية والاحتياطي بنفس المقدار. استخدمها عند بداية موسم أو بطولة كبيرة.</p>
+      <div class="grid g2"><div class="field"><label>الكمية (${esc(S.cur)})</label><input id="ma" class="ltr" type="number" step="1"></div>
+      <div class="field"><label>السبب</label><input id="mn" placeholder="مثال: رصيد الموسم الأول"></div></div>
+      <button class="btn" id="mgo">سكّ</button></div>` : ''}`;
+  $('#igo').onclick = async () => {
+    $('#igo').disabled = true; $('#ires').innerHTML = '<span class="muted">جارٍ الفحص…</span>';
+    try {
+      const r = await call('bank_integrity');
+      const line = (ok, t) => `<div style="margin:6px 0">${ok ? '<span class="badge ok">✓</span>' : '<span class="badge bad">✗</span>'} ${t}</div>`;
+      $('#ires').innerHTML = (r.ok ? '<div class="badge ok" style="font-size:14px">✓ كل شيء سليم</div>' : '<div class="badge bad" style="font-size:14px">✗ يوجد خلل — راجع التفاصيل</div>')
+        + line(r.bank.balanced, `معادلة البنك ${r.bank.balanced ? 'متطابقة' : 'فيها فرق ' + fmt(r.bank.difference)}`)
+        + line(!r.badWallets.length, `${fmt(r.accountsChecked)} حساب: ${r.badWallets.length ? r.badWallets.length + ' لا يطابق سجله' : 'كلها تطابق سجلاتها'}`)
+        + (r.badWallets.length ? `<div class="tbl"><table><tbody>${r.badWallets.map((w) => `<tr><td class="ltr">${esc(w.username)}</td><td class="num">الرصيد ${fmt(w.balance)}</td><td class="num">السجل ${fmt(w.ledger)}</td></tr>`).join('')}</tbody></table></div>` : '')
+        + line(r.chain.intact, r.chain.intact ? `سلسلة السجل سليمة (${fmt(r.chain.entries)} عملية مختومة)` : `السلسلة مكسورة عند: ${esc(r.chain.broken.kind || '')} ${esc(r.chain.broken.note || '')} ${r.chain.broken.at ? when(r.chain.broken.at) : ''}`)
+        + `<div class="muted" style="font-size:12px">استغرق ${r.ms} ms</div>`;
+    } catch (e) { $('#ires').innerHTML = ''; toast(e.message, true); }
+    $('#igo').disabled = false;
+  };
+  if (has('owner')) {
+    let rid = reqId('mint');
+    $('#mgo').onclick = async () => {
+      const amount = Number($('#ma').value);
+      if (!Number.isInteger(amount) || amount <= 0) return toast('اكتب كمية صحيحة', true);
+      if (!(await ask(`سكّ ${fmt(amount)} ${S.cur} في الاحتياطي؟`))) return;
+      try { const r = await call('bank_mint', { amount, note: $('#mn').value.trim(), requestId: rid }); toast(r.duplicate ? 'نُفذت سابقاً' : 'تم السكّ'); rid = reqId('mint'); RENDER.bank(); }
+      catch (e) { toast(e.message, true); }
+    };
+  }
+};
+
+// Distributor gifts
+RENDER.gift = async () => {
+  const me = await call('admin_me');
+  $('#main').innerHTML = `
+    <h1>إرسال هدية</h1><p class="sub">للمشاهير والبثوث ومنظمي البطولات: ترسل من رصيدك أنت، وليس من احتياطي المنصة. كل هدية لها وصل برقم عملية.</p>
+    <div class="card" style="max-width:560px"><div class="k">رصيدك</div><div class="v">${fmt(me.coins)}</div></div>
+    <div class="card" style="max-width:560px;margin-top:12px">
+      <div class="field"><label>رقم محفظة اللاعب (9 أرقام) أو اسمه</label><input id="dt" class="ltr" inputmode="numeric" placeholder="482913675"></div>
+      <div id="dwho" style="margin:-4px 0 12px"></div>
+      <div class="field"><label>المبلغ</label><input id="da" class="ltr" type="number" step="1" min="1"></div>
+      <div class="field"><label>السبب</label><input id="dn" placeholder="مثال: فائز بث تيك توك"></div>
+      <button class="btn" id="dgo">إرسال</button></div>
+    <div id="dreceipt" style="max-width:560px;margin-top:12px"></div>`;
+  let rid = reqId('gift');
+  let who = null;
+  const look = async () => {
+    const v = $('#dt').value.replace(/\D/g, '');
+    who = null; $('#dwho').innerHTML = '';
+    if (v.length !== 9) return;
+    try {
+      who = await call('wallet_lookup', { walletId: v });
+      $('#dwho').innerHTML = `<div class="row" style="gap:10px;align-items:center;padding:10px 12px;border:1px solid #10b98166;border-radius:12px;background:#10b98114">
+        <b class="ltr">${esc(who.username)}</b>${who.verified ? '<span class="badge" style="background:#4ca6ff22;color:#4ca6ff">موثّق ✓</span>' : '<span class="badge">غير موثّق</span>'}
+        <span class="mono ltr muted" style="margin-inline-start:auto">ID ${esc(who.walletId)}</span></div>`;
+    } catch (e) { $('#dwho').innerHTML = `<p class="muted" style="color:#ff6b4a">لا توجد محفظة بهذا الرقم</p>`; }
+  };
+  $('#dt').oninput = look;
+  $('#dgo').onclick = async () => {
+    const amount = Number($('#da').value);
+    if (!Number.isInteger(amount) || amount <= 0) return toast('اكتب مبلغاً صحيحاً', true);
+    const to = $('#dt').value.trim();
+    if (!(await ask(`إرسال ${fmt(amount)} إلى ${who ? who.username + ' (ID ' + who.walletId + ')' : to}؟`))) return;
+    try {
+      const r = await call('gift_send', { to, amount, note: $('#dn').value.trim(), requestId: rid });
+      toast(r.duplicate ? 'نُفذت سابقاً' : 'وصلت الهدية'); rid = reqId('gift');
+      const x = r.receipt || {};
+      await RENDER.gift();
+      if (x.tx) $('#dreceipt').innerHTML = receiptCard(x);
+    } catch (e) { toast(e.message, true); }
+  };
+};
+
+// ───── selling balance to streamers ─────
+const PAY_LOGO = { zaincash: 'content/pay/zain.png', fib: 'content/pay/fib.png', superqi: 'content/pay/qi.png', asiacell: 'content/pay/asiacell.png' };
+const ORDER_AR = { pending: ['قيد التحقق', ''], approving: ['قيد التنفيذ', ''], approved: ['تم الشحن', 'ok'], rejected: ['مرفوض', 'bad'] };
+const orderBadge = (st) => `<span class="badge ${ORDER_AR[st]?.[1] || ''}">${ORDER_AR[st]?.[0] || esc(st)}</span>`;
+
+// shrinks a photo to a JPEG the server accepts (under ~230 KB)
+function shrinkImage(file) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      let w = img.width, h = img.height; const max = 1280;
+      if (w > max || h > max) { const k = max / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
+      const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
+      let q = 0.82, out = '';
+      do { out = c.toDataURL('image/jpeg', q).split(',')[1]; q -= 0.12; } while (out.length > 300000 && q > 0.2);
+      URL.revokeObjectURL(img.src); out.length > 318000 ? rej(new Error('الصورة كبيرة جداً')) : res(out);
+    };
+    img.onerror = () => rej(new Error('ملف ليس صورة'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+RENDER.buy = async () => {
+  const info = await call('sales_info', {});
+  const me = await call('admin_me');
+  let method = info.methods[0]?.id || '';
+  let photo = '';
+  $('#main').innerHTML = `
+    <h1>شراء رصيد</h1><p class="sub">لكل ${fmt(1000)} دينار تحصل على ${fmt(info.rate)} رصيد. حوّل المبلغ لأحد الأرقام، ثم أرسل رقم العملية وصورة الإيصال. يُشحن رصيدك بعد التحقق.</p>
+    <div class="card" style="max-width:640px"><div class="k">رصيدك الحالي</div><div class="v">${fmt(me.coins)}</div></div>
+    <div class="card" style="max-width:640px;margin-top:12px">
+      <div class="field"><label>المبلغ الذي ستحوّله (دينار)</label><input id="bi" class="ltr" type="number" step="1000" min="${info.minIqd}" placeholder="${info.minIqd}"></div>
+      <div id="bcoins" class="muted" style="margin:-4px 0 14px">الحد الأدنى ${fmt(info.minIqd)} دينار</div>
+      <label class="k">طريقة الدفع</label>
+      <div id="bm" style="display:grid;gap:8px;margin:8px 0 14px"></div>
+      <div id="bdet"></div>
+      <div class="field"><label id="brl">رقم العملية من الإيصال</label><input id="br" class="ltr"></div>
+      <div class="row" style="gap:12px;flex-wrap:wrap">
+        <div class="field" style="flex:1;min-width:180px"><label>اسم المحوِّل (اختياري)</label><input id="bn"></div>
+        <div class="field" style="flex:1;min-width:180px"><label>رقم هاتفك</label><input id="bp" class="ltr" inputmode="tel"></div>
+      </div>
+      <div class="field"><label id="bphl">صورة الإيصال</label><input id="bph" type="file" accept="image/*"><div id="bprev"></div></div>
+      <button class="btn" id="bgo">إرسال الطلب</button>
+    </div>
+    <h3 style="margin-top:22px">طلباتي</h3><div id="bmine"></div>`;
+  const drawMethods = () => {
+    $('#bm').innerHTML = info.methods.map((m) => `<div class="paym ${m.id === method ? 'on' : ''}" data-m="${esc(m.id)}">
+      ${PAY_LOGO[m.id] ? `<img src="${PAY_LOGO[m.id]}" alt="">` : '<div style="width:54px;height:54px;border-radius:10px;background:var(--line)"></div>'}
+      <div style="flex:1"><b>${esc(m.label)}</b><div class="muted">${m.kind === 'card' ? 'كارت شحن' : 'تحويل إلى رقم'}</div></div>
+      ${m.id === method ? '<b style="color:#10b981">✓</b>' : ''}</div>`).join('') || '<p class="muted">لا توجد طرق دفع مفعّلة حالياً.</p>';
+    $('#bm').querySelectorAll('[data-m]').forEach((el) => (el.onclick = () => { method = el.dataset.m; drawMethods(); }));
+    const m = info.methods.find((x) => x.id === method);
+    if (!m) { $('#bdet').innerHTML = ''; return; }
+    $('#bdet').innerHTML = m.kind === 'card'
+      ? `<div class="card" style="background:#f5c45110;border-color:#f5c45155;margin-bottom:14px">اكتب رقم كارت ${esc(m.label)} كما هو مطبوع (بدون مسافات)، ويُفضّل إرفاق صورة الكارت. ${esc(m.note || '')}</div>`
+      : `<div class="card" style="background:#10b98110;border-color:#10b98155;margin-bottom:14px">
+          <div class="muted">حوّل المبلغ إلى</div>
+          <div class="row" style="align-items:center;gap:10px;margin:6px 0"><b class="mono ltr" style="font-size:22px">${esc(m.number)}</b><button class="btn ghost" id="bcopy">نسخ</button></div>
+          ${m.name ? `<div>باسم: <b>${esc(m.name)}</b></div>` : ''}${m.note ? `<div class="muted" style="margin-top:6px">${esc(m.note)}</div>` : ''}</div>`;
+    if ($('#bcopy')) $('#bcopy').onclick = () => { navigator.clipboard?.writeText(m.number); toast('نُسخ الرقم'); };
+    $('#brl').textContent = m.kind === 'card' ? 'رقم الكارت' : 'رقم العملية من الإيصال';
+    $('#bphl').textContent = m.kind === 'card' ? 'صورة الكارت (اختياري)' : 'صورة الإيصال (إلزامي)';
+  };
+  drawMethods();
+  $('#bi').oninput = () => {
+    const v = Math.floor(Number($('#bi').value) || 0);
+    $('#bcoins').innerHTML = v >= info.minIqd ? `ستحصل على <b style="color:#10b981">${fmt(Math.floor(v * info.rate / 1000))}</b> رصيد` : `الحد الأدنى ${fmt(info.minIqd)} دينار`;
+  };
+  $('#bph').onchange = async () => {
+    const f = $('#bph').files[0]; if (!f) return;
+    try { photo = await shrinkImage(f); $('#bprev').innerHTML = `<img src="data:image/jpeg;base64,${photo}" style="max-width:220px;border-radius:10px;margin-top:8px">`; }
+    catch (e) { photo = ''; toast(e.message, true); }
+  };
+  $('#bgo').onclick = async () => {
+    const iqd = Math.floor(Number($('#bi').value) || 0);
+    const m = info.methods.find((x) => x.id === method);
+    if (!m) return toast('اختر طريقة الدفع', true);
+    if (iqd < info.minIqd) return toast(`الحد الأدنى ${fmt(info.minIqd)} دينار`, true);
+    if (!$('#br').value.trim()) return toast(m.kind === 'card' ? 'اكتب رقم الكارت' : 'اكتب رقم العملية', true);
+    if (m.kind !== 'card' && !photo) return toast('أرفق صورة الإيصال', true);
+    if (!(await ask(`إرسال طلب شراء ${fmt(Math.floor(iqd * info.rate / 1000))} رصيد مقابل ${fmt(iqd)} دينار عبر ${m.label}؟`))) return;
+    $('#bgo').disabled = true;
+    try {
+      const o = await call('purchase_submit', { method, iqd, ref: $('#br').value.trim(), photo, payer: $('#bn').value.trim(), phone: $('#bp').value.trim() });
+      toast('وصل طلبك برقم ' + o.id + '. سيُشحن رصيدك بعد التحقق.');
+      RENDER.buy();
+    } catch (e) { toast(salesErr(e.message || e), true); $('#bgo').disabled = false; }
+  };
+  const mine = await call('purchase_mine', {});
+  $('#bmine').innerHTML = (mine.orders || []).length ? `<div class="card"><table><thead><tr><th>الطلب</th><th>الطريقة</th><th>دينار</th><th>رصيد</th><th>الحالة</th><th>الوقت</th></tr></thead><tbody>
+    ${mine.orders.map((o) => `<tr><td class="mono ltr">${esc(o.id)}</td><td>${esc(o.methodLabel)}</td><td class="mono ltr">${fmt(o.iqd)}</td><td class="mono ltr"><b>${fmt(o.coins)}</b></td>
+      <td>${orderBadge(o.status)}${o.note ? `<div class="muted">${esc(o.note)}</div>` : ''}</td><td class="mono ltr muted">${when(o.at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="card"><p class="muted">لا توجد طلبات بعد.</p></div>';
+};
+
+function salesErr(m) {
+  const map = { minimum: 'المبلغ أقل من الحد الأدنى', maximum: 'المبلغ أكبر من الحد الأعلى', 'already sent': 'هذا الإيصال أو الكارت أُرسل سابقاً', photo: 'أرفق صورة الإيصال', 'card number': 'رقم الكارت أرقام فقط (10 إلى 20 رقم)', 'transfer (transaction)': 'اكتب رقم العملية من الإيصال', 'too many orders': 'لديك طلبات كثيرة قيد التحقق، انتظر', reserve: 'احتياطي المنصة لا يكفي. اسكّ عملة أولاً من صفحة البنك' };
+  for (const k in map) if (String(m).includes(k)) return map[k];
+  return m;
+}
+
+// new orders: a number on the menu and a short "cash" sound
+let _salesSeen = -1, _wdSeen = -1;
+function watchSales() {
+  clearInterval(watchSales._t);
+  const tick = async () => {
+    try {
+      const r = await call('admin_sales', { status: 'pending' });
+      const b = $('#salesBadge'); if (b) { b.textContent = r.pending; b.hidden = !r.pending; }
+      try { const v = await call('admin_verify_list', { status: 'pending' }); const vb = $('#verifyBadge'); if (vb) { vb.textContent = v.pending; vb.hidden = !v.pending; } } catch (_) {}
+      if (_salesSeen >= 0 && r.pending > _salesSeen) { cashSound(); toast('طلب إيداع جديد بانتظار التحقق'); }
+      _salesSeen = r.pending;
+    } catch (_) {}
+    try {
+      const w = await call('admin_withdrawals', { status: 'pending' });
+      const wb = $('#wdBadge'); if (wb) { wb.textContent = w.pending; wb.hidden = !w.pending; }
+      if (_wdSeen >= 0 && w.pending > _wdSeen) { cashSound(); toast('طلب سحب جديد بانتظار التحويل'); }
+      _wdSeen = w.pending;
+    } catch (_) {}
+  };
+  tick(); watchSales._t = setInterval(tick, 30000);
+}
+function cashSound() {
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)();
+    [880, 1320].forEach((f, i) => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; o.type = 'triangle';
+      g.gain.setValueAtTime(0.0001, a.currentTime + i * 0.12); g.gain.exponentialRampToValueAtTime(0.25, a.currentTime + i * 0.12 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + i * 0.12 + 0.35);
+      o.connect(g).connect(a.destination); o.start(a.currentTime + i * 0.12); o.stop(a.currentTime + i * 0.12 + 0.4); });
+  } catch (_) {}
+}
+
+RENDER.sales = async () => {
+  let st = 'pending';
+  $('#main').innerHTML = `
+    <h1>طلبات الإيداع</h1><p class="sub">كل لاعب موثّق البريد يستطيع الإيداع من محفظة التطبيق، وتصل طلباته هنا. تأكد أن المبلغ وصل فعلاً إلى حسابك قبل القبول؛ القبول يضيف المبلغ لرصيده من الاحتياطي مرة واحدة.</p>
+    <div class="row" style="gap:8px">${Object.keys(ORDER_AR).filter((k) => k !== 'approving').map((k) => `<button class="btn ${k === st ? '' : 'ghost'}" data-st="${k}">${ORDER_AR[k][0]}</button>`).join('')}<button class="btn ghost" data-st="">الكل</button></div>
+    <div id="sl" style="margin-top:12px"></div>
+    <h2 style="margin-top:28px">أرقام الدفع والسعر</h2><div id="sset"></div>`;
+  const load = async () => {
+    $('#main').querySelectorAll('[data-st]').forEach((b) => b.classList.toggle('ghost', b.dataset.st !== st));
+    const r = await call('admin_sales', { status: st });
+    const list = r.orders || [];
+    $('#sl').innerHTML = list.length ? `<div class="card"><table><thead><tr><th>الطلب</th><th>اللاعب</th><th>الطريقة</th><th>رقم العملية / الكارت</th><th>دينار</th><th>رصيد</th><th>الحالة</th><th>الوقت</th></tr></thead><tbody>
+      ${list.map((o) => `<tr data-o="${esc(o.id)}" style="cursor:pointer"><td class="mono ltr">${esc(o.id)}</td><td class="ltr">${esc(o.byName)}${o.phone ? `<div class="muted mono">${esc(o.phone)}</div>` : ''}</td><td>${esc(o.methodLabel)}</td>
+        <td class="mono ltr">${esc(o.ref)}</td><td class="mono ltr">${fmt(o.iqd)}</td><td class="mono ltr"><b>${fmt(o.coins)}</b></td><td>${orderBadge(o.status)}</td><td class="mono ltr muted">${when(o.at)}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="card"><p class="muted">لا توجد طلبات.</p></div>';
+    $('#sl').onclick = (e) => { const tr = e.target.closest('tr[data-o]'); if (tr) orderDrawer(tr.dataset.o, load); };
+  };
+  $('#main').querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => { st = b.dataset.st; load(); }));
+  load();
+  salesSettings();
+};
+
+async function orderDrawer(id, after) {
+  openDrawer('<div class="empty">…</div>');
+  const o = await call('admin_sale_get', { id });
+  const img = o.photo ? `<img src="data:image/${o.photo.startsWith('/9j/') ? 'jpeg' : 'png'};base64,${o.photo}" style="max-width:100%;border-radius:10px;margin:10px 0">` : '<p class="muted">لا توجد صورة.</p>';
+  $('#drawerBody').innerHTML = `<h2 class="mono ltr">${esc(o.id)}</h2>${orderBadge(o.status)}
+    <table style="margin-top:12px"><tbody>
+      <tr><td class="muted">اللاعب</td><td class="ltr">${esc(o.byName)} · ${esc(o.email || '')}</td></tr>
+      <tr><td class="muted">الطريقة</td><td>${esc(o.methodLabel)}${o.payTo ? ` → <span class="mono ltr">${esc(o.payTo)}</span>` : ''}</td></tr>
+      <tr><td class="muted">${o.kind === 'card' ? 'رقم الكارت' : 'رقم العملية'}</td><td class="mono ltr"><b>${esc(o.ref)}</b></td></tr>
+      <tr><td class="muted">المبلغ</td><td class="mono ltr">${fmt(o.iqd)} IQD</td></tr>
+      <tr><td class="muted">يُشحن له</td><td class="mono ltr"><b>${fmt(o.coins)}</b> (${fmt(o.rate)} لكل 1000)</td></tr>
+      <tr><td class="muted">المحوِّل / الهاتف</td><td class="ltr">${esc(o.payer || '-')} · ${esc(o.phone || '-')}</td></tr>
+      <tr><td class="muted">الوقت</td><td class="mono ltr">${when(o.at)}</td></tr>
+      ${o.resolvedBy ? `<tr><td class="muted">عالجه</td><td class="ltr">${esc(o.resolvedBy)} · ${when(o.resolvedAt)}</td></tr>` : ''}
+      ${o.note ? `<tr><td class="muted">ملاحظة</td><td>${esc(o.note)}</td></tr>` : ''}
+    </tbody></table>${img}
+    ${o.status === 'pending' ? `<div class="row" style="gap:8px;margin-top:10px"><button class="btn" id="oyes">وصل المبلغ — اشحن ${fmt(o.coins)}</button><button class="btn ghost" id="ono">رفض</button></div>` : ''}`;
+  if (o.status !== 'pending') return;
+  $('#oyes').onclick = async () => {
+    if (!(await ask(`هل تأكدت أن ${fmt(o.iqd)} دينار وصلت فعلاً؟ سيُشحن ${fmt(o.coins)} رصيد لـ ${o.byName}.`))) return;
+    try { await call('admin_sale_resolve', { id: o.id, approve: true }); toast('تم الشحن'); closeDrawer?.(); after(); watchSales(); } catch (e) { toast(salesErr(e.message || e), true); }
+  };
+  $('#ono').onclick = async () => {
+    const why = await ask('سبب الرفض (يظهر للاعب):', true); if (!why) return;
+    try { await call('admin_sale_resolve', { id: o.id, approve: false, note: why }); toast('رُفض الطلب'); closeDrawer?.(); after(); watchSales(); } catch (e) { toast(e.message || e, true); }
+  };
+}
+
+async function salesSettings() {
+  const cfg = await call('admin_sales_settings', {});
+  const box = $('#sset');
+  const draw = () => {
+    box.innerHTML = `<div class="card" style="max-width:820px">
+      <div class="row" style="gap:12px;flex-wrap:wrap">
+        <div class="field" style="flex:1;min-width:160px"><label>رصيد لكل 1000 دينار</label><input id="srate" class="ltr" type="number" value="${cfg.rate}"></div>
+        <div class="field" style="flex:1;min-width:160px"><label>أقل شراء (دينار)</label><input id="smin" class="ltr" type="number" value="${cfg.minIqd}"></div>
+        <div class="field" style="flex:1;min-width:160px"><label>أعلى شراء (دينار)</label><input id="smax" class="ltr" type="number" value="${cfg.maxIqd}"></div>
+      </div>
+      ${cfg.methods.map((m, i) => `<div class="paym" style="cursor:default;align-items:flex-start;margin-top:10px">
+        ${PAY_LOGO[m.id] ? `<img src="${PAY_LOGO[m.id]}" alt="">` : '<div style="width:54px;height:54px;border-radius:10px;background:var(--line)"></div>'}
+        <div style="flex:1;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
+          <div class="field"><label>الاسم الظاهر</label><input data-i="${i}" data-k="label" value="${esc(m.label)}"></div>
+          <div class="field"><label>${m.kind === 'card' ? 'رقم (اختياري)' : 'رقم الإيداع'}</label><input class="ltr" data-i="${i}" data-k="number" value="${esc(m.number)}"></div>
+          <div class="field"><label>اسم صاحب الحساب</label><input data-i="${i}" data-k="name" value="${esc(m.name)}"></div>
+          <div class="field"><label>النوع</label><select data-i="${i}" data-k="kind"><option value="transfer" ${m.kind !== 'card' ? 'selected' : ''}>تحويل لرقم</option><option value="card" ${m.kind === 'card' ? 'selected' : ''}>كارت شحن</option></select></div>
+          <div class="field" style="grid-column:1/-1"><label>ملاحظة تظهر للمشتري</label><input data-i="${i}" data-k="note" value="${esc(m.note)}"></div>
+        </div>
+        <label class="row" style="gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" data-i="${i}" data-k="enabled" ${m.enabled ? 'checked' : ''}> مفعّل</label>
+      </div>`).join('')}
+      <button class="btn" id="ssave" style="margin-top:14px">حفظ أرقام الدفع والسعر</button></div>`;
+    box.querySelectorAll('[data-i]').forEach((el) => (el.onchange = el.oninput = () => {
+      const m = cfg.methods[Number(el.dataset.i)]; m[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value;
+      if (el.dataset.k === 'kind') draw();
+    }));
+    $('#ssave').onclick = async () => {
+      try {
+        const r = await call('admin_sales_settings', { set: { rate: Number($('#srate').value), minIqd: Number($('#smin').value), maxIqd: Number($('#smax').value), methods: cfg.methods } });
+        Object.assign(cfg, r); toast('حُفظت أرقام الدفع'); draw();
+      } catch (e) { toast(e.message || e, true); }
+    };
+  };
+  draw();
+}
+
+// ───── withdrawals ─────
+const WD_AR = { pending: ['بانتظار التحويل', ''], paid: ['تم التحويل', 'ok'], rejected: ['مرفوض', 'bad'], cancelled: ['ألغاه اللاعب', ''] };
+const wdBadge = (st) => `<span class="pill ${(WD_AR[st] || ['', ''])[1]}">${esc((WD_AR[st] || [st])[0])}</span>`;
+RENDER.withdraw = async () => {
+  let st = 'pending';
+  $('#main').innerHTML = `
+    <h1>طلبات السحب</h1><p class="sub">اللاعب يطلب السحب من المحفظة ويُحجز المبلغ من رصيده فوراً. حوّل له المبلغ على الرقم المكتوب ثم اضغط «تم التحويل» واكتب رقم الحوالة. الرفض يعيد المبلغ لرصيده.</p>
+    <div class="row" style="gap:8px">${Object.keys(WD_AR).map((k) => `<button class="btn ${k === st ? '' : 'ghost'}" data-st="${k}">${WD_AR[k][0]}</button>`).join('')}<button class="btn ghost" data-st="">الكل</button></div>
+    <div id="wl" style="margin-top:12px"></div>
+    <h2 style="margin-top:28px">إعدادات السحب</h2><div id="wset"></div>`;
+  const load = async () => {
+    $('#main').querySelectorAll('[data-st]').forEach((b) => b.classList.toggle('ghost', b.dataset.st !== st));
+    const r = await call('admin_withdrawals', { status: st });
+    const list = r.orders || [];
+    const head = st === 'pending' && r.pending ? `<div class="card accent" style="margin-bottom:10px">${r.pending} طلب بانتظار التحويل · المجموع ${coin(r.pendingIqd || 0)}</div>` : '';
+    $('#wl').innerHTML = head + (list.length ? `<div class="card"><table><thead><tr><th>الطلب</th><th>اللاعب</th><th>الطريقة</th><th>الرقم</th><th>الاسم</th><th>المبلغ</th><th>الحالة</th><th>الوقت</th></tr></thead><tbody>
+      ${list.map((o) => `<tr data-o="${esc(o.id)}" style="cursor:pointer"><td class="mono ltr">${esc(o.id)}</td><td class="ltr">${esc(o.byName)}</td><td>${esc(o.methodLabel)}</td>
+        <td class="mono ltr">${esc(o.account)}</td><td>${esc(o.name)}</td><td class="mono ltr"><b>${fmt(o.amount)}</b></td><td>${wdBadge(o.status)}</td><td class="mono ltr muted">${when(o.at)}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="card"><p class="muted">لا توجد طلبات.</p></div>');
+    $('#wl').onclick = (e) => { const tr = e.target.closest('tr[data-o]'); if (tr) wdDrawer(list.find((x) => x.id === tr.dataset.o), load); };
+  };
+  $('#main').querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => { st = b.dataset.st; load(); }));
+  load();
+  wdSettings();
+};
+
+function wdDrawer(o, after) {
+  openDrawer(`<h2 class="mono ltr">${esc(o.id)}</h2>${wdBadge(o.status)}
+    <table style="margin-top:12px"><tbody>
+      <tr><td class="muted">اللاعب</td><td class="ltr">${esc(o.byName)} · ${esc(o.email || '')}</td></tr>
+      <tr><td class="muted">المبلغ</td><td class="mono ltr"><b style="font-size:20px">${fmt(o.amount)}</b> IQD</td></tr>
+      <tr><td class="muted">يُحوَّل على</td><td>${esc(o.methodLabel)}</td></tr>
+      <tr><td class="muted">الرقم</td><td class="mono ltr"><b style="font-size:18px">${esc(o.account)}</b> <button class="btn ghost" id="wcopy" style="padding:2px 10px">نسخ</button></td></tr>
+      <tr><td class="muted">الاسم</td><td><b>${esc(o.name)}</b></td></tr>
+      <tr><td class="muted">رصيده الآن</td><td class="mono ltr">${fmt(o.balanceNow || 0)}</td></tr>
+      <tr><td class="muted">الوقت</td><td class="mono ltr">${when(o.at)}</td></tr>
+      ${o.payRef ? `<tr><td class="muted">رقم الحوالة</td><td class="mono ltr">${esc(o.payRef)}</td></tr>` : ''}
+      ${o.resolvedBy ? `<tr><td class="muted">عالجه</td><td class="ltr">${esc(o.resolvedBy)} · ${when(o.resolvedAt)}</td></tr>` : ''}
+      ${o.note ? `<tr><td class="muted">ملاحظة</td><td>${esc(o.note)}</td></tr>` : ''}
+    </tbody></table>
+    ${o.status === 'pending' ? `<div class="row" style="gap:8px;margin-top:14px"><button class="btn" id="wpaid">تم التحويل</button><button class="btn ghost" id="wno">رفض وإعادة المبلغ</button></div>` : ''}`);
+  $('#wcopy').onclick = () => { navigator.clipboard?.writeText(o.account); toast('نُسخ الرقم'); };
+  if (o.status !== 'pending') return;
+  $('#wpaid').onclick = async () => {
+    const ref = await ask(`حوّلت ${fmt(o.amount)} دينار إلى ${o.account} (${o.name})؟ اكتب رقم الحوالة:`, true); if (!ref) return;
+    try { await call('admin_withdraw_resolve', { id: o.id, paid: true, payRef: ref }); toast('سُجّل التحويل'); closeDrawer(); after(); watchSales(); } catch (e) { toast(e.message || e, true); }
+  };
+  $('#wno').onclick = async () => {
+    const why = await ask('سبب الرفض (يظهر للاعب، ويعود المبلغ لرصيده):', true); if (!why) return;
+    try { await call('admin_withdraw_resolve', { id: o.id, paid: false, note: why }); toast('رُفض وأعيد المبلغ'); closeDrawer(); after(); watchSales(); } catch (e) { toast(e.message || e, true); }
+  };
+}
+
+async function wdSettings() {
+  const cfg = await call('admin_withdraw_settings', {});
+  const all = [['zaincash', 'زين كاش'], ['superqi', 'سوبر كي'], ['fib', 'FIB المصرف الأول'], ['asiacell', 'آسيا سيل']];
+  const on = new Set(cfg.methods.filter((m) => m.enabled).map((m) => m.id));
+  $('#wset').innerHTML = `<div class="card" style="max-width:820px">
+    <label class="row" style="gap:6px;align-items:center"><input type="checkbox" id="won" ${cfg.enabled ? 'checked' : ''}> السحب مفعّل</label>
+    <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:10px">
+      <div class="field" style="flex:1;min-width:150px"><label>أقل سحب (دينار)</label><input id="wmin" class="ltr" type="number" value="${cfg.minIqd}"></div>
+      <div class="field" style="flex:1;min-width:150px"><label>أعلى سحب للطلب</label><input id="wmax" class="ltr" type="number" value="${cfg.maxIqd}"></div>
+      <div class="field" style="flex:1;min-width:150px"><label>حد يومي لكل لاعب</label><input id="wday" class="ltr" type="number" value="${cfg.dailyMax}"></div>
+      <div class="field" style="flex:1;min-width:150px"><label>عمر الحساب الأدنى (أيام)</label><input id="wage" class="ltr" type="number" value="${cfg.minAccountDays}"></div>
+    </div>
+    <div class="row" style="gap:16px;flex-wrap:wrap;margin-top:10px">${all.map(([id, l]) => `<label class="row" style="gap:6px;align-items:center"><input type="checkbox" data-m="${id}" ${on.has(id) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+    <button class="btn" id="wsave" style="margin-top:14px">حفظ إعدادات السحب</button></div>`;
+  $('#wsave').onclick = async () => {
+    const methods = all.map(([id, label]) => ({ id, label, enabled: $(`[data-m="${id}"]`).checked }));
+    try {
+      await call('admin_withdraw_settings', { set: { enabled: $('#won').checked, minIqd: Number($('#wmin').value), maxIqd: Number($('#wmax').value), dailyMax: Number($('#wday').value), minAccountDays: Number($('#wage').value), methods } });
+      toast('حُفظت إعدادات السحب');
+    } catch (e) { toast(e.message || e, true); }
+  };
+}
+
+// ───── verification (the check mark) ─────
+const PLATFORM_AR = { tiktok: 'تيك توك', youtube: 'يوتيوب', instagram: 'إنستغرام', snapchat: 'سناب شات', facebook: 'فيسبوك', x: 'X', twitch: 'Twitch', kick: 'Kick', other: 'أخرى' };
+const linkOf = (r) => /^https?:\/\//.test(r.link) ? r.link : ({ tiktok: 'https://www.tiktok.com/@', youtube: 'https://www.youtube.com/@', instagram: 'https://www.instagram.com/', snapchat: 'https://www.snapchat.com/add/', x: 'https://x.com/', twitch: 'https://www.twitch.tv/', kick: 'https://kick.com/' }[r.platform] || '') + r.link.replace(/^@/, '');
+RENDER.verify = async () => {
+  let st = 'pending';
+  $('#main').innerHTML = `<h1>طلبات التوثيق</h1><p class="sub">لاعبون طلبوا علامة التوثيق. افتح حسابهم وتأكد منه. الموافقة تضع العلامة بجانب اسمهم وتفتح لهم شراء النقاط وتوزيعها.</p>
+    <div class="row" style="gap:8px">${[['pending', 'قيد المراجعة'], ['approved', 'موثّق'], ['rejected', 'مرفوض'], ['', 'الكل']].map(([k, l]) => `<button class="btn ${k === st ? '' : 'ghost'}" data-st="${k}">${l}</button>`).join('')}</div>
+    <div id="vl" style="margin-top:12px"></div>`;
+  const load = async () => {
+    $('#main').querySelectorAll('[data-st]').forEach((b) => b.classList.toggle('ghost', b.dataset.st !== st));
+    const r = await call('admin_verify_list', { status: st });
+    const list = r.requests || [];
+    $('#vl').innerHTML = list.length ? list.map((x) => `<div class="card" style="margin-bottom:10px">
+      <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><b class="ltr" style="font-size:18px">${esc(x.username)}</b>
+        <span class="badge">${esc(PLATFORM_AR[x.platform] || x.platform)}</span><span class="badge ok">${fmt(x.followers)} متابع</span>
+        ${x.status === 'pending' ? '' : `<span class="badge ${x.status === 'approved' ? 'ok' : 'bad'}">${x.status === 'approved' ? 'موثّق' : 'مرفوض'}</span>`}
+        <span class="muted mono ltr" style="margin-inline-start:auto">${when(x.at)}</span></div>
+      <div style="margin-top:8px"><a class="ltr" href="${esc(linkOf(x))}" target="_blank" rel="noopener noreferrer">${esc(x.link)}</a></div>
+      ${x.name ? `<div class="muted">الاسم: ${esc(x.name)}</div>` : ''}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ''}
+      <div class="muted" style="font-size:13px">${esc(x.email)} · المحفظة <span class="mono ltr">${esc(x.walletId)}</span></div>
+      ${x.resolveNote ? `<div class="muted">السبب: ${esc(x.resolveNote)}</div>` : ''}
+      ${x.status === 'pending' ? `<div class="row" style="gap:8px;margin-top:10px"><button class="btn" data-ok="${esc(x.key)}">توثيق ✓</button><button class="btn ghost" data-no="${esc(x.key)}">رفض</button></div>` : ''}
+    </div>`).join('') : '<div class="card"><p class="muted">لا توجد طلبات.</p></div>';
+    $('#vl').querySelectorAll('[data-ok]').forEach((b) => (b.onclick = async () => {
+      if (!(await ask('توثيق هذا الحساب؟ ستظهر العلامة بجانب اسمه ويستطيع شراء النقاط.'))) return;
+      try { await call('admin_verify_resolve', { key: b.dataset.ok, approve: true }); toast('تم التوثيق'); load(); watchSales(); } catch (e) { toast(e.message || e, true); }
+    }));
+    $('#vl').querySelectorAll('[data-no]').forEach((b) => (b.onclick = async () => {
+      const why = await ask('سبب الرفض (يظهر للاعب):', true); if (!why) return;
+      try { await call('admin_verify_resolve', { key: b.dataset.no, approve: false, note: why }); toast('رُفض'); load(); watchSales(); } catch (e) { toast(e.message || e, true); }
+    }));
+  };
+  $('#main').querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => { st = b.dataset.st; load(); }));
+  load();
+};
+
+function receiptCard(x) {
+  return `<div class="card" style="border-color:#10b98166">
+    <div class="row" style="align-items:center"><b style="color:#10b981">✓ تمت العملية</b><span class="mono ltr" style="margin-inline-start:auto">${esc(x.tx)}</span></div>
+    <div class="v" style="margin:8px 0">${fmt(x.amount)}</div>
+    <table><tbody>
+      <tr><td class="muted">من</td><td class="ltr">${esc(x.from?.username || '')} · ${esc(x.from?.walletId || '')}</td></tr>
+      <tr><td class="muted">إلى</td><td class="ltr">${esc(x.to?.username || '')} · ${esc(x.to?.walletId || '')}</td></tr>
+      <tr><td class="muted">الوقت</td><td class="mono ltr">${when(x.at)}</td></tr>
+      ${x.note ? `<tr><td class="muted">الملاحظة</td><td>${esc(x.note)}</td></tr>` : ''}
+    </tbody></table></div>`;
+}
+
+// Transfers between wallets: the owner's rules, every transfer with its receipt number, freezing.
+RENDER.transfers = async () => {
+  const p = await call('admin_wallet_policy', {});
+  $('#main').innerHTML = `
+    <h1>التحويلات والمحافظ</h1><p class="sub">كل تحويل بين اللاعبين وكل هدية من المشاهير، مع رقم العملية. ومن هنا تتحكم بقواعد التحويل.</p>
+    <div class="card" style="max-width:720px">
+      <h3 style="margin-top:0">قواعد التحويل بين اللاعبين</h3>
+      <label class="row" style="gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="pp" ${p.p2p ? 'checked' : ''}> السماح للاعبين بالتحويل لبعضهم</label>
+      <div class="row" style="gap:12px;flex-wrap:wrap">
+        <div class="field" style="flex:1;min-width:150px"><label>حد التحويل الواحد</label><input id="pm" class="ltr" type="number" min="1" value="${p.perTransferMax}"></div>
+        <div class="field" style="flex:1;min-width:150px"><label>الحد اليومي لكل لاعب</label><input id="pd" class="ltr" type="number" min="1" value="${p.dailyMax}"></div>
+        <div class="field" style="flex:1;min-width:150px"><label>عمر الحساب الأدنى (أيام)</label><input id="pa" class="ltr" type="number" min="0" value="${p.minAccountDays}"></div>
+      </div>
+      <p class="muted" style="margin:4px 0 12px">التحويل المفتوح يسهّل بيع الرصيد خارج التطبيق. الحدود الصغيرة تحمي المنصة. المشاهير يرسلون من صفحة "إرسال هدية" بلا هذه الحدود.</p>
+      <button class="btn" id="psave">حفظ القواعد</button>
+    </div>
+    <div class="card" style="max-width:720px;margin-top:12px">
+      <h3 style="margin-top:0">تجميد محفظة</h3>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input id="fz" class="ltr" placeholder="رقم المحفظة" style="max-width:200px">
+        <input id="fzn" placeholder="السبب" style="flex:1;min-width:160px">
+        <button class="btn" id="fzon">تجميد</button><button class="btn ghost" id="fzoff">فك التجميد</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:16px;gap:8px"><input id="tq" class="ltr" placeholder="رقم عملية، رقم محفظة أو اسم" style="flex:1;max-width:360px"><button class="btn" id="tgo">بحث</button></div>
+    <div id="tres" style="margin-top:12px"></div>`;
+  $('#psave').onclick = async () => {
+    try {
+      await call('admin_wallet_policy', { set: { p2p: $('#pp').checked, perTransferMax: Number($('#pm').value), dailyMax: Number($('#pd').value), minAccountDays: Number($('#pa').value) } });
+      toast('حُفظت القواعد');
+    } catch (e) { toast(e.message || e, true); }
+  };
+  const freeze = async (on) => {
+    const id = $('#fz').value.replace(/\D/g, '');
+    if (id.length !== 9) return toast('اكتب رقم محفظة من 9 أرقام', true);
+    if (!(await ask(on ? `تجميد المحفظة ${id}؟ لن تستطيع الإرسال أو الاستلام.` : `فك تجميد المحفظة ${id}؟`))) return;
+    try { await call('admin_wallet_freeze', { walletId: id, frozen: on, note: $('#fzn').value.trim() }); toast(on ? 'جُمّدت' : 'فُك التجميد'); } catch (e) { toast(e.message || e, true); }
+  };
+  $('#fzon').onclick = () => freeze(true); $('#fzoff').onclick = () => freeze(false);
+  const run = async () => {
+    const r = await call('admin_transfers', { q: $('#tq').value.trim() });
+    const list = r.items || [];
+    if (!list.length) { $('#tres').innerHTML = '<div class="card"><p class="muted">لا توجد تحويلات.</p></div>'; return; }
+    $('#tres').innerHTML = `<div class="card"><table><thead><tr><th>رقم العملية</th><th>النوع</th><th>من</th><th>إلى</th><th>المبلغ</th><th>الملاحظة</th><th>الوقت</th></tr></thead><tbody>
+      ${list.map((x) => `<tr><td class="mono ltr">${esc(x.tx)}</td><td>${x.kind === 'gift' ? '<span class="badge" style="background:#f5c45122;color:#f5c451">هدية مشهور</span>' : '<span class="badge">تحويل</span>'}</td>
+        <td class="ltr">${esc(x.from.username)}<div class="muted mono">${esc(x.from.walletId)}</div></td>
+        <td class="ltr">${esc(x.to.username)}<div class="muted mono">${esc(x.to.walletId)}</div></td>
+        <td class="mono ltr"><b>${fmt(x.amount)}</b></td><td>${esc(x.note || '')}</td><td class="mono ltr muted">${when(x.at)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  };
+  $('#tgo').onclick = run; $('#tq').onkeydown = (e) => e.key === 'Enter' && run();
+  run();
+};
+
+// Content
+const STAKES = [0, 50, 100, 250, 500, 1000];
+RENDER.content = async () => {
+  const c = await call('content_get');
+  S.content = c.content; S.contentVersion = c.version;
+  const draft = JSON.parse(JSON.stringify(c.content));
+  const img = (url, sq) => url
+    ? `<img class="thumb ${sq ? 'sq' : ''}" src="${esc(url)}" onerror="this.removeAttribute('src');this.classList.add('none')" alt="">`
+    : `<div class="thumb none ${sq ? 'sq' : ''}"></div>`;
+  const draw = () => {
+    $('#main').innerHTML = `
+      <div class="row" style="justify-content:space-between"><div><h1>المحتوى والصور</h1><p class="sub" style="margin:0">ما تحفظه هنا يظهر في التطبيق عند فتحه، بدون تحديث.</p></div>
+        <button class="btn" id="csave">حفظ التغييرات</button></div>
+      <h2>العملة</h2>
+      <div class="card grid g3">
+        <div class="field"><label>الرمز (حروف إنجليزية كبيرة)</label><input data-p="currency.code" class="ltr" value="${esc(draft.currency.code)}"></div>
+        <div class="field"><label>الاسم بالعربي</label><input data-p="currency.name_ar" value="${esc(draft.currency.name_ar || '')}"></div>
+        <div class="field"><label>الاسم بالإنجليزي</label><input data-p="currency.name_en" class="ltr" value="${esc(draft.currency.name_en || '')}"></div>
+      </div>
+      <h2>البانرات في الرئيسية</h2>
+      <div class="grid g3">${(draft.banners || []).map((b, i) => `<div class="card">${img(b.image)}
+        <div class="field" style="margin-top:10px"><label>رابط الصورة (https)</label><input data-b="${i}.image" class="ltr" value="${esc(b.image || '')}"></div>
+        <div class="field"><label>العنوان بالعربي</label><input data-b="${i}.title_ar" value="${esc(b.title_ar || '')}"></div>
+        <div class="field"><label>العنوان بالإنجليزي</label><input data-b="${i}.title_en" class="ltr" value="${esc(b.title_en || '')}"></div>
+        <div class="field"><label>فيديو بدل الصورة (اختياري، رابط mp4 https)</label><input data-b="${i}.video" class="ltr" value="${esc(b.video || '')}"></div>
+        <div class="field"><label>عند الضغط يفتح لعبة</label><select data-b="${i}.link"><option value="">لا شيء</option>${draft.games.map((g) => `<option value="game:${esc(g.id)}" ${b.link === 'game:' + g.id ? 'selected' : ''}>${esc(g.name_ar)}</option>`).join('')}</select></div>
+        <button class="btn ghost" data-bdel="${i}">حذف</button></div>`).join('')}
+        <button class="btn ghost" id="badd" style="align-self:start;height:48px">+ إضافة بانر</button></div>
+      <h2>الألعاب</h2>
+      ${draft.games.map((g, gi) => `<div class="card" style="margin-bottom:12px">
+        <div class="row" style="justify-content:space-between"><b style="font-size:17px">${esc(g.name_ar)} <span class="muted ltr">${esc(g.id)}</span></b>
+          <label class="row" style="gap:6px"><input type="checkbox" data-g="${gi}.enabled" ${g.enabled ? 'checked' : ''}> مفعّلة في التطبيق</label></div>
+        <div class="grid g3" style="margin-top:12px">
+          <div>${img(g.icon, true)}<div class="field" style="margin-top:8px"><label>الأيقونة 512×512</label><input data-g="${gi}.icon" class="ltr" value="${esc(g.icon || '')}"></div></div>
+          <div>${img(g.poster)}<div class="field" style="margin-top:8px"><label>البوستر 1080×1350</label><input data-g="${gi}.poster" class="ltr" value="${esc(g.poster || '')}"></div></div>
+          <div>${img(g.banner)}<div class="field" style="margin-top:8px"><label>الخلفية 1920×1080</label><input data-g="${gi}.banner" class="ltr" value="${esc(g.banner || '')}"></div></div>
+        </div>
+        <div class="grid g3">
+          <div class="field"><label>الاسم بالعربي</label><input data-g="${gi}.name_ar" value="${esc(g.name_ar)}"></div>
+          <div class="field"><label>الاسم بالإنجليزي</label><input data-g="${gi}.name_en" class="ltr" value="${esc(g.name_en)}"></div>
+          <div class="field"><label>النوع</label><select data-g="${gi}.type"><option value="challenge" ${g.type === 'challenge' ? 'selected' : ''}>تحدٍّ خارجي (ببجي وغيرها)</option><option value="realtime" ${g.type === 'realtime' ? 'selected' : ''}>داخل التطبيق (لودو وغيرها)</option></select></div>
+        </div>
+        <div class="grid g2">
+          <div class="field"><label>شرح اللعبة بالعربي (يظهر تحت صفحة اللعبة)</label><textarea data-g="${gi}.description_ar">${esc(g.description_ar || '')}</textarea></div>
+          <div class="field"><label>Description (English)</label><textarea data-g="${gi}.description_en" class="ltr">${esc(g.description_en || '')}</textarea></div>
+          <div class="field"><label>خطوات دخول التحدي بالعربي (كل خطوة في سطر)</label><textarea data-steps="${gi}.steps_ar" style="min-height:170px">${esc((g.steps_ar || []).join('\n'))}</textarea></div>
+          <div class="field"><label>Challenge steps (English, one per line)</label><textarea data-steps="${gi}.steps_en" class="ltr" style="min-height:170px">${esc((g.steps_en || []).join('\n'))}</textarea></div>
+        </div>
+        <h3 style="margin:14px 0 6px">الفيديو والصور</h3>
+        <div class="grid g2">
+          <div class="field"><label>فيديو ترويجي (رابط https لملف mp4) يظهر أعلى صفحة اللعبة وفي القصص</label><input data-g="${gi}.video" class="ltr" value="${esc(g.video || '')}" placeholder="https://.../promo.mp4"></div>
+          <div class="field"><label>معرض الصور: رابط في كل سطر، ويمكن إضافة وصف بعد علامة | (مثال: خرائط ببجي)</label><textarea data-gal="${gi}" class="ltr" style="min-height:110px" placeholder="https://.../erangel.jpg | إيرانغل">${esc((g.gallery || []).map((x) => x.url + (x.caption_ar ? ' | ' + x.caption_ar : '')).join('\n'))}</textarea></div>
+        </div>
+        ${g.type === 'challenge' ? `<div class="grid g2">
+          <div class="field"><label>معرّف التطبيق على أندرويد (لزر "افتح اللعبة")</label><input data-g="${gi}.android_package" class="ltr" value="${esc(g.android_package || '')}" placeholder="com.tencent.ig"></div>
+          <div class="field"><label>رابط اللعبة في المتجر (إذا لم تكن مثبتة)</label><input data-g="${gi}.store_url" class="ltr" value="${esc(g.store_url || '')}" placeholder="https://play.google.com/store/apps/details?id=..."></div>
+        </div>` : ''}
+        <div class="field"><label>كيف تظهر في التطبيق</label><div class="preview" data-prev="${gi}"></div></div>
+        <div class="field"><label>مبالغ الدخول المسموحة</label><div class="chips">${STAKES.map((v) => `<span class="chip ${(g.stakes || []).includes(v) ? 'on' : ''}" data-stake="${gi}:${v}">${v || 'مجاني'}</span>`).join('')}</div></div>
+        <div class="field"><label>أنواع المباريات</label>
+          ${(g.modes || []).map((m, mi) => `<div class="row" style="margin-bottom:6px">
+            <input data-m="${gi}.${mi}.id" class="ltr" style="width:130px" value="${esc(m.id)}" placeholder="id">
+            <input data-m="${gi}.${mi}.name_ar" style="flex:1" value="${esc(m.name_ar)}" placeholder="الاسم بالعربي">
+            <input data-m="${gi}.${mi}.name_en" class="ltr" style="flex:1" value="${esc(m.name_en)}" placeholder="English name">
+            <input data-m="${gi}.${mi}.players" class="ltr" type="number" style="width:80px" value="${m.players}" title="عدد اللاعبين">
+            <button class="btn ghost" data-mdel="${gi}.${mi}">×</button></div>`).join('')}
+          <button class="btn ghost" data-madd="${gi}" style="align-self:flex-start">+ نوع مباراة</button></div>
+      </div>`).join('')}
+      <div class="row"><button class="btn sec" id="gadd">+ إضافة لعبة</button><span class="muted" style="font-size:13px">لرفع صورة: ضعها في مجلد site/content على GitHub، أو أي رابط https.</span></div>`;
+    bind();
+  };
+  const preview = (gi) => {
+    const g = draft.games[gi], el = $(`[data-prev="${gi}"]`); if (!el) return;
+    el.style.backgroundImage = g.banner ? `url("${g.banner.replace(/"/g, '')}")` : 'none';
+    el.innerHTML = `<div class="shade"></div><div class="in">
+      <div class="row">${g.icon ? `<img class="ic" src="${esc(g.icon)}" alt="">` : ''}<div><b style="font-size:20px">${esc(g.name_ar)}</b><div class="muted" style="font-size:12px">${(g.modes || []).map((m) => esc(m.name_ar)).join(' · ')}</div></div></div>
+      <div style="font-size:14px">${esc(g.description_ar || '')}</div>
+      <ol>${(g.steps_ar || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+      <div><span class="btn" style="display:inline-block">ابدأ تحدياً</span></div></div>`;
+  };
+  const setPath = (obj, path, val) => { const ks = path.split('.'); let o = obj; ks.slice(0, -1).forEach((k) => (o = o[k])); o[ks.at(-1)] = val; };
+  const bind = () => {
+    $('#main').querySelectorAll('[data-p]').forEach((el) => (el.oninput = () => setPath(draft, el.dataset.p, el.value.trim())));
+    $('#main').querySelectorAll('[data-b]').forEach((el) => (el.oninput = el.onchange = () => setPath(draft.banners, el.dataset.b, el.value.trim())));
+    $('#main').querySelectorAll('[data-g]').forEach((el) => (el.oninput = el.onchange = () => { setPath(draft.games, el.dataset.g, el.type === 'checkbox' ? el.checked : el.value.trim()); preview(Number(el.dataset.g.split('.')[0])); }));
+    $('#main').querySelectorAll('[data-gal]').forEach((el) => (el.oninput = () => {
+      const gi = Number(el.dataset.gal);
+      draft.games[gi].gallery = el.value.split('\n').map((x) => x.trim()).filter(Boolean).map((line) => {
+        const [url, cap] = line.split('|').map((x) => (x || '').trim());
+        return { url, caption_ar: cap || '', caption_en: '' };
+      });
+    }));
+    $('#main').querySelectorAll('[data-steps]').forEach((el) => (el.oninput = () => { const [gi, k] = el.dataset.steps.split('.'); draft.games[gi][k] = el.value.split('\n').map((x) => x.trim()).filter(Boolean); preview(Number(gi)); }));
+    draft.games.forEach((_, gi) => preview(gi));
+    $('#main').querySelectorAll('[data-m]').forEach((el) => (el.oninput = () => setPath(draft.games, el.dataset.m.replace(/^(\d+)\./, '$1.modes.'), el.type === 'number' ? Number(el.value) : el.value.trim())));
+    $('#main').querySelectorAll('[data-stake]').forEach((el) => (el.onclick = () => {
+      const [gi, v] = el.dataset.stake.split(':').map(Number); const s = new Set(draft.games[gi].stakes || []);
+      s.has(v) ? s.delete(v) : s.add(v); draft.games[gi].stakes = STAKES.filter((x) => s.has(x)); el.classList.toggle('on');
+    }));
+    $('#main').querySelectorAll('[data-mdel]').forEach((el) => (el.onclick = () => { const [gi, mi] = el.dataset.mdel.split('.').map(Number); draft.games[gi].modes.splice(mi, 1); draw(); }));
+    $('#main').querySelectorAll('[data-madd]').forEach((el) => (el.onclick = () => { const gi = Number(el.dataset.madd); (draft.games[gi].modes ||= []).push({ id: 'mode_' + (draft.games[gi].modes.length + 1), name_ar: '', name_en: '', players: 2 }); draw(); }));
+    $('#main').querySelectorAll('[data-bdel]').forEach((el) => (el.onclick = () => { draft.banners.splice(Number(el.dataset.bdel), 1); draw(); }));
+    $('#badd').onclick = () => { (draft.banners ||= []).push({ image: '', title_ar: '', title_en: '', link: '' }); draw(); };
+    $('#gadd').onclick = async () => { const id = await ask('معرّف اللعبة بالإنجليزي (حروف صغيرة)، مثل callofduty', true); if (!id) return; draft.games.push({ id, name_ar: id, name_en: id, type: 'challenge', enabled: false, icon: '', poster: '', banner: '', modes: [], stakes: [50, 100], description_ar: '', description_en: '', steps_ar: [], steps_en: [] }); draw(); };
+    $('#csave').onclick = async () => {
+      try { const r = await call('content_set', { content: draft, version: S.contentVersion }); S.contentVersion = r.version; S.content = JSON.parse(JSON.stringify(draft)); toast('حُفظ. سيظهر في التطبيق عند فتحه.'); }
+      catch (e) { toast(e.message, true); }
+    };
+  };
+  draw();
+};
+
+// Roles
+const ROLE_DESC = {
+  owner: 'كل الصلاحيات: العملة، الفريق، المحتوى، الخزينة، التحكيم',
+  treasurer: 'هدايا وجوائز وتصحيحات من الاحتياطي، وسجل العمليات',
+  referee: 'حسم النزاعات، حظر اللاعبين، متابعة التحديات',
+  distributor: 'مشاهير وبثوث: يرسلون هدايا من رصيدهم فقط',
+  content: 'الألعاب والصور والبانرات واسم العملة',
+};
+function codeDialog(email, code) {
+  openDrawer(`<div class="row" style="justify-content:space-between"><h1>رمز الدخول الأول</h1><button class="btn ghost" onclick="closeDrawer()">تم</button></div>
+    <p class="sub">أرسله إلى <b class="ltr">${esc(email)}</b>. يعمل مرة واحدة خلال 7 أيام: يفتح اللوحة ويضغط "أول دخول؟" ويكتب بريده والرمز ويختار كلمة مروره بنفسه.</p>
+    <div class="card" style="text-align:center"><div class="mono ltr" style="font-size:40px;letter-spacing:.12em">${esc(code)}</div>
+    <button class="btn sec" id="cpy" style="margin-top:12px">نسخ الرمز</button></div>
+    <p class="muted" style="font-size:13px">لن يظهر هذا الرمز مرة أخرى. إذا ضاع، أنشئ رمزاً جديداً من صفحة الفريق.</p>`);
+  $('#cpy').onclick = () => navigator.clipboard.writeText(code).then(() => toast('نُسخ'), () => toast('انسخه يدوياً', true));
+}
+RENDER.team = async () => {
+  const r = await call('staff_list');
+  const chips = (sel, id) => r.roles.map((x) => `<label class="chip ${sel.includes(x) ? 'on' : ''}" style="font-family:var(--sans)"><input type="checkbox" data-role="${id}" value="${x}" ${sel.includes(x) ? 'checked' : ''} style="display:none">${ROLE_AR[x]}</label>`).join('');
+  $('#main').innerHTML = `<h1>فريق الإدارة</h1><p class="sub">حسابات الإدارة منفصلة عن اللاعبين. أضف شخصاً ببريده ودوره، وأعطه رمز الدخول الأول؛ هو يختار كلمة مروره.</p>
+    <div class="card" style="margin-bottom:16px"><h2 style="margin-top:0">إضافة شخص</h2>
+      <div class="grid g2"><div class="field"><label>البريد الإلكتروني</label><input id="nEmail" class="ltr" type="email"></div>
+      <div class="field"><label>الاسم</label><input id="nName"></div></div>
+      <div class="field"><label>الصلاحيات</label><div class="chips">${chips([], 'new')}</div></div>
+      <div class="muted" style="font-size:12px;margin-bottom:10px">${r.roles.map((x) => `<b>${ROLE_AR[x]}:</b> ${ROLE_DESC[x]}`).join(' · ')}</div>
+      <button class="btn" id="nAdd">إضافة وإنشاء رمز</button></div>
+    ${r.staff.map((m, i) => `<div class="card" style="margin-bottom:10px;${m.disabled ? 'opacity:.55' : ''}">
+      <div class="row" style="justify-content:space-between"><div><b>${esc(m.name || '—')}</b> <span class="ltr muted">${esc(m.email)}</span></div>
+        <div>${m.disabled ? '<span class="badge bad">موقوف</span>' : m.active ? '<span class="badge ok">نشط</span>' : '<span class="badge gold">بانتظار أول دخول</span>'}</div></div>
+      <div class="chips" style="margin-top:10px">${chips(m.roles, i)}</div>
+      ${m.roles.includes('distributor') ? `<div class="muted" style="margin-top:8px">رصيده: ${coin(m.coins)}</div>` : ''}
+      <div class="row" style="margin-top:10px">
+        <button class="btn sec" data-save="${i}">حفظ الصلاحيات</button>
+        <button class="btn ghost" data-code="${i}">رمز دخول جديد</button>
+        ${m.roles.includes('distributor') && m.userId && has('treasurer') ? `<button class="btn ghost" data-fund="${i}">تعبئة رصيد</button>` : ''}
+        <button class="btn ghost" data-off="${i}">${m.disabled ? 'إعادة التفعيل' : 'إيقاف'}</button></div></div>`).join('')}`;
+  $('#main').querySelectorAll('label.chip').forEach((l) => (l.onclick = (e) => { e.preventDefault(); const c = l.querySelector('input'); c.checked = !c.checked; l.classList.toggle('on', c.checked); }));
+  const picked = (id) => [...$('#main').querySelectorAll(`input[data-role="${id}"]:checked`)].map((c) => c.value);
+  $('#nAdd').onclick = async () => {
+    try { const x = await call('staff_save', { email: $('#nEmail').value.trim(), name: $('#nName').value.trim(), roles: picked('new') }); await RENDER.team(); codeDialog(x.email, x.inviteCode); }
+    catch (e) { toast(e.message, true); }
+  };
+  $('#main').querySelectorAll('[data-save]').forEach((b) => (b.onclick = async () => {
+    const m = r.staff[b.dataset.save];
+    try { await call('staff_save', { email: m.email, name: m.name, roles: picked(b.dataset.save) }); toast('حُفظت الصلاحيات'); RENDER.team(); } catch (e) { toast(e.message, true); }
+  }));
+  $('#main').querySelectorAll('[data-code]').forEach((b) => (b.onclick = async () => {
+    const m = r.staff[b.dataset.code];
+    if (!(await ask(`رمز جديد لـ ${m.email}؟ كلمة مروره الحالية ستتوقف فوراً.`))) return;
+    try { const x = await call('staff_invite', { email: m.email }); await RENDER.team(); codeDialog(x.email, x.inviteCode); } catch (e) { toast(e.message, true); }
+  }));
+  $('#main').querySelectorAll('[data-off]').forEach((b) => (b.onclick = async () => {
+    const m = r.staff[b.dataset.off];
+    if (!m.disabled && !(await ask(`إيقاف ${m.email}؟ يخرج من اللوحة فوراً.`))) return;
+    try { await call('staff_disable', { email: m.email, disabled: !m.disabled }); RENDER.team(); } catch (e) { toast(e.message, true); }
+  }));
+  $('#main').querySelectorAll('[data-fund]').forEach((b) => (b.onclick = async () => {
+    const m = r.staff[b.dataset.fund];
+    const v = await ask(`كم ${S.cur} ترسل من الاحتياطي إلى ${m.name || m.email} ليوزعها على اللاعبين؟`, true);
+    const amount = Number(v); if (!v) return; if (!Number.isInteger(amount) || amount <= 0) return toast('اكتب مبلغاً صحيحاً', true);
+    try { await call('treasury_grant', { userId: m.userId, amount, kind: 'gift', note: 'رصيد توزيع للبث المباشر', requestId: reqId('fund') }); toast('تمت التعبئة'); RENDER.team(); } catch (e) { toast(e.message, true); }
+  }));
+};
+
+// Audit
+RENDER.audit = async () => {
+  let cursor = null; const rows = [];
+  $('#main').innerHTML = `<h1>سجل العمليات</h1><p class="sub">كل عملية في المنصة مع من نفذها ولماذا. لا يمكن تعديل هذا السجل أو حذفه.</p><div id="ares"></div>
+    <button class="btn sec hide" id="amore" style="margin-top:12px">المزيد</button>`;
+  const more = async () => {
+    const r = await call('treasury_audit', cursor ? { cursor } : {});
+    rows.push(...r.entries); cursor = r.cursor;
+    $('#ares').innerHTML = auditTable(rows);
+    $('#amore').classList.toggle('hide', !cursor);
+  };
+  $('#amore').onclick = more; more();
+};
+
+// ───────────────────────── start ─────────────────────────
+$('#lServer').value = S.server; $('#lKey').value = S.key;
+$('#lFirst').onclick = () => setFirst(!first);
+fetch('config.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((c) => {
+  if (c && c.server) { $('#lServer').value = c.server; if (c.key) $('#lKey').value = c.key; }
+}).catch(() => {});
+$('#lBtn').onclick = login;
+$('#lDemo').onclick = () => { S.demo = true; boot(); }; $('#lPass').onkeydown = $('#lPass2').onkeydown = (e) => e.key === 'Enter' && login();
+$('#logout').onclick = logout; $('#logout2').onclick = logout;
+window.addEventListener('hashchange', () => S.me && go(location.hash.slice(1)));
+if (S.token) boot().catch(() => logout()); else logout();
+</script>
+<script>
+// Demo mode: sample data so the panel can be explored without a server. Nothing here is real.
+const DEMO = (() => {
+  const now = Date.now(), H = 3600e3;
+  const uid = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+  const names = ['zaid_iq', 'sara.k', 'omar77', 'ali_pubg', 'noor_cs', 'hasan8ball', 'mustafa51', 'reem_gamer', 'yousif_x', 'tiba.p'];
+  const users = names.map((u, i) => ({ userId: uid(i + 1), username: u, email: u.replace('.', '') + '@mail.com', coins: [1250, 480, 3200, 90, 760, 1500, 220, 40, 980, 610][i],
+    banned: i === 7, createdAt: new Date(now - (i + 1) * 30 * H).toISOString(), emailVerified: i !== 9, phone: i % 3 ? '' : '+9647700000' + i, trust: [100, 92, 85, 70, 100, 88, 64, 30, 95, 100][i] }));
+  const me = { userId: uid(999), username: 'rivalx_owner', email: 'haedirasso@gmail.com', staff: true, roles: ['owner'], coins: 5000 };
+  const content = {"currency":{"code":"UT","name_ar":"يو تي","name_en":"UT"},"feePercent":10,"banners":[{"image":"content/games/pubgm/background.jpg","title_ar":"تحدَّ أي لاعب في العالم","title_en":"Challenge anyone, anywhere","link":"game:pubgm"},{"image":"content/games/efootball/background.jpg","title_ar":"eFootball: تحدَّ خصمك على الملعب","title_en":"eFootball: beat your rival","link":"game:efootball"}],"games":[{"id":"pubgm","name_ar":"ببجي موبايل","name_en":"PUBG Mobile","type":"challenge","enabled":true,"icon":"content/games/pubgm/icon.png","poster":"content/games/pubgm/poster.jpg","banner":"content/games/pubgm/background.jpg","modes":[{"id":"tdm_1v1","name_ar":"مستودع 1 ضد 1","name_en":"TDM 1v1","players":2},{"id":"tdm_2v2","name_ar":"فريق 2 ضد 2","name_en":"TDM 2v2","players":4},{"id":"tdm_4v4","name_ar":"فريق 4 ضد 4","name_en":"TDM 4v4","players":8}],"stakes":[50,100,250,500,1000],"description_ar":"واجه لاعباً حقيقياً في ببجي موبايل على مبلغ تحدده أنت. المباراة تُلعب داخل ببجي، و RivalX تحجز المبلغ وتحكم بالنتيجة.","description_en":"Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.","العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.","Play Team Deathmatch with the player count you chose.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]},{"id":"cs2","name_ar":"كاونتر سترايك 2","name_en":"Counter-Strike 2","type":"challenge","enabled":true,"icon":"content/games/cs2/icon.png","poster":"content/games/cs2/poster.jpg","banner":"content/games/cs2/background.jpg","modes":[{"id":"duel_1v1","name_ar":"مواجهة 1 ضد 1","name_en":"Duel 1v1","players":2},{"id":"wingman_2v2","name_ar":"وينغمان 2 ضد 2","name_en":"Wingman 2v2","players":4},{"id":"comp_5v5","name_ar":"تنافسي 5 ضد 5","name_en":"Competitive 5v5","players":10}],"stakes":[50,100,250,500,1000],"description_ar":"تحدَّ لاعباً أو فريقاً في كاونتر سترايك 2 على الكمبيوتر. الأفضل يأخذ الجائزة.","description_en":"Challenge a player or a team in Counter-Strike 2 on PC. The better side takes the prize.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.","اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.","Agree on the map and number of rounds in the chat before you start.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]},{"id":"efootball","name_ar":"بيس موبايل eFootball","name_en":"eFootball","type":"challenge","enabled":true,"icon":"content/games/efootball/icon.png","poster":"content/games/efootball/poster.jpg","banner":"content/games/efootball/background.jpg","video":"content/games/efootball/video.mp4","modes":[{"id":"friendly_1v1","name_ar":"مباراة ودية 1 ضد 1","name_en":"Friendly match 1v1","players":2},{"id":"best_of_3","name_ar":"أفضل من 3","name_en":"Best of 3","players":2}],"stakes":[50,100,250,500,1000],"description_ar":"تحدَّ لاعباً حقيقياً في eFootball (بيس موبايل) على مبلغ تحدده أنت.","description_en":"Challenge a real player in eFootball.","steps_ar":[],"steps_en":[]},{"id":"cards51","name_ar":"ورق 51","name_en":"Cards 51","type":"challenge","enabled":true,"icon":"content/games/cards51/icon.png","poster":"content/games/cards51/poster.jpg","banner":"content/games/cards51/background.jpg","modes":[{"id":"duo_1v1","name_ar":"1 ضد 1","name_en":"1v1","players":2},{"id":"team_2v2","name_ar":"فريق 2 ضد 2","name_en":"Team 2v2","players":4}],"stakes":[50,100,250,500,1000],"description_ar":"لعبة 51 الشهيرة ضد لاعبين حقيقيين: نزّل أوراقك أولاً واربح الجولة.","description_en":"The classic 51 rummy against real players: lay down your cards first and win the round.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أنشئ طاولة خاصة في تطبيق 51 الذي تتفقان عليه، وأرسل رابط الطاولة أو رقمها في المحادثة.","اتفقا على عدد الجولات قبل البدء؛ صاحب أقل نقاط في النهاية هو الفائز.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Create a private table in the 51 app you agree on and share its link or number in the chat.","Agree on the number of rounds first; the lowest score at the end wins.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]}]};
+  let version = 'v1';
+  const walletOf = (u) => String(400000000 + parseInt(u.userId.slice(-4), 10) * 7919);
+  const walletUser = (id) => users.find((u) => walletOf(u) === String(id || '').replace(/\D/g, ''));
+  const policy = { p2p: true, perTransferMax: 1000, dailyMax: 3000, minAccountDays: 1 };
+  const vreqs = [
+    { key: 'v1', username: 'abbas_live', email: 'abbas.live@gmail.com', walletId: '731554208', platform: 'tiktok', link: 'https://www.tiktok.com/@abbas_live', followers: 840000, name: 'عباس', note: 'أقيم بطولات بيس أسبوعية', at: now - 1.2 * H, status: 'pending' },
+    { key: 'v2', username: 'noor_cs', email: 'noor@mail.com', walletId: '482913675', platform: 'youtube', link: '@noorcs', followers: 56000, name: '', note: '', at: now - 30 * H, status: 'approved' },
+  ];
+  const sales = { rate: 1000, minIqd: 10000, maxIqd: 5000000, methods: [
+    { id: 'zaincash', label: 'زين كاش', kind: 'transfer', number: '07700000000', name: 'RivalX', note: '', enabled: true },
+    { id: 'fib', label: 'FIB المصرف الأول', kind: 'transfer', number: '7000000000', name: 'RivalX', note: '', enabled: true },
+    { id: 'superqi', label: 'سوبر كي', kind: 'transfer', number: '7111111111', name: 'RivalX', note: '', enabled: true },
+    { id: 'asiacell', label: 'رصيد آسيا سيل', kind: 'card', number: '', name: '', note: 'كارت شحن آسيا سيل', enabled: true } ] };
+  const orders = [
+    { id: 'PO481204417', at: now - 0.4 * H, byName: 'streamer_abbas', email: 'abbas.live@gmail.com', method: 'zaincash', methodLabel: 'زين كاش', kind: 'transfer', payTo: '07700000000', iqd: 250000, rate: 1000, coins: 250000, ref: 'ZC88213045', phone: '07801112233', payer: 'عباس', photo: '', status: 'pending', note: '' },
+    { id: 'PO481100982', at: now - 28 * H, byName: 'streamer_abbas', email: 'abbas.live@gmail.com', method: 'asiacell', methodLabel: 'رصيد آسيا سيل', kind: 'card', payTo: '', iqd: 25000, rate: 1000, coins: 25000, ref: '84412093877120', phone: '', payer: '', photo: '', status: 'approved', note: '', resolvedBy: 'rivalx_owner', resolvedAt: now - 27 * H },
+  ];
+  const transfers = [
+    { tx: 'RX5180023417', kind: 'gift', at: now - 2 * H, amount: 500, note: 'فائز بث تيك توك', from: { username: 'streamer_abbas', walletId: '911204563' }, to: { username: 'zaid_iq', walletId: walletOf(users[0]) } },
+    { tx: 'RX5180019008', kind: 'transfer', at: now - 5 * H, amount: 120, note: 'مبروك', from: { username: 'sara.k', walletId: walletOf(users[1]) }, to: { username: 'omar77', walletId: walletOf(users[2]) } },
+    { tx: 'RX5179981265', kind: 'transfer', at: now - 26 * H, amount: 300, note: '', from: { username: 'omar77', walletId: walletOf(users[2]) }, to: { username: 'noor_cs', walletId: walletOf(users[4]) } },
+  ];
+  const ch = (n, game, a, b, stake, status, extra) => Object.assign({ id: 'ch-' + n, game, mode: '', stake, prize: stake * 2 - stake * 2 / 10, status,
+    creator: { userId: users[a].userId, username: users[a].username }, opponent: b == null ? null : { userId: users[b].userId, username: users[b].username },
+    createdAt: now - n * 2.3 * H, reports: null, winnerId: null, resolvedBy: null }, extra || {});
+  const challenges = [
+    ch(1, 'pubgm', 0, 3, 250, 'disputed', { reports: { [uid(1)]: { winnerId: uid(1), note: 'فزت 10-7 في المستودع، الصورة مرفقة' , evidenceUrl: 'https://example.com/shot1.jpg' }, [uid(4)]: { winnerId: uid(4), note: 'الخصم خرج من الغرفة قبل النهاية' } } }),
+    ch(2, 'cs2', 4, 8, 500, 'live'), ch(3, 'efootball', 5, 1, 100, 'live'), ch(4, 'cards51', 6, null, 50, 'open'), ch(5, 'pubgm', 2, null, 1000, 'open'),
+    ch(6, 'efootball', 5, 2, 100, 'resolved', { winnerId: uid(6), resolvedBy: 'players' }), ch(7, 'cs2', 4, 0, 250, 'resolved', { winnerId: uid(5), resolvedBy: 'referee' }),
+    ch(8, 'cards51', 6, 9, 50, 'void', { resolvedBy: 'referee' }),
+  ];
+  const wdset = { enabled: true, minIqd: 5000, maxIqd: 1000000, dailyMax: 2000000, minAccountDays: 0, methods: [{ id: 'zaincash', label: 'زين كاش', enabled: true }, { id: 'superqi', label: 'سوبر كي', enabled: true }, { id: 'fib', label: 'FIB المصرف الأول', enabled: true }] };
+  const wds = [{ id: 'WD481920337', at: Date.now() - 50 * 60000, byName: 'haider_77', email: 'haider@example.com', amount: 25000, method: 'zaincash', methodLabel: 'زين كاش', account: '07801234567', name: 'حيدر علي', status: 'pending', balanceNow: 41000, note: '', payRef: '' },
+    { id: 'WD118230045', at: Date.now() - 26 * 3600000, byName: 'zahraa.k', email: 'z@example.com', amount: 10000, method: 'superqi', methodLabel: 'سوبر كي', account: '07711112222', name: 'زهراء كريم', status: 'paid', payRef: 'SQ55120', resolvedBy: 'owner', resolvedAt: Date.now() - 25 * 3600000, balanceNow: 3000, note: '' }];
+  const bank = { supply: 1000000, reserve: 0, escrow: 0, feesTotal: 1180, grantedTotal: 14200, returnedTotal: 300, soldTotal: 25000, soldIqd: 25000 };
+  const audit = [
+    { at: now - 70 * H, kind: 'mint', amount: 1000000, note: 'رصيد الموسم الأول', byName: 'rivalx_owner' },
+    { at: now - 50 * H, kind: 'distributor_gift', username: 'zaid_iq', amount: 500, note: 'فائز بث تيك توك', byName: 'streamer_abbas' },
+    { at: now - 30 * H, kind: 'award', username: 'omar77', amount: 2000, note: 'بطل بطولة ببجي الأسبوعية', byName: 'rivalx_owner' },
+    { at: now - 20 * H, kind: 'gift', username: 'sara.k', amount: 300, note: 'هدية عيد', byName: 'treasury_ahmed' },
+    { at: now - 9 * H, kind: 'correction', username: 'ali_pubg', amount: -300, note: 'أُرسلت مرتين بالخطأ', byName: 'treasury_ahmed' },
+    { at: now - 5 * H, kind: 'ban', username: 'reem_gamer', note: 'غش: لقطة شاشة معدلة', byName: 'ref_karrar' },
+    { at: now - 2 * H, kind: 'content', note: 'content updated (4 games)', byName: 'rivalx_owner' },
+  ].reverse();
+  const team = [
+    { email: 'haedirasso@gmail.com', name: 'المالك', roles: ['owner'], active: true, disabled: false, userId: uid(900), coins: 0 },
+    { email: 'ahmed@rivalx.app', name: 'أحمد — الخزينة', roles: ['treasurer'], active: true, disabled: false, userId: uid(901), coins: 0 },
+    { email: 'karrar@rivalx.app', name: 'كرار — حكم', roles: ['referee'], active: true, disabled: false, userId: uid(902), coins: 0 },
+    { email: 'abbas.live@gmail.com', name: 'عباس — بث تيك توك', roles: ['distributor'], active: true, disabled: false, userId: uid(903), coins: 4200 },
+    { email: 'lina@rivalx.app', name: 'لينا — المحتوى', roles: ['content'], active: false, disabled: false, userId: '', coins: 0 },
+  ];
+  const code = () => Math.random().toString(36).slice(2, 6).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+  const recount = () => {
+    bank.escrow = challenges.filter((c) => c.status === 'live' || c.status === 'disputed').reduce((s, c) => s + c.stake * 2, 0) + challenges.filter((c) => c.status === 'open').reduce((s, c) => s + c.stake, 0);
+    const circ = users.reduce((s, u) => s + u.coins, 0) + me.coins + team.reduce((s, m) => s + m.coins, 0);
+    bank.reserve = bank.supply - bank.escrow - circ;
+    return Object.assign({}, bank, { circulating: circ, balanced: true, difference: 0, accounts: users.length + 1 });
+  };
+  const log = (e) => audit.unshift(Object.assign({ at: Date.now(), byName: me.username }, e));
+  const find = (q) => users.find((u) => u.userId === q || u.username === q || u.email === q);
+  const fail = (m) => { throw new Error(translate(m)); };
+  const api = {
+    admin_me: () => me,
+    content_get: () => ({ content: JSON.parse(JSON.stringify(content)), version }),
+    content_set: (b) => { if (!/^[A-Z]{2,5}$/.test(b.content.currency.code)) fail('currency code: 2-5 capital letters, e.g. UT'); Object.assign(content, JSON.parse(JSON.stringify(b.content))); version = 'v' + (Number(version.slice(1)) + 1); log({ kind: 'content', note: 'content updated (' + content.games.length + ' games)' }); return { version }; },
+    admin_overview: () => {
+      const c = {}; challenges.forEach((x) => (c[x.status] = (c[x.status] || 0) + 1));
+      return { bank: recount(), users: { total: users.length, today: 2, banned: users.filter((u) => u.banned).length }, challenges: c, liveMatches: 0, recent: audit.slice(0, 10) };
+    },
+    bank_status: () => recount(),
+    bank_integrity: () => ({ ok: true, bank: recount(), accountsChecked: users.length + team.length + 1, badWallets: [], chain: { entries: audit.length, legacy: 0, intact: true, broken: null }, ms: 38 }),
+    bank_mint: (b) => { bank.supply += b.amount; log({ kind: 'mint', amount: b.amount, note: b.note }); return {}; },
+    admin_user_search: (b) => { const q = (b.query || '').toLowerCase(); return { users: users.filter((u) => !q || u.username.includes(q) || u.email.includes(q) || u.userId.includes(q)) }; },
+    admin_user_get: (b) => {
+      const u = find(b.query) || fail('no account');
+      const mine = challenges.filter((c) => c.creator.userId === u.userId || (c.opponent && c.opponent.userId === u.userId));
+      return Object.assign({}, u, { walletId: walletOf(u), roles: [], verified: true, ledgerEntries: 4 + (u.coins % 7), ledgerSum: u.coins, challenges: mine,
+        recent: [{ reason: 'gift', note: 'هدية بث مباشر', by: 'streamer_abbas', amount: 300, at: now - 40 * H }, { reason: 'escrow', amount: -100, at: now - 20 * H }, { reason: 'prize', amount: 180, at: now - 19 * H }] });
+    },
+    treasury_grant: (b) => {
+      const u = find(b.userId) || team.find((m) => m.userId === b.userId); if (b.amount < 0 && u.coins + b.amount < 0) fail('does not have that many');
+      if (b.amount > recount().reserve) fail('reserve does not have'); if ((b.note || '').length < 3) fail('note explaining');
+      u.coins += b.amount; log({ kind: b.kind, username: u.username || u.email, amount: b.amount, note: b.note }); return { entry: { balanceAfter: u.coins } };
+    },
+    admin_verify_list: (b) => ({ requests: vreqs.filter((x) => !b.status || x.status === b.status), pending: vreqs.filter((x) => x.status === 'pending').length }),
+    admin_verify_resolve: (b) => { const x = vreqs.find((y) => y.key === b.key); x.status = b.approve ? 'approved' : 'rejected'; x.resolveNote = b.note || ''; return { ok: true }; },
+    admin_creator_set: (b) => { const u = find(b.userId); u.creator = b.on; return { ok: true, creator: b.on }; },
+    admin_user_ban: (b) => { const u = find(b.userId); u.banned = b.banned; log({ kind: b.banned ? 'ban' : 'unban', username: u.username, note: b.note }); return {}; },
+    admin_challenges: (b) => ({ challenges: challenges.filter((c) => (!b.status || c.status === b.status) && (!b.game || c.game === b.game) && (!b.query || c.id.includes(b.query) || c.creator.username.includes(b.query) || (c.opponent && c.opponent.username.includes(b.query)))) }),
+    challenge_get: (b) => challenges.find((c) => c.id === b.id),
+    admin_resolve: (b) => {
+      const c = challenges.find((x) => x.id === b.id);
+      if (b.winnerId === 'void') { c.status = 'void'; [c.creator, c.opponent].forEach((p) => p && (find(p.userId).coins += c.stake)); }
+      else { c.status = 'resolved'; c.winnerId = b.winnerId; find(b.winnerId).coins += c.prize; bank.feesTotal += c.stake * 2 - c.prize; }
+      c.resolvedBy = 'referee'; return {};
+    },
+    admin_matches: () => ({ matches: [] }),
+    gift_send: (b) => { const u = find(b.to) || walletUser(b.to) || fail('no account'); if (b.amount > me.coins) fail('not enough coins'); me.coins -= b.amount; u.coins += b.amount; log({ kind: 'distributor_gift', username: u.username, amount: b.amount, note: b.note });
+      const x = { tx: 'RX' + String(Date.now()).slice(-10), kind: 'gift', at: Date.now(), amount: b.amount, note: b.note, from: { username: me.username, walletId: '100200300' }, to: { username: u.username, walletId: walletOf(u) } }; transfers.unshift(x); return { receipt: x }; },
+    wallet_lookup: (b) => { const u = walletUser(b.walletId) || fail('w_not_found'); return { walletId: walletOf(u), username: u.username, avatar: '', verified: u.emailVerified }; },
+    admin_wallet_policy: (b) => { if (b.set) Object.assign(policy, b.set); return policy; },
+    admin_transfers: (b) => ({ items: transfers.filter((x) => !b.q || JSON.stringify(x).toLowerCase().includes(b.q.toLowerCase())) }),
+    admin_wallet_freeze: (b) => ({ ok: true, frozen: b.frozen }),
+    sales_info: () => ({ rate: sales.rate, minIqd: sales.minIqd, maxIqd: sales.maxIqd, methods: sales.methods.filter((m) => m.enabled && (m.number || m.kind === 'card')) }),
+    admin_sales_settings: (b) => { if (b.set) Object.assign(sales, b.set); return sales; },
+    purchase_submit: (b) => { const m = sales.methods.find((x) => x.id === b.method); const o = { id: 'PO' + String(Date.now()).slice(-9), at: Date.now(), byName: me.username, method: b.method, methodLabel: m.label, kind: m.kind, payTo: m.number, iqd: b.iqd, rate: sales.rate, coins: Math.floor(b.iqd * sales.rate / 1000), ref: b.ref, phone: b.phone, payer: b.payer, photo: b.photo, status: 'pending', note: '' }; orders.unshift(o); return o; },
+    purchase_mine: () => ({ orders }),
+    admin_sales: (b) => ({ orders: orders.filter((o) => !b.status || o.status === b.status), pending: orders.filter((o) => o.status === 'pending').length }),
+    admin_sale_get: (b) => orders.find((o) => o.id === b.id),
+    admin_withdrawals: (b) => ({ orders: wds.filter((o) => !b.status || o.status === b.status), pending: wds.filter((o) => o.status === 'pending').length, pendingIqd: wds.filter((o) => o.status === 'pending').reduce((a, o) => a + o.amount, 0) }),
+    admin_withdraw_resolve: (b) => { const o = wds.find((x) => x.id === b.id); o.status = b.paid ? 'paid' : 'rejected'; o.payRef = b.payRef || ''; o.note = b.note || ''; o.resolvedBy = me.username; o.resolvedAt = Date.now(); return o; },
+    admin_withdraw_settings: (b) => { if (b.set) Object.assign(wdset, b.set); return wdset; },
+    admin_sale_resolve: (b) => { const o = orders.find((x) => x.id === b.id); o.status = b.approve ? 'approved' : 'rejected'; o.note = b.note || ''; o.resolvedBy = me.username; o.resolvedAt = Date.now(); if (b.approve) me.coins += o.coins; return o; },
+    staff_list: () => ({ staff: team, roles: ['owner', 'treasurer', 'referee', 'distributor', 'content'] }),
+    staff_save: (b) => { if (!b.roles.length) fail('choose at least one role'); let m = team.find((x) => x.email === b.email); let c = '';
+      if (!m) { m = { email: b.email, name: b.name, roles: b.roles, active: false, disabled: false, userId: '', coins: 0 }; team.push(m); c = code(); } else m.roles = b.roles;
+      log({ kind: 'staff', note: 'added ' + b.email }); return { email: b.email, inviteCode: c }; },
+    staff_invite: (b) => { const m = team.find((x) => x.email === b.email); m.active = false; return { email: b.email, inviteCode: code() }; },
+    staff_disable: (b) => { const m = team.find((x) => x.email === b.email); m.disabled = b.disabled; return {}; },
+    treasury_audit: () => ({ entries: audit, cursor: null }),
+  };
+  return { call: async (id, body) => { await new Promise((r) => setTimeout(r, 120)); if (!api[id]) throw new Error('غير متاح في العرض التجريبي'); return JSON.parse(JSON.stringify(api[id](body))); } };
+})();
+</script>
+</body>
+</html>

@@ -50,6 +50,8 @@ if [ ! -f .env ]; then
   } > .env
 fi
 chmod 600 .env
+# the key that signs every money movement and keys wallet PINs (made once, never changed)
+grep -q '^RIVALX_LEDGER_KEY=.\+' .env || { sed -i '/^RIVALX_LEDGER_KEY=/d' .env; echo "RIVALX_LEDGER_KEY=$(openssl rand -hex 32)" >> .env; }
 sed -i '/^SERVER_KEY=/d;/^DOMAIN=/d' .env
 echo "SERVER_KEY=$SERVER_KEY" >> .env
 echo "DOMAIN=$DOMAIN" >> .env

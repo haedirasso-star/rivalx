@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
+import '../core/remote.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import 'common.dart';
@@ -33,7 +34,7 @@ class _PromoVideoState extends State<PromoVideo> {
   }
 
   Future<void> _start() async {
-    final c = VideoPlayerController.networkUrl(Uri.parse(widget.url), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+    final c = VideoPlayerController.networkUrl(Uri.parse(RemoteConfig.mediaUrl(widget.url)), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
     _c = c;
     try {
       await c.initialize();
@@ -383,7 +384,7 @@ class GalleryViewer extends StatelessWidget {
           controller: page,
           itemCount: items.length,
           itemBuilder: (_, i) => Stack(fit: StackFit.expand, children: [
-            InteractiveViewer(minScale: 1, maxScale: 4, child: Center(child: Image.network(items[i].url, fit: BoxFit.contain))),
+            InteractiveViewer(minScale: 1, maxScale: 4, child: Center(child: Image.network(RemoteConfig.mediaUrl(items[i].url), fit: BoxFit.contain))),
             if (items[i].caption.isNotEmpty)
               Positioned(left: 20, right: 20, bottom: 40, child: Text(items[i].caption, textAlign: TextAlign.center, style: RxText.display(20))),
           ]),

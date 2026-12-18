@@ -2,6 +2,8 @@
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 
 function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, initializer: nkruntime.Initializer) {
+  bankSetKey(nk, ctx.env);
+  if (!ctx.env || !ctx.env['RIVALX_LEDGER_KEY']) logger.warn('RIVALX_LEDGER_KEY is not set: money movements are not signed');
   rxEnsureLeaderboards(nk, logger);
   lvEnsureBoards(nk, logger);
 
@@ -39,6 +41,13 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('admin_sale_get', rpcAdminSaleGet);
   initializer.registerRpc('admin_sale_resolve', rpcAdminSaleResolve);
   initializer.registerRpc('admin_sales_settings', rpcAdminSalesSettings);
+  initializer.registerRpc('withdraw_info', rpcWithdrawInfo);
+  initializer.registerRpc('withdraw_submit', rpcWithdrawSubmit);
+  initializer.registerRpc('withdraw_mine', rpcWithdrawMine);
+  initializer.registerRpc('withdraw_cancel', rpcWithdrawCancel);
+  initializer.registerRpc('admin_withdrawals', rpcAdminWithdrawals);
+  initializer.registerRpc('admin_withdraw_resolve', rpcAdminWithdrawResolve);
+  initializer.registerRpc('admin_withdraw_settings', rpcAdminWithdrawSettings);
   initializer.registerRpc('leaderboard', rpcLeaderboard);
   initializer.registerRpc('matches_live', rpcMatchesLive);
   initializer.registerRpc('support_callback', rpcSupportCallback);

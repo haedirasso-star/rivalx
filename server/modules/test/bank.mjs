@@ -106,7 +106,7 @@ ok('overview: bank totals, users, challenges by status, recent actions');
 
 console.log('Content');
 const c0 = await rpc(P, 'content_get');
-assert.strictEqual(c0.content.currency.code, 'UT');
+assert.strictEqual(c0.content.currency.code, 'IQD');
 assert(c0.content.games.some((g) => g.id === 'pubgm' && g.modes.length >= 1));
 assert.match((await call(P, 'content_set', { content: c0.content })).body.message, /contents only/);
 const bad = JSON.parse(JSON.stringify(c0.content));

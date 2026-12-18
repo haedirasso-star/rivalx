@@ -10,7 +10,7 @@ on:
 concurrency: deploy-server
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 env:
@@ -78,8 +78,11 @@ jobs:
           curl -fsS --max-time 15 "https://$RIVALX_DOMAIN/healthcheck"
           echo "::notice::RivalX server is live at https://$RIVALX_DOMAIN"
 
-      - name: Build the app for this server
+      - name: Point the installed apps at this server (online settings, no new build)
         if: steps.check.outputs.ready == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run app.yml -R "$GITHUB_REPOSITORY" -f host="$RIVALX_DOMAIN"
+        run: |
+          git clone -q --depth 1 -b config "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" /tmp/cfg
+          cd /tmp/cfg
+          jq --arg s "https://$RIVALX_DOMAIN" --arg k "$RX_SERVER_KEY" '.server = $s | .key = $k' app.json > a.tmp && mv a.tmp app.json
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qam "server: $RIVALX_DOMAIN" || echo "already set"
+          git push -q origin config

@@ -292,7 +292,8 @@ const VIEWS = [
   { id: 'matches', label: 'المباريات الجارية', icon: '▶', show: () => has('referee') },
   { id: 'bank', label: 'البنك والعملة', icon: '◈', show: () => true },
   { id: 'gift', label: 'إرسال هدية', icon: '✦', show: () => has('distributor') },
-  { id: 'sales', label: 'طلبات الشراء والدفع', icon: '₪', show: () => has('treasurer') },
+  { id: 'sales', label: 'طلبات الإيداع', icon: '₪', show: () => has('treasurer') },
+  { id: 'withdraw', label: 'طلبات السحب', icon: '⇩', show: () => has('treasurer') },
   { id: 'verify', label: 'طلبات التوثيق', icon: '✓', show: () => has('treasurer') },
   { id: 'transfers', label: 'التحويلات والمحافظ', icon: '⇄', show: () => has('treasurer') },
   { id: 'content', label: 'المحتوى والصور', icon: '▦', show: () => has('content') },
@@ -304,11 +305,12 @@ const ROLE_AR = { owner: 'المالك', treasurer: 'الخزينة', referee: '
 async function boot() {
   S.me = await call('admin_me'); $('#toast').style.display = 'none';
   if (!S.me.roles.length) { toast('هذا الحساب ليس له دور في الإدارة', true); logout(); return; }
-  try { const c = await call('content_get'); S.content = c.content; S.contentVersion = c.version; S.cur = c.content.currency?.code || 'UT'; } catch (_) {}
+  try { const c = await call('content_get'); S.content = c.content; S.contentVersion = c.version; } catch (_) {}
+  S.cur = 'د.ع'; // the balance is Iraqi dinars
   $('#loginView').classList.add('hide'); $('#appView').classList.remove('hide');
   $('#whoName').textContent = S.me.email || S.me.username;
   $('#whoRoles').textContent = S.me.roles.map((r) => ROLE_AR[r] || r).join(' · ') + (S.demo ? ' · عرض تجريبي' : '');
-  $('#nav').innerHTML = VIEWS.filter((v) => v.show()).map((v) => `<button data-v="${v.id}"><span>${v.icon}</span>${v.label}${v.id === 'sales' ? '<b id="salesBadge" class="navcount" hidden></b>' : ''}${v.id === 'verify' ? '<b id="verifyBadge" class="navcount" hidden></b>' : ''}</button>`).join('');
+  $('#nav').innerHTML = VIEWS.filter((v) => v.show()).map((v) => `<button data-v="${v.id}"><span>${v.icon}</span>${v.label}${v.id === 'sales' ? '<b id="salesBadge" class="navcount" hidden></b>' : ''}${v.id === 'verify' ? '<b id="verifyBadge" class="navcount" hidden></b>' : ''}${v.id === 'withdraw' ? '<b id="wdBadge" class="navcount" hidden></b>' : ''}</button>`).join('');
   if (has('treasurer')) watchSales();
   $('#nav').onclick = (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
   go(location.hash.slice(1) || 'overview');
@@ -330,7 +332,7 @@ const coin = (n, signed) => `<span class="mono ltr">${signed && n > 0 ? '+' : ''
 const STATUS_AR = { open: 'بانتظار خصم', live: 'جارية', disputed: 'نزاع', resolved: 'منتهية', cancelled: 'ملغاة', void: 'أعيدت' };
 const STATUS_CLS = { live: 'gold', disputed: 'bad', resolved: 'ok' };
 const KIND_AR = { mint: 'سكّ عملة', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', distributor_gift: 'هدية موزع', ban: 'حظر', unban: 'فك حظر', roles: 'أدوار', content: 'محتوى' };
-const REASON_AR = { gift: 'هدية', award: 'جائزة', correction: 'تصحيح', escrow: 'حجز', prize: 'جائزة مباراة', refund_cancel: 'استرداد', refund_void: 'استرداد', refund_referee: 'استرداد حكم', refund_no_show: 'استرداد', mint: 'سكّ' };
+const REASON_AR = { purchase: 'إيداع', withdraw_hold: 'طلب سحب (محجوز)', withdraw_paid: 'سحب مدفوع', withdraw_reject: 'سحب مرفوض: أعيد', withdraw_cancel: 'سحب ملغى: أعيد', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', escrow: 'حجز', prize: 'جائزة مباراة', refund_cancel: 'استرداد', refund_void: 'استرداد', refund_referee: 'استرداد حكم', refund_no_show: 'استرداد', mint: 'سكّ' };
 const gameName = (id) => (S.content?.games || []).find((g) => g.id === id)?.name_ar || id;
 
 // ───────────────────────── views ─────────────────────────
@@ -346,9 +348,10 @@ RENDER.overview = async () => {
       <div class="card"><div class="k">الاحتياطي (عند المنصة)</div><div class="v">${fmt(b.reserve)}<small>${esc(S.cur)}</small></div></div>
       <div class="card"><div class="k">عند اللاعبين</div><div class="v">${fmt(b.circulating)}<small>${esc(S.cur)}</small></div></div>
       <div class="card"><div class="k">محجوز في التحديات</div><div class="v">${fmt(b.escrow)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">محجوز لطلبات السحب</div><div class="v">${fmt(b.payout || 0)}<small>${esc(S.cur)}</small></div></div>
     </div>
     <div class="card" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-      <div class="eq">${fmt(b.supply)} = ${fmt(b.reserve)} + ${fmt(b.escrow)} + ${fmt(b.circulating)}</div>
+      <div class="eq">${fmt(b.supply)} = ${fmt(b.reserve)} + ${fmt(b.escrow)} + ${fmt(b.payout || 0)} + ${fmt(b.circulating)}</div>
       ${b.balanced ? '<span class="badge ok">✓ الحسابات متطابقة</span>' : `<span class="badge bad">✗ فرق ${fmt(b.difference)} — راجع السجل فوراً</span>`}
     </div>
     <div class="grid g4" style="margin-top:12px">
@@ -541,12 +544,13 @@ RENDER.bank = async () => {
   const b = await call('bank_status');
   $('#main').innerHTML = `
     <h1>البنك والعملة</h1><p class="sub">العملة <b>${esc(S.cur)}</b> كميتها ثابتة: تُسكّ مرة في الاحتياطي ثم تتنقل فقط. لا شيء يُصنع من لا شيء.</p>
-    <div class="card"><div class="eq">المسكوك ${fmt(b.supply)} = الاحتياطي ${fmt(b.reserve)} + المحجوز ${fmt(b.escrow)} + عند اللاعبين ${fmt(b.circulating)}</div>
+    <div class="card"><div class="eq">المسكوك ${fmt(b.supply)} = الاحتياطي ${fmt(b.reserve)} + المحجوز ${fmt(b.escrow)} + السحب المعلّق ${fmt(b.payout || 0)} + عند اللاعبين ${fmt(b.circulating)}</div>
       <div style="text-align:center">${b.balanced ? '<span class="badge ok">✓ متطابق</span>' : `<span class="badge bad">✗ فرق ${fmt(b.difference)}</span>`}</div></div>
     <div class="grid g3" style="margin-top:12px">
       <div class="card"><div class="k">الاحتياطي المتاح للإرسال</div><div class="v">${fmt(b.reserve)}<small>${esc(S.cur)}</small></div></div>
       <div class="card"><div class="k">رجعت للاحتياطي كرسوم</div><div class="v">${fmt(b.feesTotal)}<small>${esc(S.cur)}</small></div></div>
       <div class="card"><div class="k">رجعت بالتصحيح</div><div class="v">${fmt(b.returnedTotal)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">دُفعت للاعبين (سحب)</div><div class="v">${fmt(b.paidOutTotal || 0)}<small>${esc(S.cur)}</small></div></div>
     </div>
     <h2>فحص النزاهة</h2>
     <div class="card"><p class="muted" style="margin-top:0">يفحص ثلاثة أشياء: معادلة البنك، ورصيد كل حساب مقابل سجل حركاته، وسلسلة سجل العمليات (كل عملية مختومة ببصمة العملية التي قبلها، فأي تعديل أو حذف ولو مباشرة في قاعدة البيانات يكسر السلسلة).</p>
@@ -725,7 +729,7 @@ function salesErr(m) {
 }
 
 // new orders: a number on the menu and a short "cash" sound
-let _salesSeen = -1;
+let _salesSeen = -1, _wdSeen = -1;
 function watchSales() {
   clearInterval(watchSales._t);
   const tick = async () => {
@@ -733,8 +737,14 @@ function watchSales() {
       const r = await call('admin_sales', { status: 'pending' });
       const b = $('#salesBadge'); if (b) { b.textContent = r.pending; b.hidden = !r.pending; }
       try { const v = await call('admin_verify_list', { status: 'pending' }); const vb = $('#verifyBadge'); if (vb) { vb.textContent = v.pending; vb.hidden = !v.pending; } } catch (_) {}
-      if (_salesSeen >= 0 && r.pending > _salesSeen) { cashSound(); toast('طلب شراء جديد بانتظار التحقق'); }
+      if (_salesSeen >= 0 && r.pending > _salesSeen) { cashSound(); toast('طلب إيداع جديد بانتظار التحقق'); }
       _salesSeen = r.pending;
+    } catch (_) {}
+    try {
+      const w = await call('admin_withdrawals', { status: 'pending' });
+      const wb = $('#wdBadge'); if (wb) { wb.textContent = w.pending; wb.hidden = !w.pending; }
+      if (_wdSeen >= 0 && w.pending > _wdSeen) { cashSound(); toast('طلب سحب جديد بانتظار التحويل'); }
+      _wdSeen = w.pending;
     } catch (_) {}
   };
   tick(); watchSales._t = setInterval(tick, 30000);
@@ -751,7 +761,7 @@ function cashSound() {
 RENDER.sales = async () => {
   let st = 'pending';
   $('#main').innerHTML = `
-    <h1>طلبات الشراء والدفع</h1><p class="sub">المشاهير يشترون الرصيد من التطبيق، وتصل طلباتهم هنا. اجعل اللاعب مشهوراً من صفحته في المستخدمين. تأكد أن المبلغ وصل فعلاً إلى حسابك قبل القبول؛ القبول يشحن رصيدهم من الاحتياطي مرة واحدة.</p>
+    <h1>طلبات الإيداع</h1><p class="sub">كل لاعب موثّق البريد يستطيع الإيداع من محفظة التطبيق، وتصل طلباته هنا. تأكد أن المبلغ وصل فعلاً إلى حسابك قبل القبول؛ القبول يضيف المبلغ لرصيده من الاحتياطي مرة واحدة.</p>
     <div class="row" style="gap:8px">${Object.keys(ORDER_AR).filter((k) => k !== 'approving').map((k) => `<button class="btn ${k === st ? '' : 'ghost'}" data-st="${k}">${ORDER_AR[k][0]}</button>`).join('')}<button class="btn ghost" data-st="">الكل</button></div>
     <div id="sl" style="margin-top:12px"></div>
     <h2 style="margin-top:28px">أرقام الدفع والسعر</h2><div id="sset"></div>`;
@@ -759,7 +769,7 @@ RENDER.sales = async () => {
     $('#main').querySelectorAll('[data-st]').forEach((b) => b.classList.toggle('ghost', b.dataset.st !== st));
     const r = await call('admin_sales', { status: st });
     const list = r.orders || [];
-    $('#sl').innerHTML = list.length ? `<div class="card"><table><thead><tr><th>الطلب</th><th>المشهور</th><th>الطريقة</th><th>رقم العملية / الكارت</th><th>دينار</th><th>رصيد</th><th>الحالة</th><th>الوقت</th></tr></thead><tbody>
+    $('#sl').innerHTML = list.length ? `<div class="card"><table><thead><tr><th>الطلب</th><th>اللاعب</th><th>الطريقة</th><th>رقم العملية / الكارت</th><th>دينار</th><th>رصيد</th><th>الحالة</th><th>الوقت</th></tr></thead><tbody>
       ${list.map((o) => `<tr data-o="${esc(o.id)}" style="cursor:pointer"><td class="mono ltr">${esc(o.id)}</td><td class="ltr">${esc(o.byName)}${o.phone ? `<div class="muted mono">${esc(o.phone)}</div>` : ''}</td><td>${esc(o.methodLabel)}</td>
         <td class="mono ltr">${esc(o.ref)}</td><td class="mono ltr">${fmt(o.iqd)}</td><td class="mono ltr"><b>${fmt(o.coins)}</b></td><td>${orderBadge(o.status)}</td><td class="mono ltr muted">${when(o.at)}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="card"><p class="muted">لا توجد طلبات.</p></div>';
@@ -776,7 +786,7 @@ async function orderDrawer(id, after) {
   const img = o.photo ? `<img src="data:image/${o.photo.startsWith('/9j/') ? 'jpeg' : 'png'};base64,${o.photo}" style="max-width:100%;border-radius:10px;margin:10px 0">` : '<p class="muted">لا توجد صورة.</p>';
   $('#drawerBody').innerHTML = `<h2 class="mono ltr">${esc(o.id)}</h2>${orderBadge(o.status)}
     <table style="margin-top:12px"><tbody>
-      <tr><td class="muted">المشهور</td><td class="ltr">${esc(o.byName)} · ${esc(o.email || '')}</td></tr>
+      <tr><td class="muted">اللاعب</td><td class="ltr">${esc(o.byName)} · ${esc(o.email || '')}</td></tr>
       <tr><td class="muted">الطريقة</td><td>${esc(o.methodLabel)}${o.payTo ? ` → <span class="mono ltr">${esc(o.payTo)}</span>` : ''}</td></tr>
       <tr><td class="muted">${o.kind === 'card' ? 'رقم الكارت' : 'رقم العملية'}</td><td class="mono ltr"><b>${esc(o.ref)}</b></td></tr>
       <tr><td class="muted">المبلغ</td><td class="mono ltr">${fmt(o.iqd)} IQD</td></tr>
@@ -793,7 +803,7 @@ async function orderDrawer(id, after) {
     try { await call('admin_sale_resolve', { id: o.id, approve: true }); toast('تم الشحن'); closeDrawer?.(); after(); watchSales(); } catch (e) { toast(salesErr(e.message || e), true); }
   };
   $('#ono').onclick = async () => {
-    const why = await ask('سبب الرفض (يظهر للمشهور):', true); if (!why) return;
+    const why = await ask('سبب الرفض (يظهر للاعب):', true); if (!why) return;
     try { await call('admin_sale_resolve', { id: o.id, approve: false, note: why }); toast('رُفض الطلب'); closeDrawer?.(); after(); watchSales(); } catch (e) { toast(e.message || e, true); }
   };
 }
@@ -832,6 +842,82 @@ async function salesSettings() {
     };
   };
   draw();
+}
+
+// ───── withdrawals ─────
+const WD_AR = { pending: ['بانتظار التحويل', ''], paid: ['تم التحويل', 'ok'], rejected: ['مرفوض', 'bad'], cancelled: ['ألغاه اللاعب', ''] };
+const wdBadge = (st) => `<span class="pill ${(WD_AR[st] || ['', ''])[1]}">${esc((WD_AR[st] || [st])[0])}</span>`;
+RENDER.withdraw = async () => {
+  let st = 'pending';
+  $('#main').innerHTML = `
+    <h1>طلبات السحب</h1><p class="sub">اللاعب يطلب السحب من المحفظة ويُحجز المبلغ من رصيده فوراً. حوّل له المبلغ على الرقم المكتوب ثم اضغط «تم التحويل» واكتب رقم الحوالة. الرفض يعيد المبلغ لرصيده.</p>
+    <div class="row" style="gap:8px">${Object.keys(WD_AR).map((k) => `<button class="btn ${k === st ? '' : 'ghost'}" data-st="${k}">${WD_AR[k][0]}</button>`).join('')}<button class="btn ghost" data-st="">الكل</button></div>
+    <div id="wl" style="margin-top:12px"></div>
+    <h2 style="margin-top:28px">إعدادات السحب</h2><div id="wset"></div>`;
+  const load = async () => {
+    $('#main').querySelectorAll('[data-st]').forEach((b) => b.classList.toggle('ghost', b.dataset.st !== st));
+    const r = await call('admin_withdrawals', { status: st });
+    const list = r.orders || [];
+    const head = st === 'pending' && r.pending ? `<div class="card accent" style="margin-bottom:10px">${r.pending} طلب بانتظار التحويل · المجموع ${coin(r.pendingIqd || 0)}</div>` : '';
+    $('#wl').innerHTML = head + (list.length ? `<div class="card"><table><thead><tr><th>الطلب</th><th>اللاعب</th><th>الطريقة</th><th>الرقم</th><th>الاسم</th><th>المبلغ</th><th>الحالة</th><th>الوقت</th></tr></thead><tbody>
+      ${list.map((o) => `<tr data-o="${esc(o.id)}" style="cursor:pointer"><td class="mono ltr">${esc(o.id)}</td><td class="ltr">${esc(o.byName)}</td><td>${esc(o.methodLabel)}</td>
+        <td class="mono ltr">${esc(o.account)}</td><td>${esc(o.name)}</td><td class="mono ltr"><b>${fmt(o.amount)}</b></td><td>${wdBadge(o.status)}</td><td class="mono ltr muted">${when(o.at)}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="card"><p class="muted">لا توجد طلبات.</p></div>');
+    $('#wl').onclick = (e) => { const tr = e.target.closest('tr[data-o]'); if (tr) wdDrawer(list.find((x) => x.id === tr.dataset.o), load); };
+  };
+  $('#main').querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => { st = b.dataset.st; load(); }));
+  load();
+  wdSettings();
+};
+
+function wdDrawer(o, after) {
+  openDrawer(`<h2 class="mono ltr">${esc(o.id)}</h2>${wdBadge(o.status)}
+    <table style="margin-top:12px"><tbody>
+      <tr><td class="muted">اللاعب</td><td class="ltr">${esc(o.byName)} · ${esc(o.email || '')}</td></tr>
+      <tr><td class="muted">المبلغ</td><td class="mono ltr"><b style="font-size:20px">${fmt(o.amount)}</b> IQD</td></tr>
+      <tr><td class="muted">يُحوَّل على</td><td>${esc(o.methodLabel)}</td></tr>
+      <tr><td class="muted">الرقم</td><td class="mono ltr"><b style="font-size:18px">${esc(o.account)}</b> <button class="btn ghost" id="wcopy" style="padding:2px 10px">نسخ</button></td></tr>
+      <tr><td class="muted">الاسم</td><td><b>${esc(o.name)}</b></td></tr>
+      <tr><td class="muted">رصيده الآن</td><td class="mono ltr">${fmt(o.balanceNow || 0)}</td></tr>
+      <tr><td class="muted">الوقت</td><td class="mono ltr">${when(o.at)}</td></tr>
+      ${o.payRef ? `<tr><td class="muted">رقم الحوالة</td><td class="mono ltr">${esc(o.payRef)}</td></tr>` : ''}
+      ${o.resolvedBy ? `<tr><td class="muted">عالجه</td><td class="ltr">${esc(o.resolvedBy)} · ${when(o.resolvedAt)}</td></tr>` : ''}
+      ${o.note ? `<tr><td class="muted">ملاحظة</td><td>${esc(o.note)}</td></tr>` : ''}
+    </tbody></table>
+    ${o.status === 'pending' ? `<div class="row" style="gap:8px;margin-top:14px"><button class="btn" id="wpaid">تم التحويل</button><button class="btn ghost" id="wno">رفض وإعادة المبلغ</button></div>` : ''}`);
+  $('#wcopy').onclick = () => { navigator.clipboard?.writeText(o.account); toast('نُسخ الرقم'); };
+  if (o.status !== 'pending') return;
+  $('#wpaid').onclick = async () => {
+    const ref = await ask(`حوّلت ${fmt(o.amount)} دينار إلى ${o.account} (${o.name})؟ اكتب رقم الحوالة:`, true); if (!ref) return;
+    try { await call('admin_withdraw_resolve', { id: o.id, paid: true, payRef: ref }); toast('سُجّل التحويل'); closeDrawer(); after(); watchSales(); } catch (e) { toast(e.message || e, true); }
+  };
+  $('#wno').onclick = async () => {
+    const why = await ask('سبب الرفض (يظهر للاعب، ويعود المبلغ لرصيده):', true); if (!why) return;
+    try { await call('admin_withdraw_resolve', { id: o.id, paid: false, note: why }); toast('رُفض وأعيد المبلغ'); closeDrawer(); after(); watchSales(); } catch (e) { toast(e.message || e, true); }
+  };
+}
+
+async function wdSettings() {
+  const cfg = await call('admin_withdraw_settings', {});
+  const all = [['zaincash', 'زين كاش'], ['superqi', 'سوبر كي'], ['fib', 'FIB المصرف الأول'], ['asiacell', 'آسيا سيل']];
+  const on = new Set(cfg.methods.filter((m) => m.enabled).map((m) => m.id));
+  $('#wset').innerHTML = `<div class="card" style="max-width:820px">
+    <label class="row" style="gap:6px;align-items:center"><input type="checkbox" id="won" ${cfg.enabled ? 'checked' : ''}> السحب مفعّل</label>
+    <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:10px">
+      <div class="field" style="flex:1;min-width:150px"><label>أقل سحب (دينار)</label><input id="wmin" class="ltr" type="number" value="${cfg.minIqd}"></div>
+      <div class="field" style="flex:1;min-width:150px"><label>أعلى سحب للطلب</label><input id="wmax" class="ltr" type="number" value="${cfg.maxIqd}"></div>
+      <div class="field" style="flex:1;min-width:150px"><label>حد يومي لكل لاعب</label><input id="wday" class="ltr" type="number" value="${cfg.dailyMax}"></div>
+      <div class="field" style="flex:1;min-width:150px"><label>عمر الحساب الأدنى (أيام)</label><input id="wage" class="ltr" type="number" value="${cfg.minAccountDays}"></div>
+    </div>
+    <div class="row" style="gap:16px;flex-wrap:wrap;margin-top:10px">${all.map(([id, l]) => `<label class="row" style="gap:6px;align-items:center"><input type="checkbox" data-m="${id}" ${on.has(id) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+    <button class="btn" id="wsave" style="margin-top:14px">حفظ إعدادات السحب</button></div>`;
+  $('#wsave').onclick = async () => {
+    const methods = all.map(([id, label]) => ({ id, label, enabled: $(`[data-m="${id}"]`).checked }));
+    try {
+      await call('admin_withdraw_settings', { set: { enabled: $('#won').checked, minIqd: Number($('#wmin').value), maxIqd: Number($('#wmax').value), dailyMax: Number($('#wday').value), minAccountDays: Number($('#wage').value), methods } });
+      toast('حُفظت إعدادات السحب');
+    } catch (e) { toast(e.message || e, true); }
+  };
 }
 
 // ───── verification (the check mark) ─────
@@ -1041,7 +1127,7 @@ RENDER.content = async () => {
     $('#badd').onclick = () => { (draft.banners ||= []).push({ image: '', title_ar: '', title_en: '', link: '' }); draw(); };
     $('#gadd').onclick = async () => { const id = await ask('معرّف اللعبة بالإنجليزي (حروف صغيرة)، مثل callofduty', true); if (!id) return; draft.games.push({ id, name_ar: id, name_en: id, type: 'challenge', enabled: false, icon: '', poster: '', banner: '', modes: [], stakes: [50, 100], description_ar: '', description_en: '', steps_ar: [], steps_en: [] }); draw(); };
     $('#csave').onclick = async () => {
-      try { const r = await call('content_set', { content: draft, version: S.contentVersion }); S.contentVersion = r.version; S.content = JSON.parse(JSON.stringify(draft)); S.cur = draft.currency.code; toast('حُفظ. سيظهر في التطبيق عند فتحه.'); }
+      try { const r = await call('content_set', { content: draft, version: S.contentVersion }); S.contentVersion = r.version; S.content = JSON.parse(JSON.stringify(draft)); toast('حُفظ. سيظهر في التطبيق عند فتحه.'); }
       catch (e) { toast(e.message, true); }
     };
   };
@@ -1179,6 +1265,9 @@ const DEMO = (() => {
     ch(6, 'efootball', 5, 2, 100, 'resolved', { winnerId: uid(6), resolvedBy: 'players' }), ch(7, 'cs2', 4, 0, 250, 'resolved', { winnerId: uid(5), resolvedBy: 'referee' }),
     ch(8, 'cards51', 6, 9, 50, 'void', { resolvedBy: 'referee' }),
   ];
+  const wdset = { enabled: true, minIqd: 5000, maxIqd: 1000000, dailyMax: 2000000, minAccountDays: 0, methods: [{ id: 'zaincash', label: 'زين كاش', enabled: true }, { id: 'superqi', label: 'سوبر كي', enabled: true }, { id: 'fib', label: 'FIB المصرف الأول', enabled: true }] };
+  const wds = [{ id: 'WD481920337', at: Date.now() - 50 * 60000, byName: 'haider_77', email: 'haider@example.com', amount: 25000, method: 'zaincash', methodLabel: 'زين كاش', account: '07801234567', name: 'حيدر علي', status: 'pending', balanceNow: 41000, note: '', payRef: '' },
+    { id: 'WD118230045', at: Date.now() - 26 * 3600000, byName: 'zahraa.k', email: 'z@example.com', amount: 10000, method: 'superqi', methodLabel: 'سوبر كي', account: '07711112222', name: 'زهراء كريم', status: 'paid', payRef: 'SQ55120', resolvedBy: 'owner', resolvedAt: Date.now() - 25 * 3600000, balanceNow: 3000, note: '' }];
   const bank = { supply: 1000000, reserve: 0, escrow: 0, feesTotal: 1180, grantedTotal: 14200, returnedTotal: 300, soldTotal: 25000, soldIqd: 25000 };
   const audit = [
     { at: now - 70 * H, kind: 'mint', amount: 1000000, note: 'رصيد الموسم الأول', byName: 'rivalx_owner' },
@@ -1254,6 +1343,9 @@ const DEMO = (() => {
     purchase_mine: () => ({ orders }),
     admin_sales: (b) => ({ orders: orders.filter((o) => !b.status || o.status === b.status), pending: orders.filter((o) => o.status === 'pending').length }),
     admin_sale_get: (b) => orders.find((o) => o.id === b.id),
+    admin_withdrawals: (b) => ({ orders: wds.filter((o) => !b.status || o.status === b.status), pending: wds.filter((o) => o.status === 'pending').length, pendingIqd: wds.filter((o) => o.status === 'pending').reduce((a, o) => a + o.amount, 0) }),
+    admin_withdraw_resolve: (b) => { const o = wds.find((x) => x.id === b.id); o.status = b.paid ? 'paid' : 'rejected'; o.payRef = b.payRef || ''; o.note = b.note || ''; o.resolvedBy = me.username; o.resolvedAt = Date.now(); return o; },
+    admin_withdraw_settings: (b) => { if (b.set) Object.assign(wdset, b.set); return wdset; },
     admin_sale_resolve: (b) => { const o = orders.find((x) => x.id === b.id); o.status = b.approve ? 'approved' : 'rejected'; o.note = b.note || ''; o.resolvedBy = me.username; o.resolvedAt = Date.now(); if (b.approve) me.coins += o.coins; return o; },
     staff_list: () => ({ staff: team, roles: ['owner', 'treasurer', 'referee', 'distributor', 'content'] }),
     staff_save: (b) => { if (!b.roles.length) fail('choose at least one role'); let m = team.find((x) => x.email === b.email); let c = '';

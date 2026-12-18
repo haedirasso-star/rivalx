@@ -27,9 +27,13 @@ const settings = await rpc(T, 'admin_sales_settings', {
 });
 assert.strictEqual(settings.rate, 1000);
 
-// players cannot buy or see the numbers
-assert.notStrictEqual((await call(P, 'sales_info', {})).status, 200);
-assert.notStrictEqual((await call(P, 'purchase_submit', { method: 'zaincash', iqd: 10000, ref: 'ZC12345', photo: jpg })).status, 200);
+// deposits are open to every verified player
+const pinfo = await rpc(P, 'sales_info', {});
+assert(pinfo.methods.some((m) => m.id === 'zaincash'), 'a player sees the payment numbers');
+const pref = 'PZ' + Date.now();
+const pord = await rpc(P, 'purchase_submit', { method: 'zaincash', iqd: 10000, ref: pref, photo: jpg });
+assert.strictEqual(pord.status, 'pending');
+await rpc(T, 'admin_sale_resolve', { id: pord.id, approve: false, note: 'test cleanup' });
 
 const info = await rpc(T, 'sales_info', {});
 const ids = info.methods.map((m) => m.id);
@@ -101,7 +105,7 @@ await rpc(fan, 'wallet_pin_set', { pin: '583920' });
 assert.match(JSON.stringify((await call(fan, 'wallet_transfer', { to: (await rpc(P, 'wallet_info')).walletId, amount: 10, pin: '583920', requestId: 'cf' + Date.now().toString(36) })).body), /w_off/);
 await rpc(T, 'admin_wallet_policy', { set: { p2p: true, perTransferMax: 1000, dailyMax: 3000, minAccountDays: 1 } });
 await rpc(T, 'admin_creator_set', { userId: P.userId, on: false });
-assert.notStrictEqual((await call(P, 'sales_info', {})).status, 200, 'the mark removed: no more buying');
+assert.strictEqual((await call(P, 'sales_info', {})).status, 200, 'without the mark a player still deposits like everyone');
 
 // verification: a player asks, the owner rejects then approves; approved = celebrity
 const V = await player(`sv_${tag}@rivalx.test`, 'sv_' + tag);

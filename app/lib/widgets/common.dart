@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/nakama.dart';
+import '../core/remote.dart';
 import '../core/theme.dart';
 import 'guest_gate.dart';
 
@@ -93,7 +94,18 @@ class _RxButtonState extends State<RxButton> {
   }
 }
 
-/// UT amount with the gold coin.
+/// Thousands with commas: 25000 -> 25,000.
+String fmtIqd(int n) {
+  final t = n.abs().toString();
+  final b = StringBuffer();
+  for (var i = 0; i < t.length; i++) {
+    if (i > 0 && (t.length - i) % 3 == 0) b.write(',');
+    b.write(t[i]);
+  }
+  return (n < 0 ? '-' : '') + b.toString();
+}
+
+/// An amount in Iraqi dinars: "25,000 د.ع".
 class CoinAmount extends StatelessWidget {
   const CoinAmount(this.amount, {super.key, this.size = 15, this.color = RxColors.bone, this.signed = false});
   final int amount;
@@ -103,24 +115,26 @@ class CoinAmount extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = signed && amount > 0 ? '+$amount' : '$amount';
+    final text = (signed && amount > 0 ? '+' : '') + fmtIqd(amount);
+    final unit = Strings.of(context).t('iqd_short');
     return Directionality(
       textDirection: TextDirection.ltr,
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        CoinMark(size: size * 1.05),
-        SizedBox(width: size * 0.3),
+      child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
         Text(text, style: RxText.mono(size, color: color)),
+        SizedBox(width: size * 0.28),
+        Text(unit, style: RxText.body(size * 0.72, color: const Color(0xFFF2B93B), weight: FontWeight.w800)),
       ]),
     );
   }
 }
 
-/// The UT coin: a minted gold disc with a rim and a shine.
+/// The dinar mark: a small gold disc with "د.ع" (or IQD).
 class CoinMark extends StatelessWidget {
   const CoinMark({super.key, this.size = 14});
   final double size;
   @override
   Widget build(BuildContext context) {
+    final ar = Strings.of(context).isAr;
     return Container(
       width: size,
       height: size,
@@ -130,12 +144,11 @@ class CoinMark extends StatelessWidget {
         boxShadow: [BoxShadow(color: const Color(0x66E9A92C), blurRadius: size * 0.4)],
       ),
       alignment: Alignment.center,
-      child: Container(
-        width: size * 0.62,
-        height: size * 0.62,
-        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0x99FFF6D5), width: size * 0.07)),
-        alignment: Alignment.center,
-        child: Icon(Icons.star_rounded, size: size * 0.42, color: const Color(0xFF8A5A10)),
+      child: FittedBox(
+        child: Padding(
+          padding: EdgeInsets.all(size * 0.16),
+          child: Text(ar ? 'ع' : 'IQD', style: TextStyle(fontSize: size * 0.5, fontWeight: FontWeight.w900, color: const Color(0xFF6B4508), height: 1)),
+        ),
       ),
     );
   }
@@ -229,7 +242,7 @@ class Avatar extends StatelessWidget {
       child: ClipOval(
         child: url.isEmpty
             ? letters
-            : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => letters, loadingBuilder: (_, child, p) => p == null ? child : letters),
+            : Image.network(RemoteConfig.mediaUrl(url), fit: BoxFit.cover, errorBuilder: (_, __, ___) => letters, loadingBuilder: (_, child, p) => p == null ? child : letters),
       ),
     );
   }
@@ -351,7 +364,7 @@ class GameGlyph extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(size * 0.22),
       child: Image.network(
-        url,
+        RemoteConfig.mediaUrl(url),
         width: size,
         height: size,
         fit: BoxFit.cover,
@@ -372,7 +385,7 @@ class NetImage extends StatelessWidget {
     const empty = ColoredBox(color: RxColors.surface2);
     if (url.isEmpty) return empty;
     return Image.network(
-      url,
+      RemoteConfig.mediaUrl(url),
       fit: fit,
       errorBuilder: (_, __, ___) => empty,
       frameBuilder: (_, child, frame, sync) => sync

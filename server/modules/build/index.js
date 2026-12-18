@@ -4697,6 +4697,7 @@ function rpcWalletPinSet(ctx, logger, nk, payload) {
         throw rxError(ERR.INVALID, 'w_pin_format');
     if (/^(\d)\1+$/.test(pin) || '0123456789'.indexOf(pin) !== -1 || '9876543210'.indexOf(pin) !== -1)
         throw rxError(ERR.INVALID, 'w_pin_weak');
+    wlEnsureId(nk, userId); // a new wallet gets its number first (that write changes the record)
     var meta = wlMeta(nk, userId);
     if (meta.value['pinHash'])
         wlCheckPin(nk, userId, String(req.oldPin || ''));

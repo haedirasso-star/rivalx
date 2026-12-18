@@ -372,7 +372,7 @@ class _GameScreenState extends State<GameScreen> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(s.t('warning_false'), maxLines: 2, overflow: TextOverflow.ellipsis, style: RxText.body(11, color: RxColors.muted)),
               const SizedBox(height: 8),
-              RxButton(label: '${s.t('start_challenge')} · $stake ${app.currency}', loading: _busy, onPressed: () => _create(g)),
+              RxButton(label: '${s.t('start_challenge')} · $stake', loading: _busy, onPressed: () => _create(g)),
             ]),
           ),
         ),

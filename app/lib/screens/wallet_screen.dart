@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/app_state.dart';
 import '../core/i18n.dart';
@@ -99,7 +100,7 @@ class _WalletScreenState extends State<WalletScreen> {
         child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.l, RxSpace.l, 130), children: [
           Text(s.t('nav_wallet'), style: RxText.display(30)),
           const SizedBox(height: RxSpace.l),
-          _BalanceCard(coins: app.coins, name: app.username, history: _history(app.coins)),
+          _BalanceCard(coins: app.coins, name: app.username, walletId: app.walletId, history: _history(app.coins)),
           const SizedBox(height: RxSpace.m),
           Row(children: [
             Expanded(child: _Stat(icon: Icons.south_west_rounded, color: RxColors.win, label: s.t('w_in'), amount: inSum)),
@@ -149,9 +150,10 @@ class _WalletScreenState extends State<WalletScreen> {
 /// The balance as a green glass card: a light sweeping across it, the amount counting up,
 /// and a line of how the balance moved over the last games.
 class _BalanceCard extends StatefulWidget {
-  const _BalanceCard({required this.coins, required this.name, required this.history});
+  const _BalanceCard({required this.coins, required this.name, required this.walletId, required this.history});
   final int coins;
   final String name;
+  final String walletId;
   final List<int> history;
   @override
   State<_BalanceCard> createState() => _BalanceCardState();
@@ -223,33 +225,43 @@ class _BalanceCardState extends State<_BalanceCard> with SingleTickerProviderSta
                 Padding(
                   padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x4DFFFFFF))),
-                        child: Text(s.t('balance_word'), style: RxText.body(13, color: Colors.white, weight: FontWeight.w800)),
-                      ),
-                      const Spacer(),
-                      Text('RIVALX', style: RxText.score(14, color: const Color(0xCCFFFFFF))),
-                    ]),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Row(children: [
+                        Text('RIVALX', style: RxText.score(15, color: const Color(0xE6FFFFFF))),
+                        const Spacer(),
+                        if (widget.walletId.isNotEmpty)
+                          GestureDetector(
+                            onTap: () {
+                              Clipboard.setData(ClipboardData(text: widget.walletId));
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t('copied'))));
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(color: const Color(0x2EFFFFFF), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x4DFFFFFF))),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Text('ID ${widget.walletId}', style: RxText.mono(12.5, color: Colors.white)),
+                                const SizedBox(width: 6),
+                                const Icon(Icons.copy_rounded, size: 13, color: Colors.white70),
+                              ]),
+                            ),
+                          ),
+                      ]),
+                    ),
                     const Spacer(),
                     Directionality(
                       textDirection: TextDirection.ltr,
-                      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                        CoinMark(size: 36),
-                        const SizedBox(width: 10),
-                        TweenAnimationBuilder<double>(
-                          tween: Tween(end: widget.coins.toDouble()),
-                          duration: const Duration(milliseconds: 900),
-                          curve: Curves.easeOutCubic,
-                          builder: (_, v, __) => Text(_group(v.round()), style: RxText.score(48, color: Colors.white)),
-                        ),
-                      ]),
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(end: widget.coins.toDouble()),
+                        duration: const Duration(milliseconds: 900),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, v, __) => Text(_group(v.round()), style: RxText.score(52, color: Colors.white)),
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Directionality(
                       textDirection: TextDirection.ltr,
-                      child: Text(widget.name.toUpperCase(), style: RxText.body(12, color: const Color(0xCCFFFFFF), weight: FontWeight.w800)),
+                      child: Text(widget.name.toUpperCase(), style: RxText.body(12.5, color: const Color(0xCCFFFFFF), weight: FontWeight.w800)),
                     ),
                     const SizedBox(height: 26),
                   ]),

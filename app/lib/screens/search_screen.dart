@@ -21,7 +21,7 @@ Future<void> startChallenge(BuildContext context, {required String game, String?
   final ch = (res['challenge'] as Map).cast<String, dynamic>();
   final id = ch['id'] as String;
   if (res['adjusted'] == true) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${context.s.t('stake_adjusted')} ${res['stake']} ${app.currency}')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${context.s.t('stake_adjusted')} ${res['stake']}')));
   }
   if (res['matched'] == true) {
     HapticFeedback.heavyImpact();

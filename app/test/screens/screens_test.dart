@@ -13,6 +13,9 @@ import 'package:rivalx/core/app_state.dart';
 import 'package:rivalx/core/i18n.dart';
 import 'package:rivalx/core/theme.dart';
 import 'package:rivalx/discs/discs_screen.dart';
+import 'package:rivalx/screens/home_screen.dart';
+import 'package:rivalx/screens/profile_screen.dart';
+import 'package:rivalx/screens/wallet_screen.dart';
 import 'package:rivalx/tawla/controller.dart';
 import 'package:rivalx/tawla/table_screen.dart';
 
@@ -31,8 +34,51 @@ Future<void> loadFonts() async {
   await _font('MaterialIcons', 'test/fonts/MaterialIcons.otf');
 }
 
+// sample answers in place of the server
+final _now = DateTime.now().millisecondsSinceEpoch;
+final _profile = {'userId': '7f3c9a10-2b44-4d1e-9a51-0c6e1f2a7b88', 'username': 'Haedir', 'coins': 2480, 'avatar': '', 'email': 'h@rivalx.app', 'emailVerified': true, 'phone': '+9647700000000', 'trust': 92, 'ratings': {'tawla': {'games': 18, 'wins': 12}, 'domino': {'games': 9, 'wins': 5}}};
+Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
+  switch (id) {
+    case 'profile_get':
+      return _profile;
+    case 'challenge_list':
+      return {
+        'challenges': [
+          {'id': 'c1', 'game': 'tawla', 'mode': 'single', 'stake': 100, 'status': 'open', 'creator': 'Ali_Star', 'createdAt': _now},
+          {'id': 'c2', 'game': 'cards51', 'mode': 'kon_101', 'stake': 250, 'status': 'open', 'creator': 'Noor', 'createdAt': _now},
+          {'id': 'c3', 'game': 'domino', 'mode': 'to_101', 'stake': 50, 'status': 'open', 'creator': 'Mustafa', 'createdAt': _now},
+        ]
+      };
+    case 'matches_live':
+      return {
+        'matches': [
+          {'matchId': 'm1', 'game': 'tawla', 'names': ['Ali_Star', 'Hussein'], 'avatars': ['', ''], 'stake': 100, 'prize': 180, 'watchers': 23},
+          {'matchId': 'm2', 'game': 'domino', 'names': ['Noor', 'Zaid'], 'avatars': ['', ''], 'stake': 250, 'prize': 450, 'watchers': 8},
+        ]
+      };
+    case 'top_players':
+      return {
+        'players': [
+          for (final (i, n) in ['Ali_Star', 'Noor', 'Mustafa', 'Zaid', 'Hussein'].indexed) {'rank': i + 1, 'username': n, 'avatar': '', 'wins': 14 - i * 2, 'won': 1200 - i * 150}
+        ]
+      };
+    case 'wallet_ledger':
+      return {
+        'items': [
+          {'amount': 180, 'reason': 'prize', 'game': 'tawla', 'at': _now - 3600000},
+          {'amount': -100, 'reason': 'escrow', 'game': 'tawla', 'at': _now - 4000000},
+          {'amount': 450, 'reason': 'prize', 'game': 'domino', 'at': _now - 90000000},
+          {'amount': -250, 'reason': 'escrow', 'game': 'domino', 'at': _now - 91000000},
+          {'amount': 2000, 'reason': 'gift', 'at': _now - 200000000},
+          {'amount': 200, 'reason': 'award', 'at': _now - 300000000},
+        ]
+      };
+  }
+  return {};
+}
+
 Widget host(Widget child) => AppScope(
-      state: AppState(),
+      state: AppState()..profile = Map<String, dynamic>.from(_profile),
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
@@ -56,6 +102,44 @@ Future<void> run(WidgetTester t, int ms) async {
 
 void main() {
   setUpAll(loadFonts);
+  // there is no sound device in tests: answer the audio plugin's calls quietly
+  setUp(() {
+    final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (final ch in ['xyz.luan/audioplayers', 'xyz.luan/audioplayers.global', 'flutter.baseflow.com/vibration']) {
+      m.setMockMethodCallHandler(MethodChannel(ch), (_) async => null);
+    }
+    m.setMockStreamHandler(const EventChannel('xyz.luan/audioplayers.global/events'), MockStreamHandler.inline(onListen: (_, __) {}));
+  });
+
+  testWidgets('home, wallet and account pages with sample data', (t) async {
+    AppState.fakeServer = fake;
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    await t.pumpWidget(host(Scaffold(body: HomeScreen(onNavigate: (_) {}))));
+    await run(t, 300);
+    await shoot(t, 'home_loading');
+    await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+    await run(t, 1500);
+    await shoot(t, 'home');
+    // the other sections, swiped to
+    for (final (i, n) in [(1, 'home_ours'), (3, 'home_live'), (4, 'home_champions')]) {
+      final tc = t.widget<TabBar>(find.byType(TabBar)).controller!;
+      tc.animateTo(i);
+      await run(t, 900);
+      await shoot(t, n);
+    }
+    await t.pumpWidget(host(const Scaffold(body: WalletScreen())));
+    await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+    await run(t, 1500);
+    await shoot(t, 'wallet');
+    await t.pumpWidget(host(const Scaffold(body: ProfileScreen())));
+    await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+    await run(t, 800);
+    await shoot(t, 'account');
+    await t.pumpWidget(const SizedBox());
+    await run(t, 2000);
+    AppState.fakeServer = null;
+  });
 
   testWidgets('tawla: landscape table, a real dice throw, the computer answers', (t) async {
     t.view.physicalSize = const Size(2532, 1170);

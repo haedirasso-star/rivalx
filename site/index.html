@@ -284,6 +284,7 @@ const VIEWS = [
   { id: 'overview', label: 'نظرة عامة', icon: '◧', show: () => true },
   { id: 'users', label: 'المستخدمون', icon: '◉', show: () => has('treasurer') || has('referee') },
   { id: 'challenges', label: 'التحديات والنزاعات', icon: '⚑', show: () => has('referee') },
+  { id: 'support', label: 'طلبات الاتصال', icon: '☎', show: () => has('referee') },
   { id: 'matches', label: 'المباريات الجارية', icon: '▶', show: () => has('referee') },
   { id: 'bank', label: 'البنك والعملة', icon: '◈', show: () => true },
   { id: 'gift', label: 'إرسال هدية', icon: '✦', show: () => has('distributor') },
@@ -440,6 +441,27 @@ function challengeTable(list) {
       <td class="num">${coin(c.stake)}</td><td><span class="badge ${STATUS_CLS[c.status] || ''}">${STATUS_AR[c.status] || c.status}</span></td><td class="mono ltr muted">${when(c.createdAt)}</td></tr>`).join('')}
   </tbody></table></div>`;
 }
+
+// Callback requests from players: call them, then mark done
+RENDER.support = async () => {
+  $('#main').innerHTML = `<h1>طلبات معاودة الاتصال</h1><p class="sub">لاعبون طلبوا أن يتصل بهم الفريق. اتصل ثم اضغط "تم".</p><div id="sres"></div>`;
+  const load = async () => {
+    let r;
+    try { r = await call('admin_support', {}); } catch (e) { $('#sres').innerHTML = `<p class="muted">${esc(e.message || e)}</p>`; return; }
+    const list = r.requests || [];
+    if (!list.length) { $('#sres').innerHTML = '<div class="card"><p class="muted">لا توجد طلبات.</p></div>'; return; }
+    $('#sres').innerHTML = `<div class="card"><table><thead><tr><th>اللاعب</th><th>الهاتف</th><th>المشكلة</th><th>الوقت</th><th></th></tr></thead><tbody>
+      ${list.map((x) => `<tr><td class="ltr">${esc(x.username)}</td><td class="ltr"><a href="tel:${esc(x.phone)}">${esc(x.phone)}</a></td><td style="max-width:420px">${esc(x.problem)}</td>
+        <td class="mono ltr muted">${when(x.at)}</td>
+        <td>${x.status === 'open' ? `<button class="btn" data-done="${esc(x.key)}">تم</button>` : `<span class="badge">تم · ${esc(x.doneBy)}</span>`}</td></tr>`).join('')}
+    </tbody></table></div>`;
+    $('#sres').querySelectorAll('[data-done]').forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      try { await call('admin_support_done', { key: b.dataset.done }); toast('تم'); load(); } catch (e) { toast(e.message || e, true); b.disabled = false; }
+    }));
+  };
+  load();
+};
 
 // Challenges & disputes
 RENDER.challenges = async () => {

@@ -215,7 +215,8 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
                 ? Center(child: Text(s.t('dom_waiting'), style: RxText.body(15, weight: FontWeight.w700)))
                 : LayoutBuilder(builder: (context, box) {
                     final side = (box.maxWidth * 0.13).clamp(92.0, 136.0);
-                    return Row(children: [
+                    // like a real table: the opponent on the left, me on the right, in any language
+                    return Directionality(textDirection: TextDirection.ltr, child: Row(children: [
                       SizedBox(width: side, child: _Side(c: c, seat: v.other, onBack: _back)),
                       Expanded(
                         child: Padding(
@@ -267,7 +268,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
                           },
                         ),
                       ),
-                    ]);
+                    ]));
                   }),
           ),
           if (v != null && v.spectator)
@@ -383,7 +384,7 @@ class _Side extends StatelessWidget {
                 width: 64,
                 height: 64,
                 child: d == null
-                    ? const CircularProgressIndicator(strokeWidth: 3, color: Color(0xFF55E06E))
+                    ? DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF55E06E), width: 3)))
                     : CircularProgressIndicator(value: progress, strokeWidth: 4, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : const Color(0xFF55E06E)),
               ),
             Avatar(name: name, avatar: avatar, size: 52, ring: const Color(0xFF2B5296)),

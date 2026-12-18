@@ -104,15 +104,12 @@ class CoinAmount extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = signed && amount > 0 ? '+$amount' : '$amount';
-    final code = AppScope.of(context).currency;
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         CoinMark(size: size * 1.05),
         SizedBox(width: size * 0.3),
         Text(text, style: RxText.mono(size, color: color)),
-        SizedBox(width: size * 0.25),
-        Text(code, style: RxText.body(size * 0.62, color: color.withAlpha(150), weight: FontWeight.w800)),
       ]),
     );
   }
@@ -138,7 +135,7 @@ class CoinMark extends StatelessWidget {
         height: size * 0.62,
         decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0x99FFF6D5), width: size * 0.07)),
         alignment: Alignment.center,
-        child: Text('U', style: TextStyle(fontSize: size * 0.36, fontWeight: FontWeight.w900, color: const Color(0xFF8A5A10), height: 1)),
+        child: Icon(Icons.star_rounded, size: size * 0.42, color: const Color(0xFF8A5A10)),
       ),
     );
   }

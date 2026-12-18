@@ -7,6 +7,7 @@ import '../core/theme.dart';
 import '../widgets/auth_fields.dart';
 import '../widgets/common.dart';
 import 'splash_screen.dart';
+import 'support_screen.dart';
 
 /// My account: picture (drawn avatars only), personal details, security, how RivalX
 /// keeps things fair, language and sign out. No internal IDs or server details.
@@ -148,6 +149,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     const SizedBox(height: 4),
                     CoinAmount(app.coins, size: 16),
+                    if (app.walletId.isNotEmpty)
+                      GestureDetector(
+                        onTap: () {
+                          Clipboard.setData(ClipboardData(text: app.walletId));
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t('copied'))));
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Text('ID ${app.walletId}', style: RxText.mono(12.5, color: RxColors.muted)),
+                              const SizedBox(width: 4),
+                              const Icon(Icons.copy_rounded, size: 12, color: RxColors.muted),
+                            ]),
+                          ),
+                        ),
+                      ),
                   ]),
                 ),
               ]),
@@ -212,6 +231,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
 
           const SizedBox(height: RxSpace.xl),
+          SectionLabel(s.t('support_title')),
+          Panel(
+            padding: EdgeInsets.zero,
+            child: Column(children: [
+              row(s.t('callback_title'), s.t('callback_sub'), Icons.support_agent_rounded, tint: RxColors.win, () {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SupportScreen()));
+              }),
+            ]),
+          ),
+
+          const SizedBox(height: RxSpace.xl),
           SectionLabel(s.t('settings')),
           Panel(
             padding: EdgeInsets.zero,
@@ -242,17 +272,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ]),
           ),
-          const SizedBox(height: RxSpace.xxl),
-          RxButton(
-            label: s.t('sign_out'),
-            secondary: true,
-            icon: Icons.logout,
-            onPressed: () async {
-              await app.signOut();
-              if (context.mounted) {
-                Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const SplashScreen()), (_) => false);
-              }
-            },
+          const SizedBox(height: RxSpace.xl),
+          // sign out: a red row, like the rest of the settings
+          Panel(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              onTap: () async {
+                await app.signOut();
+                if (context.mounted) {
+                  Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const SplashScreen()), (_) => false);
+                }
+              },
+              leading: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: const Color(0x26FF3B30), borderRadius: BorderRadius.circular(12)),
+                child: const Icon(Icons.logout_rounded, color: Color(0xFFFF5A4F), size: 21),
+              ),
+              title: Text(s.t('sign_out'), style: RxText.body(15, color: const Color(0xFFFF5A4F), weight: FontWeight.w800)),
+            ),
           ),
         ]),
       ),

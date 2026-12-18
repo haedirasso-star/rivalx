@@ -93,7 +93,8 @@ class _ShellState extends State<Shell> {
         const Positioned.fill(child: AuroraBackground()),
         PageView(
         controller: _pages,
-        physics: const BouncingScrollPhysics(),
+        // the bottom bar switches pages; swiping is left to the sections inside each page
+        physics: const NeverScrollableScrollPhysics(),
         onPageChanged: (i) {
           HapticFeedback.selectionClick();
           setState(() => _index = i);
@@ -135,7 +136,7 @@ class _NavBar extends StatelessWidget {
   final void Function(int) onTap;
   final List<String> labels;
 
-  static const _icons = [Icons.home_rounded, Icons.local_fire_department_rounded, Icons.sports_esports_rounded, Icons.account_balance_wallet_rounded, Icons.person_rounded];
+  static const _icons = [Icons.home_rounded, Icons.local_fire_department_rounded, Icons.casino_rounded, Icons.account_balance_wallet_rounded, Icons.person_rounded];
 
   @override
   Widget build(BuildContext context) {
@@ -182,7 +183,7 @@ class _NavBar extends StatelessWidget {
                     border: Border.all(color: RxColors.ink, width: 4),
                     boxShadow: [BoxShadow(color: RxColors.flare.withAlpha(110), blurRadius: 20, offset: const Offset(0, 6))],
                   ),
-                  child: const Icon(Icons.sports_esports_rounded, color: Colors.white, size: 28),
+                  child: const Center(child: Text('X', style: TextStyle(fontFamily: 'Anton', fontSize: 30, color: Colors.white, height: 1))),
                 ),
               ),
             ),

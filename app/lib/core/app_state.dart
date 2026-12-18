@@ -19,7 +19,18 @@ class AppState extends ChangeNotifier {
   String lang = 'ar';
   bool ready = false;
 
-  String get userId => session?.userId ?? '';
+  String get userId => session?.userId ?? (profile?['userId'] ?? '') as String;
+
+  /// The wallet's number: nine digits that never change for this account.
+  String get walletId {
+    final hex = userId.replaceAll('-', '');
+    if (hex.isEmpty) return '';
+    var n = 0;
+    for (var i = 0; i < hex.length; i++) {
+      n = (n * 31 + hex.codeUnitAt(i)) % 900000000;
+    }
+    return '${n + 100000000}';
+  }
   int get coins => (profile?['coins'] ?? 0) as int;
   String get username => (profile?['username'] ?? session?.username ?? '') as String;
 
@@ -189,7 +200,12 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Tests answer server calls with sample data (pictures of the screens without a server).
+  static Future<Map<String, dynamic>> Function(String id, Map<String, dynamic>? payload)? fakeServer;
+
   Future<Map<String, dynamic>> rpc(String id, [Map<String, dynamic>? payload]) async {
+    final fake = fakeServer;
+    if (fake != null) return fake(id, payload);
     await ensureSession();
     try {
       return await client.rpc(session!, id, payload);
@@ -202,7 +218,7 @@ class AppState extends ChangeNotifier {
   Future<void> refreshProfile() async {
     profile = await rpc('profile_get');
     notifyListeners();
-    refreshContent();
+    if (fakeServer == null) refreshContent();
   }
 
   /// Best effort: the app keeps working with its built-in defaults if this fails.

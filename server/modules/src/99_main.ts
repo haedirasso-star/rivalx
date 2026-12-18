@@ -21,6 +21,9 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('wallet_ledger', rpcWalletLedger);
   initializer.registerRpc('leaderboard', rpcLeaderboard);
   initializer.registerRpc('matches_live', rpcMatchesLive);
+  initializer.registerRpc('support_callback', rpcSupportCallback);
+  initializer.registerRpc('admin_support', rpcAdminSupportList);
+  initializer.registerRpc('admin_support_done', rpcAdminSupportDone);
   initializer.registerRpc('evidence_upload', rpcEvidenceUpload);
   initializer.registerRpc('evidence_get', rpcEvidenceGet);
   initializer.registerRpc('top_players', rpcTopPlayers);

@@ -42,7 +42,7 @@ var CT_MATCH_AR = 'عندما يقبل خصم التحدي يُحجز مبلغه
 var CT_MATCH_EN = 'When an opponent accepts, their UT is locked too and a chat opens between you.';
 
 var CONTENT_DEFAULT: { [k: string]: any } = {
-  currency: { code: 'UT', name_ar: 'يو تي', name_en: 'UT' },
+  currency: { code: 'IQD', name_ar: 'دينار', name_en: 'IQD' },
   feePercent: 10,
   // Player pictures: drawn characters only (no personal photos).
   avatars: CT_AVATARS.map(function (id) {

@@ -105,8 +105,12 @@ assert(ja.match && jb.match, 'both joined');
 
 // a third player watches: sees the board, never a hand, and cannot act
 const W = await player(`tw_${tag}@rivalx.test`, 'tw_' + tag);
-await new Promise((r) => setTimeout(r, 600));
-const live = await rpc(W, 'matches_live', { game: 'tawla' });
+// the match list is indexed a moment after the label changes: ask a few times
+let live = { matches: [] };
+for (let i = 0; i < 10 && !live.matches.some((m) => m.matchId === chA.matchId); i++) {
+  await new Promise((r) => setTimeout(r, 600));
+  live = await rpc(W, 'matches_live', { game: 'tawla' });
+}
 assert(live.matches.some((m) => m.matchId === chA.matchId), 'the match is in the live list');
 const sw = await socket(W);
 let watched = null;

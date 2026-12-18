@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "server": "",
+  "key": "",
+  "media": "",
+  "live": {
+    "show": true,
+    "name": "TOTV Live",
+    "url": "https://cdn.totv.app/tlive/main/live.m3u8",
+    "state": "https://hlmaksidfqdarwunedqj.supabase.co/rest/v1/live_channel?id=eq.1&select=visible,on_air,title,subtitle,poster",
+    "apikey": "sb_publishable_-lEvqrjoQgkXJdN4lZExxw_1cycMoEj"
+  }
+}

@@ -201,10 +201,12 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
       child: Scaffold(
         backgroundColor: const Color(0xFF0D1626),
         body: Stack(children: [
+          // the owner's tawla scene behind the board, darkened so the board stays the focus
+          Positioned.fill(child: Image.asset('assets/scenes/tawla_bg.jpg', fit: BoxFit.cover)),
           const Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                gradient: RadialGradient(center: Alignment(0, -0.2), radius: 1.1, colors: [Color(0xFF1E2C44), Color(0xFF0A111E)]),
+                gradient: RadialGradient(center: Alignment(0, 0.1), radius: 1.0, colors: [Color(0x66000000), Color(0xD9000000)]),
               ),
             ),
           ),

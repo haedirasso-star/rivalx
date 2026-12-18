@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:isolate';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -172,10 +171,10 @@ class LocalTawla extends TawlaController {
       if (_thinking) return;
       _thinking = true;
       // the whole turn is planned once, away from the screen's thread so nothing stutters
-      final snapshot = _e;
-      final lvl = level;
       final started = DateTime.now();
-      Isolate.run(() => snapshot.botPlan(1, lvl)).then((plan) async {
+      // only the engine and the level travel to the background (never this controller)
+      // if the background is not available, think on the spot rather than freeze
+      compute(_planTurn, (_e, level)).catchError((Object _) => _e.botPlan(1, level)).then((plan) async {
         _thinking = false;
         if (_disposed || _e.turn != 1 || _e.phase != 'move') return;
         final waited = DateTime.now().difference(started).inMilliseconds;
@@ -320,3 +319,6 @@ class OnlineTawla extends TawlaController {
     super.dispose();
   }
 }
+
+/// Runs in the background: the computer's whole turn for a copy of the game.
+List<TwMove> _planTurn((TawlaEngine, int) job) => job.$1.botPlan(1, job.$2);

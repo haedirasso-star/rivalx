@@ -1,0 +1,51 @@
+name: Screens (pictures of the app)
+# Renders the game screens in a test, with the real fonts, and publishes the pictures to the
+# "screens" branch. Run it from Actions, or it runs when the app changes on main.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["app/lib/**", "app/test/screens/**", "app/assets/**", ".github/workflows/screens.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: screens
+  cancel-in-progress: true
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Fonts for the pictures
+        working-directory: app
+        run: |
+          mkdir -p test/fonts
+          curl -sfL -o test/fonts/Cairo.ttf "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf"
+          curl -sfL -o test/fonts/Lalezar.ttf "https://github.com/google/fonts/raw/main/ofl/lalezar/Lalezar-Regular.ttf"
+          ICONS=$(find "$FLUTTER_ROOT" -name MaterialIcons-Regular.otf | head -1); cp "$ICONS" test/fonts/MaterialIcons.otf || true
+          ls -la test/fonts
+      - name: Project folders
+        working-directory: app
+        run: |
+          flutter create --project-name rivalx --org app.rivalx --platforms android . >/dev/null
+          rm -f test/widget_test.dart
+          flutter pub get
+      - name: Render the screens
+        working-directory: app
+        run: flutter test test/screens --update-goldens --reporter expanded
+      - name: Publish the pictures to the "screens" branch
+        if: always()
+        run: |
+          mkdir -p /tmp/shots && cp app/test/screens/goldens/*.png /tmp/shots/ 2>/dev/null || true
+          ls -la /tmp/shots
+          cd /tmp/shots
+          git init -q -b screens
+          git config user.name "rivalx-bot"; git config user.email "bot@users.noreply.github.com"
+          echo "Pictures of the app from commit ${GITHUB_SHA}" > README.md
+          git add -A && git commit -qm "Screens for ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" screens

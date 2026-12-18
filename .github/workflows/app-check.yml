@@ -27,4 +27,4 @@ jobs:
       - name: Static analysis
         run: flutter analyze --no-fatal-infos
       - name: Game rules tests
-        run: flutter test test/
+        run: flutter test $(ls test/*_test.dart)

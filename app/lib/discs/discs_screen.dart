@@ -318,6 +318,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
         left: c.dx - cw / 2,
         top: c.dy - cw * 0.65,
         child: GestureDetector(
+          key: mine ? const ValueKey('my_cup') : null,
           onTap: mine && myTurn ? () => _throw(0) : null,
           child: AnimatedBuilder(
             animation: Listenable.merge([_shake, _idle]),

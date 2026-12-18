@@ -1,12 +1,13 @@
 // Marboot (مربوط): a dice game for two across a long wooden table. Three discs start in the
-// middle. The players take turns, one throw of two dice each:
+// middle; they show a single score pulled between the two players. Turns alternate, one throw
+// of two dice each:
 //   3-3, 5-5, 6-6   the thrower wins 2 discs
 //   5-6             the thrower wins 1 disc
 //   1-1, 2-2, 4-4   the thrower loses 2 (the opponent wins 2)
 //   1-2             the thrower loses 1 (the opponent wins 1)
 //   anything else   nothing happens
-// A disc that is won comes from the middle first, then from the other player. Whoever holds
-// all three discs wins the round. A match is one round or best of three.
+// Whoever pulls all three discs to their side wins the round. A match is one round or best of
+// three.
 
 import 'dart:math';
 
@@ -20,6 +21,9 @@ int discsFor(int a, int b) {
   return 0;
 }
 
+/// The match: one tug-of-war score from -3 to 3 (positive: discs on seat 0's side). A throw
+/// moves it; each disc stands for one point, so with 1 point on my side and my opponent
+/// throwing -2, the point leaves him and one comes to me.
 class DiscsEngine {
   DiscsEngine(this.need, this._rnd) {
     turn = _rnd.nextInt(2);
@@ -27,18 +31,31 @@ class DiscsEngine {
 
   final int need; // rounds needed to win the match (1 or 2)
   final Random _rnd;
-  List<int> owner = [-1, -1, -1]; // each disc: -1 middle, 0 or 1 a player
+  int score = 0; // -3..3 from seat 0's side
   int turn = 0;
   String phase = 'roll'; // roll | round_over | match_over
   List<int> dice = [];
   int lastSeat = -1;
-  int lastGain = 0; // discs the last throw gave its thrower (negative: to the other)
+  int lastGain = 0; // points the last throw gave its thrower (negative: taken from them)
   List<int> moved = []; // discs that moved on the last throw
   List<int> wins = [0, 0];
   int roundNo = 1;
   int roundWinner = -1;
   int winner = -1;
   int moves = 0;
+
+  /// Where each disc is: -1 the middle, 0 or 1 a player's side. Discs 0.. go to seat 0 first,
+  /// discs ..2 to seat 1 first, so each disc slides the short way.
+  List<int> get owner {
+    final o = [-1, -1, -1];
+    for (var k = 0; k < score; k++) {
+      o[k] = 0;
+    }
+    for (var k = 0; k < -score; k++) {
+      o[2 - k] = 1;
+    }
+    return o;
+  }
 
   int held(int p) => owner.where((o) => o == p).length;
 
@@ -50,21 +67,18 @@ class DiscsEngine {
     lastSeat = p;
     final g = discsFor(a, b);
     lastGain = g;
-    moved = [];
-    final gainer = g >= 0 ? p : 1 - p;
-    for (var k = 0; k < g.abs(); k++) {
-      var i = owner.indexOf(-1);
-      if (i < 0) i = owner.indexOf(1 - gainer);
-      if (i < 0) break;
-      owner[i] = gainer;
-      moved.add(i);
-    }
+    final before = owner;
+    final dir = p == 0 ? 1 : -1;
+    score = (score + g * dir).clamp(-3, 3);
+    final after = owner;
+    moved = [for (var k = 0; k < 3; k++) if (before[k] != after[k]) k];
     moves++;
-    if (held(gainer) == 3) {
-      roundWinner = gainer;
-      wins[gainer]++;
-      if (wins[gainer] >= need) {
-        winner = gainer;
+    if (score.abs() == 3) {
+      final w = score > 0 ? 0 : 1;
+      roundWinner = w;
+      wins[w]++;
+      if (wins[w] >= need) {
+        winner = w;
         phase = 'match_over';
       } else {
         phase = 'round_over';
@@ -77,7 +91,7 @@ class DiscsEngine {
 
   void nextRound() {
     if (phase != 'round_over') return;
-    owner = [-1, -1, -1];
+    score = 0;
     turn = 1 - roundWinner; // the loser throws first
     roundNo++;
     roundWinner = -1;

@@ -27,6 +27,13 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('admin_wallet_policy', rpcAdminWalletPolicy);
   initializer.registerRpc('admin_transfers', rpcAdminTransfers);
   initializer.registerRpc('admin_wallet_freeze', rpcAdminWalletFreeze);
+  initializer.registerRpc('sales_info', rpcSalesInfo);
+  initializer.registerRpc('purchase_submit', rpcPurchaseSubmit);
+  initializer.registerRpc('purchase_mine', rpcPurchaseMine);
+  initializer.registerRpc('admin_sales', rpcAdminSales);
+  initializer.registerRpc('admin_sale_get', rpcAdminSaleGet);
+  initializer.registerRpc('admin_sale_resolve', rpcAdminSaleResolve);
+  initializer.registerRpc('admin_sales_settings', rpcAdminSalesSettings);
   initializer.registerRpc('leaderboard', rpcLeaderboard);
   initializer.registerRpc('matches_live', rpcMatchesLive);
   initializer.registerRpc('support_callback', rpcSupportCallback);

@@ -49,6 +49,10 @@
   .v{font-family:var(--mono);font-size:26px;font-weight:600;margin-top:6px;direction:ltr;text-align:end}
   .v small{font-size:13px;color:var(--muted);margin-inline-start:4px}
   .badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 8px;border-radius:4px;border:1px solid var(--line)}
+  .navcount{margin-inline-start:auto;background:var(--flare);color:#fff;border-radius:10px;padding:0 7px;font-size:12px;line-height:20px}
+  .paym{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+  .paym.on{border-color:#10b981;background:#10b98114}
+  .paym img{width:54px;height:54px;object-fit:contain;background:#fff;border-radius:10px;padding:4px}
   .badge.ok{color:var(--win);border-color:color-mix(in srgb,var(--win) 50%,transparent)}
   .badge.bad{color:var(--flare);border-color:color-mix(in srgb,var(--flare) 60%,transparent)}
   .badge.gold{color:var(--gold);border-color:color-mix(in srgb,var(--gold) 50%,transparent)}
@@ -287,7 +291,9 @@ const VIEWS = [
   { id: 'support', label: 'طلبات الاتصال', icon: '☎', show: () => has('referee') },
   { id: 'matches', label: 'المباريات الجارية', icon: '▶', show: () => has('referee') },
   { id: 'bank', label: 'البنك والعملة', icon: '◈', show: () => true },
+  { id: 'buy', label: 'شراء رصيد', icon: '＋', show: () => has('distributor') },
   { id: 'gift', label: 'إرسال هدية', icon: '✦', show: () => has('distributor') },
+  { id: 'sales', label: 'طلبات الشراء والدفع', icon: '₪', show: () => has('treasurer') },
   { id: 'transfers', label: 'التحويلات والمحافظ', icon: '⇄', show: () => has('treasurer') },
   { id: 'content', label: 'المحتوى والصور', icon: '▦', show: () => has('content') },
   { id: 'team', label: 'فريق الإدارة', icon: '⚿', show: () => has('owner') },
@@ -302,7 +308,8 @@ async function boot() {
   $('#loginView').classList.add('hide'); $('#appView').classList.remove('hide');
   $('#whoName').textContent = S.me.email || S.me.username;
   $('#whoRoles').textContent = S.me.roles.map((r) => ROLE_AR[r] || r).join(' · ') + (S.demo ? ' · عرض تجريبي' : '');
-  $('#nav').innerHTML = VIEWS.filter((v) => v.show()).map((v) => `<button data-v="${v.id}"><span>${v.icon}</span>${v.label}</button>`).join('');
+  $('#nav').innerHTML = VIEWS.filter((v) => v.show()).map((v) => `<button data-v="${v.id}"><span>${v.icon}</span>${v.label}${v.id === 'sales' ? '<b id="salesBadge" class="navcount" hidden></b>' : ''}</button>`).join('');
+  if (has('treasurer')) watchSales();
   $('#nav').onclick = (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
   go(location.hash.slice(1) || 'overview');
 }
@@ -347,6 +354,7 @@ RENDER.overview = async () => {
     <div class="grid g4" style="margin-top:12px">
       <div class="card"><div class="k">رسوم المنصة المحصلة</div><div class="v">${fmt(b.feesTotal)}<small>${esc(S.cur)}</small></div></div>
       <div class="card"><div class="k">أرسلتها الخزينة</div><div class="v">${fmt(b.grantedTotal)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">مبيعات للمشاهير</div><div class="v">${fmt(b.soldIqd || 0)}<small>IQD</small></div><div class="muted">${fmt(b.soldTotal || 0)} رصيد</div></div>
       <div class="card"><div class="k">المستخدمون</div><div class="v">${fmt(o.users.total)}</div><div class="muted" style="font-size:12px">اليوم ${fmt(o.users.today)} · محظور ${fmt(o.users.banned)}</div></div>
       <div class="card"><div class="k">مباريات جارية الآن</div><div class="v">${fmt(o.liveMatches)}</div></div>
     </div>
@@ -605,6 +613,215 @@ RENDER.gift = async () => {
     } catch (e) { toast(e.message, true); }
   };
 };
+
+// ───── selling balance to streamers ─────
+const PAY_LOGO = { zaincash: 'content/pay/zain.png', fib: 'content/pay/fib.png', superqi: 'content/pay/qi.png', asiacell: 'content/pay/asiacell.png' };
+const ORDER_AR = { pending: ['قيد التحقق', ''], approving: ['قيد التنفيذ', ''], approved: ['تم الشحن', 'ok'], rejected: ['مرفوض', 'bad'] };
+const orderBadge = (st) => `<span class="badge ${ORDER_AR[st]?.[1] || ''}">${ORDER_AR[st]?.[0] || esc(st)}</span>`;
+
+// shrinks a photo to a JPEG the server accepts (under ~230 KB)
+function shrinkImage(file) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      let w = img.width, h = img.height; const max = 1280;
+      if (w > max || h > max) { const k = max / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
+      const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
+      let q = 0.82, out = '';
+      do { out = c.toDataURL('image/jpeg', q).split(',')[1]; q -= 0.12; } while (out.length > 300000 && q > 0.2);
+      URL.revokeObjectURL(img.src); out.length > 318000 ? rej(new Error('الصورة كبيرة جداً')) : res(out);
+    };
+    img.onerror = () => rej(new Error('ملف ليس صورة'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+RENDER.buy = async () => {
+  const info = await call('sales_info', {});
+  const me = await call('admin_me');
+  let method = info.methods[0]?.id || '';
+  let photo = '';
+  $('#main').innerHTML = `
+    <h1>شراء رصيد</h1><p class="sub">لكل ${fmt(1000)} دينار تحصل على ${fmt(info.rate)} رصيد. حوّل المبلغ لأحد الأرقام، ثم أرسل رقم العملية وصورة الإيصال. يُشحن رصيدك بعد التحقق.</p>
+    <div class="card" style="max-width:640px"><div class="k">رصيدك الحالي</div><div class="v">${fmt(me.coins)}</div></div>
+    <div class="card" style="max-width:640px;margin-top:12px">
+      <div class="field"><label>المبلغ الذي ستحوّله (دينار)</label><input id="bi" class="ltr" type="number" step="1000" min="${info.minIqd}" placeholder="${info.minIqd}"></div>
+      <div id="bcoins" class="muted" style="margin:-4px 0 14px">الحد الأدنى ${fmt(info.minIqd)} دينار</div>
+      <label class="k">طريقة الدفع</label>
+      <div id="bm" style="display:grid;gap:8px;margin:8px 0 14px"></div>
+      <div id="bdet"></div>
+      <div class="field"><label id="brl">رقم العملية من الإيصال</label><input id="br" class="ltr"></div>
+      <div class="row" style="gap:12px;flex-wrap:wrap">
+        <div class="field" style="flex:1;min-width:180px"><label>اسم المحوِّل (اختياري)</label><input id="bn"></div>
+        <div class="field" style="flex:1;min-width:180px"><label>رقم هاتفك</label><input id="bp" class="ltr" inputmode="tel"></div>
+      </div>
+      <div class="field"><label id="bphl">صورة الإيصال</label><input id="bph" type="file" accept="image/*"><div id="bprev"></div></div>
+      <button class="btn" id="bgo">إرسال الطلب</button>
+    </div>
+    <h3 style="margin-top:22px">طلباتي</h3><div id="bmine"></div>`;
+  const drawMethods = () => {
+    $('#bm').innerHTML = info.methods.map((m) => `<div class="paym ${m.id === method ? 'on' : ''}" data-m="${esc(m.id)}">
+      ${PAY_LOGO[m.id] ? `<img src="${PAY_LOGO[m.id]}" alt="">` : '<div style="width:54px;height:54px;border-radius:10px;background:var(--line)"></div>'}
+      <div style="flex:1"><b>${esc(m.label)}</b><div class="muted">${m.kind === 'card' ? 'كارت شحن' : 'تحويل إلى رقم'}</div></div>
+      ${m.id === method ? '<b style="color:#10b981">✓</b>' : ''}</div>`).join('') || '<p class="muted">لا توجد طرق دفع مفعّلة حالياً.</p>';
+    $('#bm').querySelectorAll('[data-m]').forEach((el) => (el.onclick = () => { method = el.dataset.m; drawMethods(); }));
+    const m = info.methods.find((x) => x.id === method);
+    if (!m) { $('#bdet').innerHTML = ''; return; }
+    $('#bdet').innerHTML = m.kind === 'card'
+      ? `<div class="card" style="background:#f5c45110;border-color:#f5c45155;margin-bottom:14px">اكتب رقم كارت ${esc(m.label)} كما هو مطبوع (بدون مسافات)، ويُفضّل إرفاق صورة الكارت. ${esc(m.note || '')}</div>`
+      : `<div class="card" style="background:#10b98110;border-color:#10b98155;margin-bottom:14px">
+          <div class="muted">حوّل المبلغ إلى</div>
+          <div class="row" style="align-items:center;gap:10px;margin:6px 0"><b class="mono ltr" style="font-size:22px">${esc(m.number)}</b><button class="btn ghost" id="bcopy">نسخ</button></div>
+          ${m.name ? `<div>باسم: <b>${esc(m.name)}</b></div>` : ''}${m.note ? `<div class="muted" style="margin-top:6px">${esc(m.note)}</div>` : ''}</div>`;
+    if ($('#bcopy')) $('#bcopy').onclick = () => { navigator.clipboard?.writeText(m.number); toast('نُسخ الرقم'); };
+    $('#brl').textContent = m.kind === 'card' ? 'رقم الكارت' : 'رقم العملية من الإيصال';
+    $('#bphl').textContent = m.kind === 'card' ? 'صورة الكارت (اختياري)' : 'صورة الإيصال (إلزامي)';
+  };
+  drawMethods();
+  $('#bi').oninput = () => {
+    const v = Math.floor(Number($('#bi').value) || 0);
+    $('#bcoins').innerHTML = v >= info.minIqd ? `ستحصل على <b style="color:#10b981">${fmt(Math.floor(v * info.rate / 1000))}</b> رصيد` : `الحد الأدنى ${fmt(info.minIqd)} دينار`;
+  };
+  $('#bph').onchange = async () => {
+    const f = $('#bph').files[0]; if (!f) return;
+    try { photo = await shrinkImage(f); $('#bprev').innerHTML = `<img src="data:image/jpeg;base64,${photo}" style="max-width:220px;border-radius:10px;margin-top:8px">`; }
+    catch (e) { photo = ''; toast(e.message, true); }
+  };
+  $('#bgo').onclick = async () => {
+    const iqd = Math.floor(Number($('#bi').value) || 0);
+    const m = info.methods.find((x) => x.id === method);
+    if (!m) return toast('اختر طريقة الدفع', true);
+    if (iqd < info.minIqd) return toast(`الحد الأدنى ${fmt(info.minIqd)} دينار`, true);
+    if (!$('#br').value.trim()) return toast(m.kind === 'card' ? 'اكتب رقم الكارت' : 'اكتب رقم العملية', true);
+    if (m.kind !== 'card' && !photo) return toast('أرفق صورة الإيصال', true);
+    if (!(await ask(`إرسال طلب شراء ${fmt(Math.floor(iqd * info.rate / 1000))} رصيد مقابل ${fmt(iqd)} دينار عبر ${m.label}؟`))) return;
+    $('#bgo').disabled = true;
+    try {
+      const o = await call('purchase_submit', { method, iqd, ref: $('#br').value.trim(), photo, payer: $('#bn').value.trim(), phone: $('#bp').value.trim() });
+      toast('وصل طلبك برقم ' + o.id + '. سيُشحن رصيدك بعد التحقق.');
+      RENDER.buy();
+    } catch (e) { toast(salesErr(e.message || e), true); $('#bgo').disabled = false; }
+  };
+  const mine = await call('purchase_mine', {});
+  $('#bmine').innerHTML = (mine.orders || []).length ? `<div class="card"><table><thead><tr><th>الطلب</th><th>الطريقة</th><th>دينار</th><th>رصيد</th><th>الحالة</th><th>الوقت</th></tr></thead><tbody>
+    ${mine.orders.map((o) => `<tr><td class="mono ltr">${esc(o.id)}</td><td>${esc(o.methodLabel)}</td><td class="mono ltr">${fmt(o.iqd)}</td><td class="mono ltr"><b>${fmt(o.coins)}</b></td>
+      <td>${orderBadge(o.status)}${o.note ? `<div class="muted">${esc(o.note)}</div>` : ''}</td><td class="mono ltr muted">${when(o.at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="card"><p class="muted">لا توجد طلبات بعد.</p></div>';
+};
+
+function salesErr(m) {
+  const map = { minimum: 'المبلغ أقل من الحد الأدنى', maximum: 'المبلغ أكبر من الحد الأعلى', 'already sent': 'هذا الإيصال أو الكارت أُرسل سابقاً', photo: 'أرفق صورة الإيصال', 'card number': 'رقم الكارت أرقام فقط (10 إلى 20 رقم)', 'transfer (transaction)': 'اكتب رقم العملية من الإيصال', 'too many orders': 'لديك طلبات كثيرة قيد التحقق، انتظر', reserve: 'احتياطي المنصة لا يكفي. اسكّ عملة أولاً من صفحة البنك' };
+  for (const k in map) if (String(m).includes(k)) return map[k];
+  return m;
+}
+
+// new orders: a number on the menu and a short "cash" sound
+let _salesSeen = -1;
+function watchSales() {
+  clearInterval(watchSales._t);
+  const tick = async () => {
+    try {
+      const r = await call('admin_sales', { status: 'pending' });
+      const b = $('#salesBadge'); if (b) { b.textContent = r.pending; b.hidden = !r.pending; }
+      if (_salesSeen >= 0 && r.pending > _salesSeen) { cashSound(); toast('طلب شراء جديد بانتظار التحقق'); }
+      _salesSeen = r.pending;
+    } catch (_) {}
+  };
+  tick(); watchSales._t = setInterval(tick, 30000);
+}
+function cashSound() {
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)();
+    [880, 1320].forEach((f, i) => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; o.type = 'triangle';
+      g.gain.setValueAtTime(0.0001, a.currentTime + i * 0.12); g.gain.exponentialRampToValueAtTime(0.25, a.currentTime + i * 0.12 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + i * 0.12 + 0.35);
+      o.connect(g).connect(a.destination); o.start(a.currentTime + i * 0.12); o.stop(a.currentTime + i * 0.12 + 0.4); });
+  } catch (_) {}
+}
+
+RENDER.sales = async () => {
+  let st = 'pending';
+  $('#main').innerHTML = `
+    <h1>طلبات الشراء والدفع</h1><p class="sub">المشاهير يشترون الرصيد هنا. تأكد أن المبلغ وصل فعلاً إلى حسابك قبل القبول؛ القبول يشحن رصيدهم من الاحتياطي مرة واحدة.</p>
+    <div class="row" style="gap:8px">${Object.keys(ORDER_AR).filter((k) => k !== 'approving').map((k) => `<button class="btn ${k === st ? '' : 'ghost'}" data-st="${k}">${ORDER_AR[k][0]}</button>`).join('')}<button class="btn ghost" data-st="">الكل</button></div>
+    <div id="sl" style="margin-top:12px"></div>
+    <h2 style="margin-top:28px">أرقام الدفع والسعر</h2><div id="sset"></div>`;
+  const load = async () => {
+    $('#main').querySelectorAll('[data-st]').forEach((b) => b.classList.toggle('ghost', b.dataset.st !== st));
+    const r = await call('admin_sales', { status: st });
+    const list = r.orders || [];
+    $('#sl').innerHTML = list.length ? `<div class="card"><table><thead><tr><th>الطلب</th><th>المشهور</th><th>الطريقة</th><th>رقم العملية / الكارت</th><th>دينار</th><th>رصيد</th><th>الحالة</th><th>الوقت</th></tr></thead><tbody>
+      ${list.map((o) => `<tr data-o="${esc(o.id)}" style="cursor:pointer"><td class="mono ltr">${esc(o.id)}</td><td class="ltr">${esc(o.byName)}${o.phone ? `<div class="muted mono">${esc(o.phone)}</div>` : ''}</td><td>${esc(o.methodLabel)}</td>
+        <td class="mono ltr">${esc(o.ref)}</td><td class="mono ltr">${fmt(o.iqd)}</td><td class="mono ltr"><b>${fmt(o.coins)}</b></td><td>${orderBadge(o.status)}</td><td class="mono ltr muted">${when(o.at)}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="card"><p class="muted">لا توجد طلبات.</p></div>';
+    $('#sl').onclick = (e) => { const tr = e.target.closest('tr[data-o]'); if (tr) orderDrawer(tr.dataset.o, load); };
+  };
+  $('#main').querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => { st = b.dataset.st; load(); }));
+  load();
+  salesSettings();
+};
+
+async function orderDrawer(id, after) {
+  openDrawer('<div class="empty">…</div>');
+  const o = await call('admin_sale_get', { id });
+  const img = o.photo ? `<img src="data:image/${o.photo.startsWith('/9j/') ? 'jpeg' : 'png'};base64,${o.photo}" style="max-width:100%;border-radius:10px;margin:10px 0">` : '<p class="muted">لا توجد صورة.</p>';
+  $('#drawerBody').innerHTML = `<h2 class="mono ltr">${esc(o.id)}</h2>${orderBadge(o.status)}
+    <table style="margin-top:12px"><tbody>
+      <tr><td class="muted">المشهور</td><td class="ltr">${esc(o.byName)} · ${esc(o.email || '')}</td></tr>
+      <tr><td class="muted">الطريقة</td><td>${esc(o.methodLabel)}${o.payTo ? ` → <span class="mono ltr">${esc(o.payTo)}</span>` : ''}</td></tr>
+      <tr><td class="muted">${o.kind === 'card' ? 'رقم الكارت' : 'رقم العملية'}</td><td class="mono ltr"><b>${esc(o.ref)}</b></td></tr>
+      <tr><td class="muted">المبلغ</td><td class="mono ltr">${fmt(o.iqd)} IQD</td></tr>
+      <tr><td class="muted">يُشحن له</td><td class="mono ltr"><b>${fmt(o.coins)}</b> (${fmt(o.rate)} لكل 1000)</td></tr>
+      <tr><td class="muted">المحوِّل / الهاتف</td><td class="ltr">${esc(o.payer || '-')} · ${esc(o.phone || '-')}</td></tr>
+      <tr><td class="muted">الوقت</td><td class="mono ltr">${when(o.at)}</td></tr>
+      ${o.resolvedBy ? `<tr><td class="muted">عالجه</td><td class="ltr">${esc(o.resolvedBy)} · ${when(o.resolvedAt)}</td></tr>` : ''}
+      ${o.note ? `<tr><td class="muted">ملاحظة</td><td>${esc(o.note)}</td></tr>` : ''}
+    </tbody></table>${img}
+    ${o.status === 'pending' ? `<div class="row" style="gap:8px;margin-top:10px"><button class="btn" id="oyes">وصل المبلغ — اشحن ${fmt(o.coins)}</button><button class="btn ghost" id="ono">رفض</button></div>` : ''}`;
+  if (o.status !== 'pending') return;
+  $('#oyes').onclick = async () => {
+    if (!(await ask(`هل تأكدت أن ${fmt(o.iqd)} دينار وصلت فعلاً؟ سيُشحن ${fmt(o.coins)} رصيد لـ ${o.byName}.`))) return;
+    try { await call('admin_sale_resolve', { id: o.id, approve: true }); toast('تم الشحن'); closeDrawer?.(); after(); watchSales(); } catch (e) { toast(salesErr(e.message || e), true); }
+  };
+  $('#ono').onclick = async () => {
+    const why = await ask('سبب الرفض (يظهر للمشهور):', true); if (!why) return;
+    try { await call('admin_sale_resolve', { id: o.id, approve: false, note: why }); toast('رُفض الطلب'); closeDrawer?.(); after(); watchSales(); } catch (e) { toast(e.message || e, true); }
+  };
+}
+
+async function salesSettings() {
+  const cfg = await call('admin_sales_settings', {});
+  const box = $('#sset');
+  const draw = () => {
+    box.innerHTML = `<div class="card" style="max-width:820px">
+      <div class="row" style="gap:12px;flex-wrap:wrap">
+        <div class="field" style="flex:1;min-width:160px"><label>رصيد لكل 1000 دينار</label><input id="srate" class="ltr" type="number" value="${cfg.rate}"></div>
+        <div class="field" style="flex:1;min-width:160px"><label>أقل شراء (دينار)</label><input id="smin" class="ltr" type="number" value="${cfg.minIqd}"></div>
+        <div class="field" style="flex:1;min-width:160px"><label>أعلى شراء (دينار)</label><input id="smax" class="ltr" type="number" value="${cfg.maxIqd}"></div>
+      </div>
+      ${cfg.methods.map((m, i) => `<div class="paym" style="cursor:default;align-items:flex-start;margin-top:10px">
+        ${PAY_LOGO[m.id] ? `<img src="${PAY_LOGO[m.id]}" alt="">` : '<div style="width:54px;height:54px;border-radius:10px;background:var(--line)"></div>'}
+        <div style="flex:1;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
+          <div class="field"><label>الاسم الظاهر</label><input data-i="${i}" data-k="label" value="${esc(m.label)}"></div>
+          <div class="field"><label>${m.kind === 'card' ? 'رقم (اختياري)' : 'رقم الإيداع'}</label><input class="ltr" data-i="${i}" data-k="number" value="${esc(m.number)}"></div>
+          <div class="field"><label>اسم صاحب الحساب</label><input data-i="${i}" data-k="name" value="${esc(m.name)}"></div>
+          <div class="field"><label>النوع</label><select data-i="${i}" data-k="kind"><option value="transfer" ${m.kind !== 'card' ? 'selected' : ''}>تحويل لرقم</option><option value="card" ${m.kind === 'card' ? 'selected' : ''}>كارت شحن</option></select></div>
+          <div class="field" style="grid-column:1/-1"><label>ملاحظة تظهر للمشتري</label><input data-i="${i}" data-k="note" value="${esc(m.note)}"></div>
+        </div>
+        <label class="row" style="gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" data-i="${i}" data-k="enabled" ${m.enabled ? 'checked' : ''}> مفعّل</label>
+      </div>`).join('')}
+      <button class="btn" id="ssave" style="margin-top:14px">حفظ أرقام الدفع والسعر</button></div>`;
+    box.querySelectorAll('[data-i]').forEach((el) => (el.onchange = el.oninput = () => {
+      const m = cfg.methods[Number(el.dataset.i)]; m[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value;
+      if (el.dataset.k === 'kind') draw();
+    }));
+    $('#ssave').onclick = async () => {
+      try {
+        const r = await call('admin_sales_settings', { set: { rate: Number($('#srate').value), minIqd: Number($('#smin').value), maxIqd: Number($('#smax').value), methods: cfg.methods } });
+        Object.assign(cfg, r); toast('حُفظت أرقام الدفع'); draw();
+      } catch (e) { toast(e.message || e, true); }
+    };
+  };
+  draw();
+}
 
 function receiptCard(x) {
   return `<div class="card" style="border-color:#10b98166">
@@ -888,6 +1105,15 @@ const DEMO = (() => {
   const walletOf = (u) => String(400000000 + parseInt(u.userId.slice(-4), 10) * 7919);
   const walletUser = (id) => users.find((u) => walletOf(u) === String(id || '').replace(/\D/g, ''));
   const policy = { p2p: true, perTransferMax: 1000, dailyMax: 3000, minAccountDays: 1 };
+  const sales = { rate: 1000, minIqd: 10000, maxIqd: 5000000, methods: [
+    { id: 'zaincash', label: 'زين كاش', kind: 'transfer', number: '07700000000', name: 'RivalX', note: '', enabled: true },
+    { id: 'fib', label: 'FIB المصرف الأول', kind: 'transfer', number: '7000000000', name: 'RivalX', note: '', enabled: true },
+    { id: 'superqi', label: 'سوبر كي', kind: 'transfer', number: '7111111111', name: 'RivalX', note: '', enabled: true },
+    { id: 'asiacell', label: 'رصيد آسيا سيل', kind: 'card', number: '', name: '', note: 'كارت شحن آسيا سيل', enabled: true } ] };
+  const orders = [
+    { id: 'PO481204417', at: now - 0.4 * H, byName: 'streamer_abbas', email: 'abbas.live@gmail.com', method: 'zaincash', methodLabel: 'زين كاش', kind: 'transfer', payTo: '07700000000', iqd: 250000, rate: 1000, coins: 250000, ref: 'ZC88213045', phone: '07801112233', payer: 'عباس', photo: '', status: 'pending', note: '' },
+    { id: 'PO481100982', at: now - 28 * H, byName: 'streamer_abbas', email: 'abbas.live@gmail.com', method: 'asiacell', methodLabel: 'رصيد آسيا سيل', kind: 'card', payTo: '', iqd: 25000, rate: 1000, coins: 25000, ref: '84412093877120', phone: '', payer: '', photo: '', status: 'approved', note: '', resolvedBy: 'rivalx_owner', resolvedAt: now - 27 * H },
+  ];
   const transfers = [
     { tx: 'RX5180023417', kind: 'gift', at: now - 2 * H, amount: 500, note: 'فائز بث تيك توك', from: { username: 'streamer_abbas', walletId: '911204563' }, to: { username: 'zaid_iq', walletId: walletOf(users[0]) } },
     { tx: 'RX5180019008', kind: 'transfer', at: now - 5 * H, amount: 120, note: 'مبروك', from: { username: 'sara.k', walletId: walletOf(users[1]) }, to: { username: 'omar77', walletId: walletOf(users[2]) } },
@@ -902,7 +1128,7 @@ const DEMO = (() => {
     ch(6, 'pool8', 5, 2, 100, 'resolved', { winnerId: uid(6), resolvedBy: 'players' }), ch(7, 'cs2', 4, 0, 250, 'resolved', { winnerId: uid(5), resolvedBy: 'referee' }),
     ch(8, 'cards51', 6, 9, 50, 'void', { resolvedBy: 'referee' }),
   ];
-  const bank = { supply: 1000000, reserve: 0, escrow: 0, feesTotal: 1180, grantedTotal: 14200, returnedTotal: 300 };
+  const bank = { supply: 1000000, reserve: 0, escrow: 0, feesTotal: 1180, grantedTotal: 14200, returnedTotal: 300, soldTotal: 25000, soldIqd: 25000 };
   const audit = [
     { at: now - 70 * H, kind: 'mint', amount: 1000000, note: 'رصيد الموسم الأول', byName: 'rivalx_owner' },
     { at: now - 50 * H, kind: 'distributor_gift', username: 'zaid_iq', amount: 500, note: 'فائز بث تيك توك', byName: 'streamer_abbas' },
@@ -968,6 +1194,13 @@ const DEMO = (() => {
     admin_wallet_policy: (b) => { if (b.set) Object.assign(policy, b.set); return policy; },
     admin_transfers: (b) => ({ items: transfers.filter((x) => !b.q || JSON.stringify(x).toLowerCase().includes(b.q.toLowerCase())) }),
     admin_wallet_freeze: (b) => ({ ok: true, frozen: b.frozen }),
+    sales_info: () => ({ rate: sales.rate, minIqd: sales.minIqd, maxIqd: sales.maxIqd, methods: sales.methods.filter((m) => m.enabled && (m.number || m.kind === 'card')) }),
+    admin_sales_settings: (b) => { if (b.set) Object.assign(sales, b.set); return sales; },
+    purchase_submit: (b) => { const m = sales.methods.find((x) => x.id === b.method); const o = { id: 'PO' + String(Date.now()).slice(-9), at: Date.now(), byName: me.username, method: b.method, methodLabel: m.label, kind: m.kind, payTo: m.number, iqd: b.iqd, rate: sales.rate, coins: Math.floor(b.iqd * sales.rate / 1000), ref: b.ref, phone: b.phone, payer: b.payer, photo: b.photo, status: 'pending', note: '' }; orders.unshift(o); return o; },
+    purchase_mine: () => ({ orders }),
+    admin_sales: (b) => ({ orders: orders.filter((o) => !b.status || o.status === b.status), pending: orders.filter((o) => o.status === 'pending').length }),
+    admin_sale_get: (b) => orders.find((o) => o.id === b.id),
+    admin_sale_resolve: (b) => { const o = orders.find((x) => x.id === b.id); o.status = b.approve ? 'approved' : 'rejected'; o.note = b.note || ''; o.resolvedBy = me.username; o.resolvedAt = Date.now(); if (b.approve) me.coins += o.coins; return o; },
     staff_list: () => ({ staff: team, roles: ['owner', 'treasurer', 'referee', 'distributor', 'content'] }),
     staff_save: (b) => { if (!b.roles.length) fail('choose at least one role'); let m = team.find((x) => x.email === b.email); let c = '';
       if (!m) { m = { email: b.email, name: b.name, roles: b.roles, active: false, disabled: false, userId: '', coins: 0 }; team.push(m); c = code(); } else m.roles = b.roles;

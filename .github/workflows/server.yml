@@ -77,6 +77,9 @@ jobs:
       - name: Wallets, transfers and receipts
         working-directory: server/modules
         run: node test/wallet.mjs
+      - name: Selling balance to streamers (payment numbers, orders, approval)
+        working-directory: server/modules
+        run: node test/sales.mjs
       - name: Integrity check (tampering with balances or the audit log is detected)
         working-directory: server/modules
         env:

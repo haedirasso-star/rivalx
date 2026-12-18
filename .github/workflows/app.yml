@@ -61,8 +61,8 @@ jobs:
           name: rivalx-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
       - name: Publish a direct download link (GitHub release "latest-android")
-        # Only builds that point at a real server are published, so the link always works.
-        if: env.RX_HOST_USED != ''
+        # The app takes its server from the online settings (config branch), so every build works
+        # with whatever server is set there; the address built in is only a fallback.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

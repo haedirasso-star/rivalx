@@ -10,6 +10,7 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'buy_screen.dart';
 import 'transfer_screen.dart';
+import 'withdraw_screen.dart';
 
 /// Wallet: a card with the balance, what came in and went out, and every movement
 /// grouped by day, straight from the server's ledger.
@@ -126,13 +127,36 @@ class _WalletScreenState extends State<WalletScreen> {
               ),
             ),
           ]),
-          if (app.isCreator) ...[
-            const SizedBox(height: RxSpace.m),
-            _CreatorBuy(onTap: () async {
-              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
-              _load();
-            }),
-          ],
+          const SizedBox(height: RxSpace.m),
+          Row(children: [
+            Expanded(
+              child: _MoneyButton(
+                key: const ValueKey('w_deposit_btn'),
+                icon: Icons.add_card_rounded,
+                label: s.t('w_deposit'),
+                colors: const [Color(0xFFF7D27A), Color(0xFFC99A2E)],
+                ink: const Color(0xFF2A1E03),
+                onTap: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+                  _load();
+                },
+              ),
+            ),
+            const SizedBox(width: RxSpace.m),
+            Expanded(
+              child: _MoneyButton(
+                key: const ValueKey('w_withdraw_btn'),
+                icon: Icons.account_balance_wallet_rounded,
+                label: s.t('w_withdraw'),
+                colors: const [Color(0xFF3B82F6), Color(0xFF1E40AF)],
+                ink: Colors.white,
+                onTap: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WithdrawScreen()));
+                  _load();
+                },
+              ),
+            ),
+          ]),
           const SizedBox(height: RxSpace.m),
           Row(children: [
             Expanded(child: _Stat(icon: Icons.south_west_rounded, color: RxColors.win, label: s.t('w_in'), amount: inSum)),
@@ -418,26 +442,30 @@ class _Stat extends StatelessWidget {
   }
 }
 
-/// Only for celebrities: a gold bar that opens buying.
-class _CreatorBuy extends StatelessWidget {
-  const _CreatorBuy({required this.onTap});
+/// Deposit / withdraw: two bold buttons for every player.
+class _MoneyButton extends StatelessWidget {
+  const _MoneyButton({super.key, required this.icon, required this.label, required this.colors, required this.ink, required this.onTap});
+  final IconData icon;
+  final String label;
+  final List<Color> colors;
+  final Color ink;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
-    final s = context.s;
     return GestureDetector(
-      key: const ValueKey('creator_buy'),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        height: 56,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
-          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFF7D27A), Color(0xFFC99A2E)]),
-          border: Border.all(color: const Color(0x66FFFFFF)),
-          boxShadow: [BoxShadow(color: const Color(0xFFF5C451).withAlpha(50), blurRadius: 18, offset: const Offset(0, 6))],
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
+          border: Border.all(color: const Color(0x55FFFFFF)),
+          boxShadow: [BoxShadow(color: colors.first.withAlpha(50), blurRadius: 16, offset: const Offset(0, 6))],
         ),
-        child: Row(children: [
-          Expanded(child: Text(s.t('buy_title'), textAlign: TextAlign.center, style: RxText.body(16, color: const Color(0xFF2A1E03), weight: FontWeight.w800))),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, color: ink, size: 20),
+          const SizedBox(width: 8),
+          Text(label, style: RxText.body(16, color: ink, weight: FontWeight.w800)),
         ]),
       ),
     );
@@ -484,6 +512,8 @@ class _LedgerRow extends StatelessWidget {
     if (reason == 'gift' || reason == 'award') return Icons.card_giftcard_rounded;
     if (reason == 'correction') return Icons.tune_rounded;
     if (reason == 'transfer') return Icons.swap_horiz_rounded;
+    if (reason == 'purchase') return Icons.add_card_rounded;
+    if (reason.startsWith('withdraw')) return Icons.account_balance_wallet_rounded;
     return Icons.swap_horiz_rounded;
   }
 

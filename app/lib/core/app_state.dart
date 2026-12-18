@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'config.dart';
 import 'games.dart';
 import 'nakama.dart';
+import 'remote.dart';
 
 /// App-wide state: the signed-in session, the realtime socket, the player's profile and language.
 class AppState extends ChangeNotifier {
@@ -62,7 +63,7 @@ class AppState extends ChangeNotifier {
     final list = ((content?['avatars'] as List?) ?? const []).whereType<Map>().map((a) => a.cast<String, dynamic>()).toList();
     if (list.isNotEmpty) return list;
     const ids = ['fox', 'cat', 'bear', 'panda', 'robot', 'alien', 'ninja', 'astronaut', 'owl', 'tiger', 'frog', 'penguin'];
-    return [for (final id in ids) {'id': id, 'image': 'https://haedirasso-star.github.io/rivalx/content/avatars/$id.png'}];
+    return [for (final id in ids) {'id': id, 'image': RemoteConfig.mediaUrl('${RemoteConfig.pagesBase}content/avatars/$id.png')}];
   }
 
   String avatarUrl(String id) {
@@ -78,16 +79,25 @@ class AppState extends ChangeNotifier {
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     lang = _prefs!.getString('lang') ?? 'ar';
-    // A build made for a server always uses it: an address saved by an older version (an old
-    // test server) would otherwise keep the app pointing at a server that no longer exists.
+    // The server address comes from the online settings (no new app needed when it moves);
+    // the address built into the app is only the fallback.
+    await RemoteConfig.load(_prefs!);
     final saved = _prefs!.getString('server');
-    if (saved != null && RxConfig.host != '10.0.2.2') {
-      await _prefs!.remove('server');
-      await _prefs!.remove('token'); // that sign-in belonged to the old server
-      await _prefs!.remove('refresh');
+    final remote = RemoteConfig.server;
+    if (remote.isNotEmpty && _useServer(remote, key: RemoteConfig.serverKey)) {
+      if (saved != null) await _prefs!.remove('server');
+    } else if (saved != null && RxConfig.host == '10.0.2.2') {
+      _useServer(saved); // development: an address typed in the app
     } else if (saved != null) {
-      _useServer(saved);
+      await _prefs!.remove('server');
     }
+    // a sign-in belongs to one server: moved to another one, the player signs in there
+    final was = _prefs!.getString('session_server');
+    if (was != null && was != serverLabel) {
+      await _prefs!.remove('token');
+      await _prefs!.remove('refresh');
+    }
+    await _prefs!.setString('session_server', serverLabel);
     final token = _prefs!.getString('token');
     final refresh = _prefs!.getString('refresh');
     if (token != null && refresh != null) {
@@ -256,10 +266,11 @@ class AppState extends ChangeNotifier {
   /// Address shown in settings, e.g. https://abc.trycloudflare.com
   String get serverLabel => '${client.ssl ? 'https' : 'http'}://${client.host}${(client.ssl && client.port == 443) || (!client.ssl && client.port == 80) ? '' : ':${client.port}'}';
 
-  bool _useServer(String address) {
+  bool _useServer(String address, {String key = ''}) {
     final p = RxConfig.parseServer(address);
     if (p == null) return false;
-    client = NakamaClient(host: p.host, port: p.port, ssl: p.ssl, serverKey: RxConfig.serverKey);
+    if (!RemoteConfig.allowed(p.ssl ? 'https' : 'http', p.host)) return false; // encrypted only
+    client = NakamaClient(host: p.host, port: p.port, ssl: p.ssl, serverKey: key.isNotEmpty ? key : RxConfig.serverKey);
     return true;
   }
 
@@ -268,6 +279,7 @@ class AppState extends ChangeNotifier {
   Future<bool> setServer(String address) async {
     if (!_useServer(address)) return false;
     await _prefs?.setString('server', address.trim());
+    await _prefs?.setString('session_server', serverLabel);
     await _socket?.close();
     _socket = null;
     session = null;

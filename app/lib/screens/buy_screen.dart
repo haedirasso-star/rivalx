@@ -30,9 +30,9 @@ String _fmt(int n) {
   return (n < 0 ? '-' : '') + b.toString();
 }
 
-/// Celebrities buy balance here: pick the amount and the payment method, pay to the number
-/// shown, then send the transfer number and the receipt photo. The owner checks it and the
-/// balance arrives. Players never see this page.
+/// Deposit: every player picks the amount and the payment method, pays to the number shown,
+/// then sends the transfer number and the receipt photo. A treasurer checks it and the dinars
+/// arrive in the balance.
 class BuyScreen extends StatefulWidget {
   const BuyScreen({super.key});
   @override
@@ -198,7 +198,10 @@ class _BuyScreenState extends State<BuyScreen> {
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(s.t('buy_creator'), style: RxText.body(15, weight: FontWeight.w800)),
-                        Text('${_fmt(1000)} ${s.t('iqd')} = ${_fmt(info['rate'] as int)} ${s.t('buy_points')}', style: RxText.body(13, color: RxColors.muted)),
+                        if (info['rate'] != 1000)
+                          Text('${_fmt(1000)} ${s.t('iqd')} = ${_fmt(info['rate'] as int)} ${s.t('buy_points')}', style: RxText.body(13, color: RxColors.muted))
+                        else
+                          Text(s.t('buy_bar_sub'), style: RxText.body(12.5, color: RxColors.muted)),
                       ]),
                     ),
                     Column(crossAxisAlignment: CrossAxisAlignment.end, children: [

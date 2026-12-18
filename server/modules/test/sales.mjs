@@ -31,9 +31,9 @@ assert.strictEqual(settings.rate, 1000);
 const pinfo = await rpc(P, 'sales_info', {});
 assert(pinfo.methods.some((m) => m.id === 'zaincash'), 'a player sees the payment numbers');
 const pref = 'PZ' + Date.now();
-const po = await rpc(P, 'purchase_submit', { method: 'zaincash', iqd: 10000, ref: pref, photo: jpg });
-assert.strictEqual(po.status, 'pending');
-await rpc(T, 'admin_sale_resolve', { id: po.id, approve: false, note: 'test cleanup' });
+const pord = await rpc(P, 'purchase_submit', { method: 'zaincash', iqd: 10000, ref: pref, photo: jpg });
+assert.strictEqual(pord.status, 'pending');
+await rpc(T, 'admin_sale_resolve', { id: pord.id, approve: false, note: 'test cleanup' });
 
 const info = await rpc(T, 'sales_info', {});
 const ids = info.methods.map((m) => m.id);
@@ -88,7 +88,7 @@ assert.notStrictEqual((await call(P, 'admin_creator_set', { userId: P.userId, on
 await rpc(T, 'admin_creator_set', { userId: P.userId, on: true });
 assert.strictEqual((await rpc(P, 'profile_get')).creator, true);
 assert((await rpc(P, 'sales_info', {})).methods.length > 0);
-const po = await rpc(P, 'purchase_submit', { method: 'fib', iqd: 50000, ref: 'FIB' + Date.now(), photo: jpg });
+const pord = await rpc(P, 'purchase_submit', { method: 'fib', iqd: 50000, ref: 'FIB' + Date.now(), photo: jpg });
 await rpc(T, 'admin_sale_resolve', { id: po.id, approve: true });
 assert.strictEqual((await rpc(P, 'wallet_info')).coins, 50000);
 const fan = await player(`sf_${tag}@rivalx.test`, 'sf_' + tag);

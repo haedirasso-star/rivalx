@@ -105,7 +105,7 @@ await rpc(fan, 'wallet_pin_set', { pin: '583920' });
 assert.match(JSON.stringify((await call(fan, 'wallet_transfer', { to: (await rpc(P, 'wallet_info')).walletId, amount: 10, pin: '583920', requestId: 'cf' + Date.now().toString(36) })).body), /w_off/);
 await rpc(T, 'admin_wallet_policy', { set: { p2p: true, perTransferMax: 1000, dailyMax: 3000, minAccountDays: 1 } });
 await rpc(T, 'admin_creator_set', { userId: P.userId, on: false });
-assert.notStrictEqual((await call(P, 'sales_info', {})).status, 200, 'the mark removed: no more buying');
+assert.strictEqual((await call(P, 'sales_info', {})).status, 200, 'without the mark a player still deposits like everyone');
 
 // verification: a player asks, the owner rejects then approves; approved = celebrity
 const V = await player(`sv_${tag}@rivalx.test`, 'sv_' + tag);

@@ -312,7 +312,6 @@ class _RecipientCard extends StatelessWidget {
   final bool compact;
   @override
   Widget build(BuildContext context) {
-    final s = context.s;
     final name = '${card['username'] ?? ''}';
     return Container(
       padding: const EdgeInsets.all(14),
@@ -381,11 +380,10 @@ class _NumPad extends StatelessWidget {
 }
 
 class _GreenButton extends StatelessWidget {
-  const _GreenButton({super.key, required this.label, this.onTap, this.loading = false, this.icon});
+  const _GreenButton({super.key, required this.label, this.onTap, this.loading = false});
   final String label;
   final VoidCallback? onTap;
   final bool loading;
-  final IconData? icon;
   @override
   Widget build(BuildContext context) {
     final on = onTap != null && !loading;

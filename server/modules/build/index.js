@@ -5576,16 +5576,16 @@ function ctMode(id, name_ar, name_en, players) {
 // The last steps are the same for every game: how the result is settled.
 var CT_END_AR = [
     'خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.',
-    'الخاسر يضغط "أطلق الـ UT للفائز" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة.',
+    'الخاسر يضغط "أطلق المبلغ للفائز" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة.',
 ];
 var CT_END_EN = [
     'Take a screenshot of the final result before you leave the match.',
-    'The loser taps "Release UT to winner" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat.',
+    'The loser taps "Release the money to the winner" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat.',
 ];
 var CT_START_AR = 'اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.';
-var CT_START_EN = 'Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.';
+var CT_START_EN = 'Pick the match type and the entry. Your entry is locked by the platform at once; nobody can touch it until the match ends.';
 var CT_MATCH_AR = 'عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.';
-var CT_MATCH_EN = 'When an opponent accepts, their UT is locked too and a chat opens between you.';
+var CT_MATCH_EN = 'When an opponent accepts, their entry is locked too and a chat opens between you.';
 var CONTENT_DEFAULT = {
     currency: { code: 'IQD', name_ar: 'دينار', name_en: 'IQD' },
     feePercent: 10,
@@ -5603,8 +5603,8 @@ var CONTENT_DEFAULT = {
             icon: CT_IMG + 'domino/icon.png', poster: CT_IMG + 'domino/poster.jpg', banner: CT_IMG + 'domino/background.jpg',
             modes: [ctMode('round_1', 'جولة سريعة', 'Quick round', 2), ctMode('to_101', 'مباراة إلى 101', 'Game to 101', 2), ctMode('bo3_101', 'أفضل من 3 (101)', 'Best of 3 (101)', 2)],
             stakes: [50, 100, 250, 500, 1000],
-            description_ar: 'دومينو داخل RivalX: الخادم يخلط ويوزّع ويتحقق من كل حجر، فلا غش ولا تقارير ولا انتظار حكم. العب مجاناً ضد الكمبيوتر، أو تحدَّ لاعباً حقيقياً على UT.',
-            description_en: 'Dominoes inside RivalX: the server shuffles, deals and checks every tile, so there is no cheating, no reports and no waiting for a referee. Play the computer for free, or challenge a real player for UT.',
+            description_ar: 'دومينو داخل RivalX: الخادم يخلط ويوزّع ويتحقق من كل حجر، فلا غش ولا تقارير ولا انتظار حكم. العب مجاناً ضد الكمبيوتر، أو تحدَّ لاعباً حقيقياً على dinars.',
+            description_en: 'Dominoes inside RivalX: the server shuffles, deals and checks every tile, so there is no cheating, no reports and no waiting for a referee. Play the computer for free, or challenge a real player for dinars.',
             steps_ar: [
                 'اختر نوع المباراة ومبلغ الدخول، واضغط "ابدأ تحدياً". يُحجز مبلغك فوراً عند المنصة.',
                 'نبحث لك عن خصم بنفس النوع والمبلغ، وعند وجوده تبدأ المباراة مباشرة.',
@@ -5613,7 +5613,7 @@ var CONTENT_DEFAULT = {
                 'عند نهاية المباراة تنتقل الجائزة إلى الفائز تلقائياً. الخروج من المباراة أكثر من 45 ثانية يعني الخسارة.',
             ],
             steps_en: [
-                'Pick the match type and the entry, then tap "Start challenge". Your UT is locked by the platform at once.',
+                'Pick the match type and the entry, then tap "Start challenge". Your entry is locked by the platform at once.',
                 'We find an opponent on the same type and entry, and the match starts right away.',
                 'Each player gets 7 tiles. Play a tile that matches either end of the line; with no match you draw from the boneyard.',
                 'You have 20 seconds a turn. Whoever empties their hand first scores the pips left in the other hand.',
@@ -5625,8 +5625,8 @@ var CONTENT_DEFAULT = {
             icon: CT_IMG + 'tawla/icon.png', poster: CT_IMG + 'tawla/poster.jpg', banner: CT_IMG + 'tawla/background.jpg',
             modes: [ctMode('single', 'مباراة واحدة', 'One game', 2), ctMode('bo3_2', 'أفضل من 3', 'Best of 3', 2)],
             stakes: [50, 100, 250, 500, 1000],
-            description_ar: 'الطاولي داخل RivalX: الخادم يرمي الزهر ويتحقق من كل حركة، فلا غش ولا حكم. العب مجاناً ضد الكمبيوتر، أو تحدَّ لاعباً حقيقياً على UT. المارس يُحسب فوزين.',
-            description_en: 'Tawla inside RivalX: the server rolls the dice and checks every move, so there is no cheating and no referee. Play the computer for free, or challenge a real player for UT. A mars counts double.',
+            description_ar: 'الطاولي داخل RivalX: الخادم يرمي الزهر ويتحقق من كل حركة، فلا غش ولا حكم. العب مجاناً ضد الكمبيوتر، أو تحدَّ لاعباً حقيقياً على dinars. المارس يُحسب فوزين.',
+            description_en: 'Tawla inside RivalX: the server rolls the dice and checks every move, so there is no cheating and no referee. Play the computer for free, or challenge a real player for dinars. A mars counts double.',
             steps_ar: [
                 'اختر نوع المباراة ومبلغ الدخول، واضغط "ابدأ تحدياً". يُحجز مبلغك فوراً عند المنصة.',
                 'نبحث لك عن خصم، وعند وجوده تبدأ المباراة مباشرة.',
@@ -5635,7 +5635,7 @@ var CONTENT_DEFAULT = {
                 'عند نهاية المباراة تنتقل الجائزة إلى الفائز تلقائياً. الخروج أكثر من 45 ثانية يعني الخسارة.',
             ],
             steps_en: [
-                'Pick the match type and the entry, then tap "Start challenge". Your UT is locked by the platform at once.',
+                'Pick the match type and the entry, then tap "Start challenge". Your entry is locked by the platform at once.',
                 'We find an opponent and the match starts right away.',
                 'Roll the dice, then tap a checker and its new place, or drag it. You must use as many dice as you can.',
                 'You have 30 seconds a turn. The first to bear off all 15 wins; if the loser bore off none it is a mars and counts double.',
@@ -5662,9 +5662,9 @@ var CONTENT_DEFAULT = {
                 'Discs come from the middle first, then from the opponent. Whoever holds all three wins the round.',
             ],
         },
-        ctGame('pubgm', 'PUBG MOBILE', 'PUBG MOBILE', [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)], 'واجه لاعباً حقيقياً في PUBG MOBILE على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.', 'Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.', 'العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.', 'Play Team Deathmatch with the player count you chose.'].concat(CT_END_EN)),
+        ctGame('pubgm', 'PUBG MOBILE', 'PUBG MOBILE', [ctMode('tdm_1v1', 'مستودع 1 ضد 1', 'TDM 1v1', 2), ctMode('tdm_2v2', 'فريق 2 ضد 2', 'TDM 2v2', 4), ctMode('tdm_4v4', 'فريق 4 ضد 4', 'TDM 4v4', 8)], 'واجه لاعباً حقيقياً في PUBG MOBILE على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.', 'Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the entry and settles the result.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.', 'العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.', 'Play Team Deathmatch with the player count you chose.'].concat(CT_END_EN)),
         ctGame('cs2', 'Counter-Strike 2', 'Counter-Strike 2', [ctMode('duel_1v1', 'مواجهة 1 ضد 1', 'Duel 1v1', 2), ctMode('wingman_2v2', 'وينغمان 2 ضد 2', 'Wingman 2v2', 4), ctMode('comp_5v5', 'تنافسي 5 ضد 5', 'Competitive 5v5', 10)], 'تحدَّ لاعباً أو فريقاً في Counter-Strike 2 (الجيل الجديد من CS:GO) على الكمبيوتر. الأفضل يأخذ الجائزة.', 'Challenge a player or a team in Counter-Strike 2 (the successor of CS:GO) on PC. The better side takes the prize.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.', 'اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.', 'Agree on the map and number of rounds in the chat before you start.'].concat(CT_END_EN)),
-        ctGame('efootball', 'بيس موبايل eFootball', 'eFootball', [ctMode('friendly_1v1', 'مباراة ودية 1 ضد 1', 'Friendly match 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)], 'تحدَّ لاعباً حقيقياً في eFootball (بيس موبايل) على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.', 'Challenge a real player in eFootball for an entry you choose. You play inside the game; RivalX locks the UT and settles the result.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في eFootball بالـ ID الظاهر في التحدي، ثم ادعه إلى "مباراة ودية" من قائمة الأصدقاء.', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز. التعادل يُلعب بعده أشواط إضافية وركلات ترجيح.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in eFootball with the ID shown in the challenge, then invite them to a "Friend Match".', 'In Best of 3, the first to win two matches wins. A draw goes to extra time and penalties.'].concat(CT_END_EN)),
+        ctGame('efootball', 'بيس موبايل eFootball', 'eFootball', [ctMode('friendly_1v1', 'مباراة ودية 1 ضد 1', 'Friendly match 1v1', 2), ctMode('best_of_3', 'أفضل من 3', 'Best of 3', 2)], 'تحدَّ لاعباً حقيقياً في eFootball (بيس موبايل) على مبلغ تحدده أنت. المباراة تُلعب داخل اللعبة، و RivalX تحجز المبلغ وتحكم بالنتيجة.', 'Challenge a real player in eFootball for an entry you choose. You play inside the game; RivalX locks the entry and settles the result.', [CT_START_AR, CT_MATCH_AR, 'أضف خصمك صديقاً في eFootball بالـ ID الظاهر في التحدي، ثم ادعه إلى "مباراة ودية" من قائمة الأصدقاء.', 'في وضع "أفضل من 3" من يفوز بمباراتين أولاً هو الفائز. التعادل يُلعب بعده أشواط إضافية وركلات ترجيح.'].concat(CT_END_AR), [CT_START_EN, CT_MATCH_EN, 'Add your opponent in eFootball with the ID shown in the challenge, then invite them to a "Friend Match".', 'In Best of 3, the first to win two matches wins. A draw goes to extra time and penalties.'].concat(CT_END_EN)),
         {
             id: 'cards51', name_ar: 'ورق 51', name_en: '51 Card', type: 'realtime', enabled: true,
             icon: CT_IMG + 'cards51/icon.png', poster: CT_IMG + 'cards51/poster.jpg', banner: CT_IMG + 'cards51/background.jpg',
@@ -5685,7 +5685,7 @@ var CONTENT_DEFAULT = {
                 'الخاسر في كل جولة يُحسب عليه ما بقي في يده (في 51: 100 إذا لم ينزل، والضعف إذا نزّل الفائز كل ورقه مرة واحدة). من يصل إلى 101 يخسر، والجائزة تنتقل للفائز تلقائياً.',
             ],
             steps_en: [
-                'Pick the game (51 or Konkan), the match type and the entry. Your UT is locked by the platform at once.',
+                'Pick the game (51 or Konkan), the match type and the entry. Your entry is locked by the platform at once.',
                 'Each player gets 14 cards; the starter gets 15 and discards first. Each turn: draw from the stock or take the last discard, then discard one card.',
                 '51: your first lay-down must be worth 51 points or more (runs or sets). After that you may add to any meld and swap a joker for its real card. The discard may only be taken to lay it down at once.',
                 'Konkan: nothing is laid down during play; when all 14 of your cards form runs and sets, discard the last one and declare.',
@@ -5713,7 +5713,7 @@ function ctCheckChallenge(nk, gameId, modeId, stake) {
         if (g.id !== gameId)
             continue;
         if (!g.enabled || g.practice_only)
-            break; // practice-only games (pure luck) are never played for UT
+            break; // practice-only games (pure luck) are never played for money
         if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1))
             break;
         // the game's amounts are suggestions; any whole amount 1-1000 is fine unless the game fixes them
@@ -5791,7 +5791,7 @@ function ctValidate(c) {
     if (!c || typeof c !== 'object')
         throw rxError(ERR.INVALID, 'content must be an object');
     if (!c.currency || !/^[A-Z]{2,5}$/.test(String(c.currency.code || '')))
-        throw rxError(ERR.INVALID, 'currency code: 2-5 capital letters, e.g. UT');
+        throw rxError(ERR.INVALID, 'currency code: 2-5 capital letters, e.g. dinars');
     var games = c.games;
     if (!games || !games.length)
         throw rxError(ERR.INVALID, 'at least one game is required');

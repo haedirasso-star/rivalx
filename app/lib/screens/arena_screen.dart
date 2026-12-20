@@ -49,11 +49,18 @@ class _ArenaScreenState extends State<ArenaScreen> {
     _load();
   }
 
+  // practice-only games (Marboot) are never played for money: a challenge starts on another game
+  String? _playable(String? id) {
+    if (id == null) return null;
+    final g = AppScope.read(context).game(id);
+    return g == null || g.practiceOnly ? null : id;
+  }
+
   Future<void> _create() async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _CreateSheet(initialGame: _game ?? AppScope.read(context).games.first.id, parentContext: context),
+      builder: (_) => _CreateSheet(initialGame: _playable(_game) ?? AppScope.read(context).games.firstWhere((x) => !x.practiceOnly, orElse: () => AppScope.read(context).games.first).id, parentContext: context),
     );
     if (mounted) _load();
   }
@@ -89,7 +96,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
               Padding(
                 padding: const EdgeInsetsDirectional.only(end: 8),
                 child: _Chip(
-                  label: g == null ? '·' : gameLabel(context, g),
+                  label: g == null ? (s.isAr ? 'الكل' : 'All') : gameLabel(context, g),
                   active: _game == g,
                   onTap: () {
                     setState(() => _game = g);
@@ -227,7 +234,8 @@ class _CreateSheetState extends State<_CreateSheet> {
   Widget build(BuildContext context) {
     final s = context.s;
     final app = AppScope.of(context);
-    final g = app.game(_game) ?? app.games.first;
+    final playable = app.games.where((x) => !x.practiceOnly).toList();
+    final g = playable.firstWhere((x) => x.id == _game, orElse: () => playable.isNotEmpty ? playable.first : app.games.first);
     final stake = _stake != null && g.stakes.contains(_stake) ? _stake! : g.stakes.first;
     final modes = g.modes;
     final mode = _mode != null && modes.any((m) => m.id == _mode) ? _mode : (modes.isNotEmpty ? modes.first.id : null);
@@ -238,7 +246,7 @@ class _CreateSheetState extends State<_CreateSheet> {
         const SizedBox(height: RxSpace.l),
         SectionLabel(s.t('choose_game')),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final x in app.games)
+          for (final x in playable)
             _Chip(
               label: x.name(s.isAr),
               active: g.id == x.id,

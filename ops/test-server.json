@@ -1,7 +1,7 @@
 {
   "hours": 5,
   "owner_email": "haedirasso@gmail.com",
-  "setup_hash": "4278614c18972c6d5df152a15ee05437bd71a050cf48aff832e33ad882dc4b1d",
+  "setup_hash": "510bf727ce653bc9adbd0be95a2da19462b5937f2581f372189fe13580a7274a",
   "note": "Change any value and push to (re)start the temporary test server. The owner activates the dashboard once with the setup code (only its SHA-256 is stored here).",
-  "build": "platform-sections"
+  "build": "multiplayer-try"
 }

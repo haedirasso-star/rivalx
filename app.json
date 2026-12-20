@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "server": "",
-  "key": "",
+  "server": "https://infrared-host-perfect-throwing.trycloudflare.com",
+  "key": "rvx_688211901afc60456103ad4dea834506",
   "media": "",
   "live": {
     "show": true,

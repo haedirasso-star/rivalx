@@ -7673,7 +7673,8 @@ function botDue(nk, state, seat, now, kind) {
             lo = 350;
             hi = 900;
         }
-        state.botAt = now + rxRandomInt(nk, lo, hi);
+        // rxRandomInt draws from one random byte (ranges up to 256): scale a 0..200 draw
+        state.botAt = now + lo + Math.round(((hi - lo) * rxRandomInt(nk, 0, 200)) / 200);
         return false;
     }
     if (now < state.botAt)

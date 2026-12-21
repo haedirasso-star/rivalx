@@ -10,7 +10,7 @@
 
 var BOT_COLLECTION = 'rx_bots';
 var BOT_PREFIX = 'rxbot_';
-var BOT_GAMES = ['tawla', 'domino', 'cards51'];
+var BOT_GAMES = ['tawla', 'domino', 'cards51', 'discs3'];
 var BOT_WAIT_MS = 15000; // how long a player waits for a person before a bot may come
 
 var BOT_NAMES = [

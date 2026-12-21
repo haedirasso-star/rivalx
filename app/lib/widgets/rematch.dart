@@ -12,7 +12,10 @@ import 'common.dart';
 /// After an online match: play again with the same rival or a new one, at an amount the player
 /// can change, or stop. The same rival gets an invite (the platform's player answers at once).
 class RematchPanel extends StatefulWidget {
-  const RematchPanel({super.key, required this.game, required this.matchId, required this.stake});
+  const RematchPanel({super.key, required this.game, required this.matchId, required this.stake, this.freeOnly = false});
+
+  /// games that are never played for dinars (dice): the amount stays free
+  final bool freeOnly;
   final String game;
   final String matchId;
   final int stake;
@@ -102,6 +105,14 @@ class _RematchPanelState extends State<RematchPanel> {
         Text(s.t('rm_title'), textAlign: TextAlign.center, style: RxText.display(20)),
         const SizedBox(height: 10),
         // the amount: − / the amount (tap to type) / +
+        if (widget.freeOnly)
+          Container(
+            height: 48,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0x26FFFFFF))),
+            child: Text(s.t('free_game'), style: RxText.display(18, color: RxColors.win)),
+          )
+        else
         Row(children: [
           _Round(icon: Icons.remove_rounded, onTap: () => _bump(-1)),
           Expanded(

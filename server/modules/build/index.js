@@ -1929,6 +1929,105 @@ function cdView(st, seat) {
         moveNo: st.moves,
     };
 }
+// The dice game (النرد), same rules as the app's practice table (app/lib/discs/engine.dart):
+// three discs pulled between two players; each throw of two dice can win or lose discs.
+//   3-3, 5-5, 6-6 +2 · 5-6 +1 · 1-1, 2-2, 4-4 -2 · 1-2 -1 · else nothing.
+// A throw that wins discs gives a free throw. Holding all three wins the round.
+// Played online for free only (pure luck: never for dinars).
+function dsDiscsFor(a, b) {
+    var lo = Math.min(a, b), hi = Math.max(a, b);
+    if (lo === hi && (lo === 3 || lo === 5 || lo === 6))
+        return 2;
+    if (lo === 5 && hi === 6)
+        return 1;
+    if (lo === hi && (lo === 1 || lo === 2 || lo === 4))
+        return -2;
+    if (lo === 1 && hi === 2)
+        return -1;
+    return 0;
+}
+function dsNew(need, rand) {
+    return { need: need > 1 ? 2 : 1, score: 0, turn: rand(2), phase: 'roll', dice: [], lastSeat: -1, lastGain: 0, moved: [], wins: [0, 0], roundNo: 1, roundWinner: -1, winner: -1, moves: 0, extra: false };
+}
+function dsOwner(st) {
+    var o = [-1, -1, -1];
+    for (var k = 0; k < st.score; k++)
+        o[k] = 0;
+    for (var j = 0; j < -st.score; j++)
+        o[2 - j] = 1;
+    return o;
+}
+function dsRoll(st, p, rand) {
+    if (st.phase !== 'roll')
+        return 'not_now';
+    if (st.turn !== p)
+        return 'not_your_turn';
+    st.extra = false;
+    var a = rand(6) + 1, b = rand(6) + 1;
+    st.dice = [a, b];
+    st.lastSeat = p;
+    var g = dsDiscsFor(a, b);
+    st.lastGain = g;
+    var before = dsOwner(st);
+    st.score = Math.max(-3, Math.min(3, st.score + g * (p === 0 ? 1 : -1)));
+    var after = dsOwner(st);
+    st.moved = [];
+    for (var k = 0; k < 3; k++)
+        if (before[k] !== after[k])
+            st.moved.push(k);
+    st.moves++;
+    if (Math.abs(st.score) === 3) {
+        var w = st.score > 0 ? 0 : 1;
+        st.roundWinner = w;
+        st.wins[w]++;
+        if (st.wins[w] >= st.need) {
+            st.winner = w;
+            st.phase = 'match_over';
+        }
+        else
+            st.phase = 'round_over';
+    }
+    else {
+        st.extra = g > 0;
+        st.turn = st.extra ? p : 1 - p;
+    }
+    return '';
+}
+function dsNextRound(st) {
+    if (st.phase !== 'round_over')
+        return;
+    st.score = 0;
+    st.turn = 1 - st.roundWinner; // the loser throws first
+    st.roundNo++;
+    st.roundWinner = -1;
+    st.dice = [];
+    st.lastSeat = -1;
+    st.lastGain = 0;
+    st.moved = [];
+    st.phase = 'roll';
+    st.moves++;
+}
+function dsView(st, seat) {
+    return {
+        seat: seat,
+        need: st.need,
+        score: st.score,
+        owner: dsOwner(st),
+        turn: st.turn,
+        phase: st.phase,
+        dice: st.dice,
+        lastSeat: st.lastSeat,
+        lastGain: st.lastGain,
+        moved: st.moved,
+        wins: st.wins,
+        roundNo: st.roundNo,
+        roundWinner: st.roundWinner,
+        winner: st.winner,
+        moves: st.moves,
+        extra: st.extra,
+        myTurn: st.phase === 'roll' && st.turn === seat,
+    };
+}
 // The bank. UT has a fixed supply: the owner mints an amount once into the RESERVE, and from then on
 // every unit only moves between accounts, never appears or disappears:
 //
@@ -3413,6 +3512,285 @@ function cdAct(st, seat, req, rand) {
     if (a === 'declare')
         return cdDeclare(st, seat, card);
     return 'unknown';
+}
+function dsRand(nk) {
+    return function (n) {
+        return rxRandomInt(nk, 0, n - 1);
+    };
+}
+// Server-authoritative dice game (النرد) between two players, free games only. The server throws
+// the dice, runs the turn clock and handles disconnects, then settles the (free) challenge.
+var DSL = {
+    TICK_RATE: 5,
+    JOIN_TIMEOUT_MS: 60000,
+    TURN_MS: 20000,
+    DISCONNECT_GRACE_MS: 45000,
+    MAX_TIMEOUTS: 3,
+    ROUND_PAUSE_MS: 4000,
+};
+var DSOP = { STATE: 51, ROLL: 52, OVER: 54, ERROR: 55, EMOTE: 56 };
+function discsMatchInit(ctx, logger, nk, params) {
+    var players = JSON.parse(params['players'] || '[]');
+    var state = {
+        challengeId: params['challengeId'] || '',
+        players: players,
+        names: [],
+        avatars: [],
+        stake: parseInt(params['stake'] || '0', 10),
+        target: parseInt(params['need'] || '1', 10),
+        lastEmote: [0, 0],
+        presences: {},
+        joined: {},
+        leftAt: {},
+        timeouts: [0, 0],
+        engine: null,
+        createdAt: Date.now(),
+        deadline: 0,
+        ended: false,
+        endTicks: 0,
+        result: null,
+    };
+    var users = nk.usersGetId(players);
+    for (var i = 0; i < players.length; i++) {
+        var name = '';
+        var avatar = '';
+        for (var u = 0; u < users.length; u++) {
+            if (users[u].userId === players[i]) {
+                name = users[u].username;
+                avatar = users[u].avatarUrl || '';
+            }
+        }
+        state.names.push(name);
+        state.avatars.push(avatar);
+    }
+    state.bots = botFlags(nk, players);
+    botPreJoin(state);
+    var label = JSON.stringify({ game: 'discs3', challenge: state.challengeId });
+    return { state: state, tickRate: DSL.TICK_RATE, label: label };
+}
+function discsMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
+    if (state.ended)
+        return { state: state, accept: false, rejectMessage: 'match ended' };
+    if (rxIndexOf(state.players, presence.userId) === -1) {
+        // anyone may watch a match being played (read only)
+        return lvCanWatch(state) ? { state: state, accept: true } : { state: state, accept: false, rejectMessage: 'not a player in this match' };
+    }
+    return { state: state, accept: true };
+}
+function discsMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
+    presences = lvJoin(state, presences);
+    for (var i = 0; i < presences.length; i++) {
+        var p = presences[i];
+        state.presences[p.userId] = p;
+        state.joined[p.userId] = true;
+        delete state.leftAt[p.userId];
+    }
+    var all = true;
+    for (var k = 0; k < state.players.length; k++)
+        if (!state.joined[state.players[k]])
+            all = false;
+    if (!state.engine && all) {
+        state.engine = dsNew(state.target, dsRand(nk));
+        state.deadline = Date.now() + DSL.TURN_MS;
+        logger.info('discs %s started (challenge %s, stake %d)', ctx.matchId, state.challengeId, state.stake);
+        dispatcher.matchLabelUpdate(lvLabel('discs3', state, state.challengeId, true));
+    }
+    dsBroadcast(dispatcher, state);
+    return { state: state };
+}
+function discsMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
+    presences = lvLeave(state, presences);
+    for (var i = 0; i < presences.length; i++) {
+        state.leftAt[presences[i].userId] = Date.now();
+        delete state.presences[presences[i].userId];
+    }
+    if (!state.ended)
+        dsBroadcast(dispatcher, state);
+    return { state: state };
+}
+function discsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
+    var now = Date.now();
+    if (state.ended) {
+        state.endTicks--;
+        return state.endTicks <= 0 ? null : { state: state };
+    }
+    // nobody / only one player came
+    if (!state.engine) {
+        if (now - state.createdAt > DSL.JOIN_TIMEOUT_MS) {
+            var present = [];
+            for (var j = 0; j < state.players.length; j++)
+                if (state.joined[state.players[j]])
+                    present.push(state.players[j]);
+            if (present.length === 1 && !botOnlyPresent(state, present))
+                dsFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
+            else
+                dsFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
+            return { state: state };
+        }
+        return { state: state };
+    }
+    var eng = state.engine;
+    // a player who left and did not come back loses
+    for (var s = 0; s < state.players.length; s++) {
+        var left = state.leftAt[state.players[s]];
+        if (left && now - left > DSL.DISCONNECT_GRACE_MS) {
+            dsFinish(nk, logger, dispatcher, state, state.players[1 - s], 'opponent_left');
+            return { state: state };
+        }
+    }
+    var changed = false;
+    for (var i = 0; i < messages.length; i++) {
+        var m = messages[i];
+        var seat = rxIndexOf(state.players, m.sender.userId);
+        if (seat === -1)
+            continue;
+        if (m.opCode === VOICE_OP) {
+            rxVoiceRelay(nk, dispatcher, m);
+            continue;
+        }
+        if (m.opCode === DSOP.EMOTE) {
+            var em = rxParse(nk.binaryToString(m.data));
+            var id = String(em.id || '');
+            // reactions only (no text), at most one every 2 seconds per player
+            if (/^[a-z_]{2,16}$/.test(id) && now - state.lastEmote[seat] > 2000) {
+                state.lastEmote[seat] = now;
+                dispatcher.broadcastMessage(DSOP.EMOTE, JSON.stringify({ seat: seat, id: id }));
+            }
+            continue;
+        }
+        if (eng.phase !== 'roll')
+            continue;
+        var err = m.opCode === DSOP.ROLL ? dsRoll(eng, seat, dsRand(nk)) : 'unknown';
+        if (err) {
+            dispatcher.broadcastMessage(DSOP.ERROR, JSON.stringify({ code: err }), [m.sender]);
+            continue;
+        }
+        state.deadline = now + DSL.TURN_MS;
+        state.timeouts[seat] = 0;
+        changed = true;
+    }
+    // the platform's player throws after a short, human-looking pause
+    if (eng.phase === 'roll') {
+        var bs = eng.turn;
+        if (botDue(nk, state, bs, now, 'roll') && !dsRoll(eng, bs, dsRand(nk))) {
+            state.timeouts[bs] = 0;
+            state.deadline = now + DSL.TURN_MS;
+            changed = true;
+        }
+    }
+    if (eng.phase === 'roll' && now > state.deadline) {
+        var who = eng.turn;
+        state.timeouts[who]++;
+        if (state.timeouts[who] >= DSL.MAX_TIMEOUTS) {
+            dsFinish(nk, logger, dispatcher, state, state.players[1 - who], 'opponent_timed_out');
+            return { state: state };
+        }
+        // the clock ran out: the server throws for the player
+        dsRoll(eng, who, dsRand(nk));
+        state.deadline = now + DSL.TURN_MS;
+        changed = true;
+    }
+    if (eng.phase === 'round_over' || eng.phase === 'match_over') {
+        if (changed)
+            state.deadline = now + DSL.ROUND_PAUSE_MS;
+        if (eng.phase === 'match_over' && now >= state.deadline) {
+            dsFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
+            return { state: state };
+        }
+        if (eng.phase === 'round_over' && now >= state.deadline) {
+            dsNextRound(eng);
+            state.deadline = now + DSL.TURN_MS;
+            changed = true;
+        }
+    }
+    if (changed || tick % (DSL.TICK_RATE * 5) === 0)
+        dsBroadcast(dispatcher, state);
+    return { state: state };
+}
+function dsBroadcast(dispatcher, state) {
+    var base = {
+        names: state.names,
+        avatars: state.avatars,
+        stake: state.stake,
+        prize: rxPrize(state.stake, 2),
+        started: !!state.engine,
+        waitingFor: [],
+        deadlineIn: Math.max(0, state.deadline - Date.now()),
+        turnMs: DSL.TURN_MS,
+        // dinar games show the platform's players as such
+        bots: state.stake > 0 && state.bots ? state.bots : [false, false],
+        connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
+    };
+    for (var s = 0; s < state.players.length; s++) {
+        var p = state.presences[state.players[s]];
+        if (!p)
+            continue;
+        var view = state.engine ? dsView(state.engine, s) : { seat: s };
+        for (var k in base)
+            view[k] = base[k];
+        dispatcher.broadcastMessage(DSOP.STATE, JSON.stringify(view), [p]);
+    }
+    if (state.engine) {
+        var pub = dsView(state.engine, 0);
+        for (var b in base)
+            pub[b] = base[b];
+        lvSendWatchers(dispatcher, state, DSOP.STATE, pub);
+    }
+}
+// Settles the challenge once. winnerId '' = refund both.
+function dsFinish(nk, logger, dispatcher, state, winnerId, reason) {
+    if (state.ended)
+        return;
+    state.ended = true;
+    try {
+        dispatcher.matchLabelUpdate(lvLabel('discs3', state, state.challengeId, false));
+    }
+    catch (e) {
+        logger.warn('label: %s', String(e));
+    }
+    state.endTicks = DSL.TICK_RATE * 10;
+    try {
+        var loaded = chLoad(nk, state.challengeId);
+        var ch = loaded.ch;
+        if (ch.status === 'live') {
+            if (winnerId) {
+                ch.status = 'resolved';
+                ch.winnerId = winnerId;
+                ch.resolvedBy = 'server:' + reason;
+            }
+            else {
+                ch.status = 'void';
+                ch.resolvedBy = 'server:' + reason;
+            }
+            ch.resolvedAt = Date.now();
+            // the result and the money in one transaction: it can never be paid twice or half-paid
+            chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
+        }
+    }
+    catch (e) {
+        logger.error('discs settle failed for %s: %s', state.challengeId, String(e));
+    }
+    var eng = state.engine;
+    state.result = {
+        winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
+        reason: reason,
+        prize: rxPrize(state.stake, 2),
+        stake: state.stake,
+        wins: eng ? eng.wins : [0, 0],
+        rounds: eng ? eng.roundNo : 0,
+    };
+    dispatcher.broadcastMessage(DSOP.OVER, JSON.stringify(state.result));
+    logger.info('discs %s over: %s (%s)', state.challengeId, winnerId || 'void', reason);
+}
+function discsMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSeconds) {
+    if (!state.ended)
+        dsFinish(nk, logger, dispatcher, state, '', 'server_restart');
+    return { state: state };
+}
+function discsMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
+    if (data === 'admin_view')
+        return { state: state, data: alSignalView(state, state.engine ? dsView(state.engine, 0) : null, 'discs3') };
+    return { state: state, data: '' };
 }
 // Live side of the app: watching matches in progress, the "live now" list, and the weekly
 // winners board. Spectators see only what is public (never a player's hand) and cannot act.
@@ -6066,7 +6444,7 @@ var CONTENT_DEFAULT = {
     ],
 };
 // In-app games the server can referee itself.
-var CT_ENGINES = ['domino', 'tawla', 'cards51'];
+var CT_ENGINES = ['domino', 'tawla', 'cards51', 'discs3'];
 // Rounds or points a match of this mode is played to (domino): round_1 = one round, to_101 = 101 points.
 function ctTarget(modeId) {
     var m = /^(?:to|bo3)_(\d{1,3})$/.exec(String(modeId || ''));
@@ -6083,8 +6461,11 @@ function ctCheckChallenge(nk, gameId, modeId, stake) {
         var g = games[i];
         if (g.id !== gameId)
             continue;
-        if (!g.enabled || g.practice_only)
-            break; // practice-only games (pure luck) are never played for money
+        if (!g.enabled)
+            break;
+        // pure-luck games (the dice game) are played online for free only, never for dinars
+        if (g.practice_only && (stake !== 0 || rxIndexOf(CT_ENGINES, g.id) === -1))
+            throw rxError(ERR.INVALID, 'free_only');
         if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1))
             break;
         // the game's amounts are suggestions; the player types any whole amount unless the game fixes them
@@ -7729,7 +8110,7 @@ function rpcAdminPlaythrough(ctx, logger, nk, payload) {
 //   limit they stop by themselves. The owner turns them on/off and can take their dinars back.
 var BOT_COLLECTION = 'rx_bots';
 var BOT_PREFIX = 'rxbot_';
-var BOT_GAMES = ['tawla', 'domino', 'cards51'];
+var BOT_GAMES = ['tawla', 'domino', 'cards51', 'discs3'];
 var BOT_WAIT_MS = 15000; // how long a player waits for a person before a bot may come
 var BOT_NAMES = [
     'حيدر_البصري', 'علي_الكربلائي', 'مصطفى_بغداد', 'أبو_زينب', 'سجاد_النجفي', 'حسين_الحلي', 'محمد_الموصلي', 'كرار_الكوت',
@@ -8463,6 +8844,15 @@ function InitModule(ctx, logger, nk, initializer) {
         matchLoop: tawlaMatchLoop,
         matchTerminate: tawlaMatchTerminate,
         matchSignal: tawlaMatchSignal,
+    });
+    initializer.registerMatch('discs3', {
+        matchInit: discsMatchInit,
+        matchJoinAttempt: discsMatchJoinAttempt,
+        matchJoin: discsMatchJoin,
+        matchLeave: discsMatchLeave,
+        matchLoop: discsMatchLoop,
+        matchTerminate: discsMatchTerminate,
+        matchSignal: discsMatchSignal,
     });
     initializer.registerMatch('cards51', {
         matchInit: cardsMatchInit,

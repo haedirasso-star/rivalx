@@ -380,6 +380,18 @@ class _GameScreenState extends State<GameScreen> {
             ),
           ),
         ),
+        // free-only games played online (dice): one button, a person or the platform's player
+        if (practice && g.inApp && g.id == 'discs3')
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: EdgeInsets.fromLTRB(RxSpace.l, RxSpace.m, RxSpace.l, RxSpace.m + MediaQuery.of(context).padding.bottom),
+              decoration: const BoxDecoration(color: RxColors.ink, border: Border(top: BorderSide(color: RxColors.line))),
+              child: RxButton(key: const ValueKey('play_free'), label: s.t('play_free_online'), icon: Icons.sports_esports_rounded, loading: _busy, onPressed: () => _create(g, free: true)),
+            ),
+          ),
         // Start button, always in reach
         if (!practice)
         Positioned(

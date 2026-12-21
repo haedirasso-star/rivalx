@@ -166,7 +166,7 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
 };
 
 // In-app games the server can referee itself.
-var CT_ENGINES = ['domino', 'tawla', 'cards51'];
+var CT_ENGINES = ['domino', 'tawla', 'cards51', 'discs3'];
 
 // Rounds or points a match of this mode is played to (domino): round_1 = one round, to_101 = 101 points.
 function ctTarget(modeId: string): number {
@@ -185,7 +185,9 @@ function ctCheckChallenge(nk: nkruntime.Nakama, gameId: string, modeId: string, 
   for (var i = 0; i < games.length; i++) {
     var g = games[i];
     if (g.id !== gameId) continue;
-    if (!g.enabled || g.practice_only) break; // practice-only games (pure luck) are never played for money
+    if (!g.enabled) break;
+    // pure-luck games (the dice game) are played online for free only, never for dinars
+    if (g.practice_only && (stake !== 0 || rxIndexOf(CT_ENGINES, g.id) === -1)) throw rxError(ERR.INVALID, 'free_only');
     if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1)) break;
     // the game's amounts are suggestions; the player types any whole amount unless the game fixes them
     // 0 = a free game (no dinars), allowed for the games the server plays

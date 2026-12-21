@@ -1,7 +1,7 @@
 // Accounts: sign-up rules, email verification, login by username, password reset, blocked sign-in types.
 // Needs a server started with RIVALX_DEV=1.
 import assert from 'node:assert';
-import { BASE, KEY, PASSWORD, emailAuth, call, rpc, uidOf, ok, passed } from './lib.mjs';
+import { BASE, KEY, PASSWORD, emailAuth, call, rpc, uidOf, ok, passed, player } from './lib.mjs';
 
 const tag = Date.now().toString(36);
 const email = `p_${tag}@rivalx.test`;
@@ -106,5 +106,25 @@ assert.notStrictEqual((await call(G, 'challenge_create', { game: 'pubgm', stake:
 assert.notStrictEqual((await call(G, 'wallet_lookup', { walletId: '123456789' })).status, 200);
 assert.notStrictEqual((await call(G, 'profile_update', { username: 'hacker1' })).status, 200);
 ok('other device ids are refused; a visitor browses but cannot touch coins, challenges or names');
+
+// Google sign-in: a token that Google does not vouch for (or not for our app) is refused
+{
+  const basicAuth = 'Basic ' + Buffer.from(KEY + ':').toString('base64');
+  const r = await fetch(`${BASE}/v2/account/authenticate/google?create=true`, { method: 'POST', headers: { Authorization: basicAuth, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'eyJhbGciOiJSUzI1NiJ9.e30.not-a-real-token' }) });
+  const body = await r.json();
+  assert.notStrictEqual(r.status, 200);
+  assert.match(body.message || '', /google_failed/);
+  ok('Google sign-in refuses a token that is not a real Google token for this app');
+}
+
+// phone notification token: kept per player; without the Firebase key nothing is pushed
+{
+  const P = await player(`push_${Date.now().toString(36)}@rivalx.test`, 'push_' + Date.now().toString(36));
+  const r = await rpc(P, 'push_register', { token: 'fcm_token_' + 'x'.repeat(40) });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.push, false);
+  assert.match((await call(P, 'push_register', { token: 'bad token!' })).body.message, /bad token/);
+  ok('the app registers its notification token');
+}
 
 passed('account checks');

@@ -242,8 +242,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
               padding: const EdgeInsets.fromLTRB(8, 2, 12, 0),
               child: Row(children: [
                 IconButton(onPressed: () => Navigator.of(context).pop(), icon: const BackButtonIcon(), color: RxColors.bone),
-                Text(s.t('game_discs3'), style: RxText.display(20)),
-                const Spacer(),
+                Expanded(child: Text(s.t('game_discs3'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(20))),
                 const GameAudioBar(),
                 const SizedBox(width: 8),
                 if (widget.need > 1)

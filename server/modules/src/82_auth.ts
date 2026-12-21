@@ -247,3 +247,58 @@ function rpcEmailVerify(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   axSaveAccount(nk, userId, a.value, a.version);
   return JSON.stringify({ emailVerified: true });
 }
+
+// ── Google sign-in (Firebase project RivalX) ─────────────────────────────────────────────
+// The app gets a Google ID token for our web client and signs in with it. Before Nakama uses
+// it, the server checks with Google that the token is for this app and the email is verified.
+// A Google email that already has a password account must sign in with the password.
+var AX_GOOGLE_CLIENT = '1023902786660-h31ik30ag60n168qchkfmnamsqeiapdb.apps.googleusercontent.com';
+
+function axGoogleUsername(nk: nkruntime.Nakama, email: string): string {
+  var base = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_.]/g, '').substr(0, 14) || 'player';
+  for (var i = 0; i < 6; i++) {
+    var name = base + '_' + rxRandomInt(nk, 10, 99) + rxRandomInt(nk, 10, 99);
+    if (!nk.sqlQuery('SELECT 1 FROM users WHERE username = $1', [name]).length) return name;
+  }
+  return 'player_' + nk.uuidv4().substr(0, 8);
+}
+
+function axBeforeGoogle(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, data: nkruntime.AuthenticateGoogleRequest): nkruntime.AuthenticateGoogleRequest {
+  var token = String((data.account && data.account.token) || '');
+  if (!token || token.length > 4096) throw rxError(ERR.INVALID, 'google_failed');
+  var info: { [k: string]: any } = {};
+  try {
+    var res = nk.httpRequest('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), 'get', {}, '', 6000);
+    if (res.code !== 200) throw new Error('tokeninfo ' + res.code);
+    info = JSON.parse(res.body);
+  } catch (e) {
+    logger.warn('google sign-in refused: %s', String(e));
+    throw rxError(ERR.PERMISSION, 'google_failed');
+  }
+  var aud = String((ctx.env && ctx.env['GOOGLE_WEB_CLIENT_ID']) || AX_GOOGLE_CLIENT);
+  if (info['aud'] !== aud || (info['iss'] !== 'accounts.google.com' && info['iss'] !== 'https://accounts.google.com')) throw rxError(ERR.PERMISSION, 'google_failed');
+  if (String(info['email_verified']) !== 'true' || !info['email']) throw rxError(ERR.PERMISSION, 'google_failed');
+  var email = String(info['email']).toLowerCase();
+  var sub = String(info['sub'] || '');
+  // the same email already signs in with a password: keep one account
+  var rows = nk.sqlQuery('SELECT id, google_id FROM users WHERE email = $1', [email]);
+  if (rows.length && String(rows[0]['google_id'] || '') !== sub) throw rxError(ERR.ALREADY_EXISTS, 'google_email_taken');
+  data.create = true;
+  if (!rows.length) data.username = axGoogleUsername(nk, email);
+  return data;
+}
+
+function axAfterGoogle(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, session: nkruntime.Session, request: nkruntime.AuthenticateGoogleRequest): void {
+  if (!ctx.userId) return;
+  if (session.created) rxWelcome(ctx, logger, nk, session, true);
+  // Google already checked the email
+  try {
+    var acc = axAccount(nk, ctx.userId);
+    if (acc.value['emailVerified'] !== true) {
+      acc.value['emailVerified'] = true;
+      axSaveAccount(nk, ctx.userId, acc.value, acc.version);
+    }
+  } catch (e) {
+    logger.warn('google sign-in: could not mark email verified for %s', ctx.userId);
+  }
+}

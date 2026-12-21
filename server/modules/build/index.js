@@ -3795,7 +3795,7 @@ function rpcChallengeCreate(ctx, logger, nk, payload) {
     }
     if (inviteId) {
         try {
-            nk.notificationSend(inviteId, 'challenge', { id: id, game: game, stake: stake, from: ch.creatorName, invite: true }, 110, userId, true);
+            rxNotify(nk, inviteId, 'challenge', { id: id, game: game, stake: stake, from: ch.creatorName, invite: true }, 110, userId, true);
         }
         catch (e) { }
     }
@@ -3894,7 +3894,7 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
     }
     try {
         // tell the waiting player their opponent is here
-        nk.notificationSend(ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game, stake: ch.stake, matchId: ch.matchId || '' }, 120, null, true);
+        rxNotify(nk, ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game, stake: ch.stake, matchId: ch.matchId || '' }, 120, null, true);
     }
     catch (e) { }
     return JSON.stringify(chView(ch, userId, false));
@@ -4174,13 +4174,13 @@ function rxBlockClientStorageDelete(ctx, logger, nk, data) {
     throw rxError(ERR.PERMISSION, 'storage is server-only');
 }
 // New accounts get starter coins and a trust score, once.
-function rxWelcome(ctx, logger, nk, data) {
+function rxWelcome(ctx, logger, nk, data, verified) {
     if (!data.created || !ctx.userId)
         return;
     try {
-        axSaveAccount(nk, ctx.userId, { emailVerified: false, phone: '' }, '*');
+        axSaveAccount(nk, ctx.userId, { emailVerified: verified === true, phone: '' }, '*');
         var email = nk.accountGetId(ctx.userId).email;
-        if (email) {
+        if (email && verified !== true) {
             try {
                 axIssueCode(ctx, nk, logger, ctx.userId, email, 'verify');
             }
@@ -4557,6 +4557,68 @@ function rpcEmailVerify(ctx, logger, nk, payload) {
     axSaveAccount(nk, userId, a.value, a.version);
     return JSON.stringify({ emailVerified: true });
 }
+// ── Google sign-in (Firebase project RivalX) ─────────────────────────────────────────────
+// The app gets a Google ID token for our web client and signs in with it. Before Nakama uses
+// it, the server checks with Google that the token is for this app and the email is verified.
+// A Google email that already has a password account must sign in with the password.
+var AX_GOOGLE_CLIENT = '1023902786660-h31ik30ag60n168qchkfmnamsqeiapdb.apps.googleusercontent.com';
+function axGoogleUsername(nk, email) {
+    var base = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_.]/g, '').substr(0, 14) || 'player';
+    for (var i = 0; i < 6; i++) {
+        var name = base + '_' + rxRandomInt(nk, 10, 99) + rxRandomInt(nk, 10, 99);
+        if (!nk.sqlQuery('SELECT 1 FROM users WHERE username = $1', [name]).length)
+            return name;
+    }
+    return 'player_' + nk.uuidv4().substr(0, 8);
+}
+function axBeforeGoogle(ctx, logger, nk, data) {
+    var token = String((data.account && data.account.token) || '');
+    if (!token || token.length > 4096)
+        throw rxError(ERR.INVALID, 'google_failed');
+    var info = {};
+    try {
+        var res = nk.httpRequest('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), 'get', {}, '', 6000);
+        if (res.code !== 200)
+            throw new Error('tokeninfo ' + res.code);
+        info = JSON.parse(res.body);
+    }
+    catch (e) {
+        logger.warn('google sign-in refused: %s', String(e));
+        throw rxError(ERR.PERMISSION, 'google_failed');
+    }
+    var aud = String((ctx.env && ctx.env['GOOGLE_WEB_CLIENT_ID']) || AX_GOOGLE_CLIENT);
+    if (info['aud'] !== aud || (info['iss'] !== 'accounts.google.com' && info['iss'] !== 'https://accounts.google.com'))
+        throw rxError(ERR.PERMISSION, 'google_failed');
+    if (String(info['email_verified']) !== 'true' || !info['email'])
+        throw rxError(ERR.PERMISSION, 'google_failed');
+    var email = String(info['email']).toLowerCase();
+    var sub = String(info['sub'] || '');
+    // the same email already signs in with a password: keep one account
+    var rows = nk.sqlQuery('SELECT id, google_id FROM users WHERE email = $1', [email]);
+    if (rows.length && String(rows[0]['google_id'] || '') !== sub)
+        throw rxError(ERR.ALREADY_EXISTS, 'google_email_taken');
+    data.create = true;
+    if (!rows.length)
+        data.username = axGoogleUsername(nk, email);
+    return data;
+}
+function axAfterGoogle(ctx, logger, nk, session, request) {
+    if (!ctx.userId)
+        return;
+    if (session.created)
+        rxWelcome(ctx, logger, nk, session, true);
+    // Google already checked the email
+    try {
+        var acc = axAccount(nk, ctx.userId);
+        if (acc.value['emailVerified'] !== true) {
+            acc.value['emailVerified'] = true;
+            axSaveAccount(nk, ctx.userId, acc.value, acc.version);
+        }
+    }
+    catch (e) {
+        logger.warn('google sign-in: could not mark email verified for %s', ctx.userId);
+    }
+}
 // Wallets: a 9-digit wallet number for every player, a PIN that guards sending, transfers between
 // wallets by number, and a receipt for every transfer.
 //
@@ -4771,7 +4833,7 @@ function wlMove(nk, fromId, toId, amount, note, kind, requestId) {
         { collection: WL_TX_LOG, key: logKey, userId: RX.SYSTEM_USER, value: receipt, permissionRead: 0, permissionWrite: 0 },
     ]);
     try {
-        nk.notificationSend(toId, 'coins', { amount: amount, kind: kind, note: note, from: from.username, tx: txId }, RX.NOTIFY_COINS_RECEIVED, null, true);
+        rxNotify(nk, toId, 'coins', { amount: amount, kind: kind, note: note, from: from.username, tx: txId }, RX.NOTIFY_COINS_RECEIVED, null, true);
     }
     catch (e) { }
     return receipt;
@@ -5376,7 +5438,7 @@ function rpcTreasuryGrant(ctx, logger, nk, payload) {
     ]);
     if (amount > 0) {
         try {
-            nk.notificationSend(target.userId, 'coins', { amount: amount, kind: kind, note: note }, RX.NOTIFY_COINS_RECEIVED, null, true);
+            rxNotify(nk, target.userId, 'coins', { amount: amount, kind: kind, note: note }, RX.NOTIFY_COINS_RECEIVED, null, true);
         }
         catch (e) { }
     }
@@ -5708,6 +5770,154 @@ function rpcGiftSend(ctx, logger, nk, payload) {
     adAudit(nk, ctx, 'distributor_gift', entry);
     adDone(nk, requestId, by, entry);
     return JSON.stringify({ duplicate: false, entry: entry, receipt: receipt });
+}
+// Phone notifications (Firebase Cloud Messaging), so a player hears about an invite, an opponent,
+// dinars or a withdrawal while the app is closed. The in-app notification is always sent; the
+// push is a best-effort copy of it.
+//
+// Runtime variable FIREBASE_SERVICE_ACCOUNT: the Firebase service-account JSON (kept as a secret
+// on the server host). Without it nothing is pushed and everything else works.
+var PUSH_COLLECTION = 'rx_push';
+var PUSH_MAX_TOKENS = 5;
+function pushInit(ctx, nk, logger) {
+    var raw = String((ctx.env && ctx.env['FIREBASE_SERVICE_ACCOUNT']) || '').trim();
+    if (!raw) {
+        logger.info('push: FIREBASE_SERVICE_ACCOUNT not set, phone notifications are off');
+        return;
+    }
+    try {
+        var sa = JSON.parse(raw);
+        if (!sa.client_email || !sa.private_key || !sa.project_id)
+            throw new Error('missing fields');
+        nk.localcachePut('rx_fcm_sa', JSON.stringify({ email: sa.client_email, key: sa.private_key, project: sa.project_id }));
+        logger.info('push: on for project %s', sa.project_id);
+    }
+    catch (e) {
+        logger.error('push: FIREBASE_SERVICE_ACCOUNT is not valid JSON (%s)', String(e));
+    }
+}
+// Google access token for FCM, kept ~50 minutes.
+function pushAccessToken(nk, sa) {
+    var cached = String(nk.localcacheGet('rx_fcm_token', '') || '');
+    if (cached)
+        return cached;
+    var now = Math.floor(Date.now() / 1000);
+    var jwt = nk.jwtGenerate('RS256', sa.key, {
+        iss: sa.email,
+        scope: 'https://www.googleapis.com/auth/firebase.messaging',
+        aud: 'https://oauth2.googleapis.com/token',
+        iat: now,
+        exp: now + 3600,
+    });
+    var res = nk.httpRequest('https://oauth2.googleapis.com/token', 'post', { 'Content-Type': 'application/x-www-form-urlencoded' }, 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + encodeURIComponent(jwt), 5000);
+    if (res.code !== 200)
+        throw new Error('token ' + res.code + ' ' + res.body);
+    var token = String(JSON.parse(res.body).access_token || '');
+    nk.localcachePut('rx_fcm_token', token, 3000);
+    return token;
+}
+function pushTokens(nk, userId) {
+    var objs = nk.storageRead([{ collection: PUSH_COLLECTION, key: 'tokens', userId: userId }]);
+    if (!objs.length)
+        return { tokens: [], version: '*' };
+    return { tokens: objs[0].value['tokens'] || [], version: objs[0].version };
+}
+function pushSaveTokens(nk, userId, tokens, version) {
+    nk.storageWrite([{ collection: PUSH_COLLECTION, key: 'tokens', userId: userId, value: { tokens: tokens }, version: version, permissionRead: 0, permissionWrite: 0 }]);
+}
+// The app tells the server its notification token after sign-in.
+function rpcPushRegister(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var token = String(rxParse(payload || '{}').token || '').trim();
+    // (the server regex engine allows repeats up to 1000)
+    if (token.length < 20 || token.length > 4096 || !/^[A-Za-z0-9_:\-]+$/.test(token))
+        throw rxError(ERR.INVALID, 'bad token');
+    for (var a = 0; a < 3; a++) {
+        var cur = pushTokens(nk, userId);
+        var list = cur.tokens.filter(function (t) {
+            return t !== token;
+        });
+        list.unshift(token);
+        try {
+            pushSaveTokens(nk, userId, list.slice(0, PUSH_MAX_TOKENS), cur.version);
+            break;
+        }
+        catch (e) { }
+    }
+    return JSON.stringify({ ok: true, push: !!nk.localcacheGet('rx_fcm_sa', '') });
+}
+// Arabic text of the phone notification for each kind of in-app notification.
+function pushText(subject, content) {
+    var amount = content.amount ? Number(content.amount).toLocaleString('en-US') + ' د.ع' : '';
+    switch (subject) {
+        case 'challenge':
+            return { title: 'دعوة لمباراة', body: (content.from || 'لاعب') + ' يدعوك لمباراة' + (content.stake ? ' بـ ' + Number(content.stake).toLocaleString('en-US') + ' د.ع' : ' مجانية') };
+        case 'opponent_found':
+            return { title: 'لقينا لك خصم!', body: (content.opponent || 'خصمك') + ' جاهز، ادخل للمباراة الآن' };
+        case 'coins':
+            return { title: 'وصلك رصيد', body: 'وصلك ' + amount + (content.from ? ' من ' + content.from : '') };
+        case 'order':
+            return { title: 'طلب الإيداع', body: content.status === 'rejected' ? 'تم رفض طلب الإيداع' : 'تم تحديث طلب الإيداع' };
+        case 'withdraw':
+            return { title: 'طلب السحب', body: content.status === 'paid' ? 'تم دفع سحبك ' + amount : content.status === 'rejected' ? 'تم رفض طلب السحب' : 'تم تحديث طلب السحب' };
+        case 'verify':
+            return { title: 'التوثيق', body: content.status === 'approved' ? 'تم توثيق حسابك' : 'تم تحديث طلب التوثيق' };
+    }
+    return null;
+}
+function pushSend(nk, userId, title, body, data) {
+    var saRaw = String(nk.localcacheGet('rx_fcm_sa', '') || '');
+    if (!saRaw || !userId)
+        return 0;
+    var sa = JSON.parse(saRaw);
+    var cur = pushTokens(nk, userId);
+    if (!cur.tokens.length)
+        return 0;
+    var access = pushAccessToken(nk, sa);
+    var sent = 0;
+    var dead = [];
+    for (var i = 0; i < cur.tokens.length; i++) {
+        var res = nk.httpRequest('https://fcm.googleapis.com/v1/projects/' + sa.project + '/messages:send', 'post', { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access }, JSON.stringify({
+            message: {
+                token: cur.tokens[i],
+                notification: { title: title, body: body },
+                data: data,
+                android: { priority: 'high', notification: { channel_id: 'rivalx', sound: 'default' } },
+            },
+        }), 5000);
+        if (res.code === 200)
+            sent++;
+        else if (res.code === 404 || /UNREGISTERED|INVALID_ARGUMENT/.test(res.body))
+            dead.push(cur.tokens[i]);
+        else if (res.code === 401)
+            nk.localcachePut('rx_fcm_token', '', 1);
+    }
+    if (dead.length) {
+        try {
+            pushSaveTokens(nk, userId, cur.tokens.filter(function (t) {
+                return rxIndexOf(dead, t) === -1;
+            }), cur.version);
+        }
+        catch (e) { }
+    }
+    return sent;
+}
+// In-app notification + phone notification. Never throws because of the push.
+function rxNotify(nk, userId, subject, content, code, sender, persistent) {
+    nk.notificationSend(userId, subject, content, code, sender || undefined, persistent);
+    try {
+        var t = pushText(subject, content);
+        if (!t)
+            return;
+        var data = { kind: subject };
+        for (var k in content)
+            if (content[k] !== undefined && content[k] !== null)
+                data[k] = String(content[k]);
+        pushSend(nk, userId, t.title, t.body, data);
+    }
+    catch (e) {
+        // the in-app notification already went out
+    }
 }
 // App content the owner edits from the dashboard: currency name, games, match modes,
 // entry amounts, posters/banners/icons and home banners. The app reads it at start,
@@ -6673,7 +6883,7 @@ function rpcAdminSaleResolve(ctx, logger, nk, payload) {
         nk.storageDelete([{ collection: SL_REFS, key: o['refKey'], userId: RX.SYSTEM_USER }]);
         adAudit(nk, ctx, 'purchase_reject', { userId: o['by'], username: o['byName'], amount: 0, note: o['id'] + ' · ' + note });
         try {
-            nk.notificationSend(o['by'], 'order', { id: o['id'], status: 'rejected', note: note }, 101, null, true);
+            rxNotify(nk, o['by'], 'order', { id: o['id'], status: 'rejected', note: note }, 101, null, true);
         }
         catch (e) { }
         return JSON.stringify(slView(o, false));
@@ -6705,7 +6915,7 @@ function rpcAdminSaleResolve(ctx, logger, nk, payload) {
     nk.storageWrite([{ collection: SL_ORDERS, key: f.key, userId: RX.SYSTEM_USER, value: o, permissionRead: 0, permissionWrite: 0 }]);
     adAudit(nk, ctx, 'purchase_approve', { userId: o['by'], username: o['byName'], amount: coins, note: o['id'] + ' · ' + o['iqd'] + ' IQD · ' + o['methodLabel'] });
     try {
-        nk.notificationSend(o['by'], 'coins', { amount: coins, kind: 'purchase', note: o['id'] }, RX.NOTIFY_COINS_RECEIVED, null, true);
+        rxNotify(nk, o['by'], 'coins', { amount: coins, kind: 'purchase', note: o['id'] }, RX.NOTIFY_COINS_RECEIVED, null, true);
     }
     catch (e) { }
     return JSON.stringify(slView(o, false));
@@ -6872,7 +7082,7 @@ function rpcAdminVerifyResolve(ctx, logger, nk, payload) {
     vfSetMeta(nk, userId, approve ? { creator: true, verifyStatus: 'approved', verifyNote: '' } : { verifyStatus: 'rejected', verifyNote: note });
     adAudit(nk, ctx, approve ? 'creator_on' : 'verify_reject', { userId: userId, username: v['username'], note: approve ? v['platform'] + ' ' + v['link'] : note });
     try {
-        nk.notificationSend(userId, 'verify', { status: v['status'], note: note }, 102, null, true);
+        rxNotify(nk, userId, 'verify', { status: v['status'], note: note }, 102, null, true);
     }
     catch (e) { }
     return JSON.stringify({ ok: true, status: v['status'] });
@@ -7197,7 +7407,7 @@ function rpcAdminWithdrawResolve(ctx, logger, nk, payload) {
         adAudit(nk, ctx, 'withdraw_reject', { userId: o['by'], username: o['byName'], amount: 0, note: o['id'] + ' · ' + note });
     }
     try {
-        nk.notificationSend(o['by'], 'withdraw', { id: o['id'], status: o['status'], amount: amount, note: note, payRef: payRef }, 102, null, true);
+        rxNotify(nk, o['by'], 'withdraw', { id: o['id'], status: o['status'], amount: amount, note: note, payRef: payRef }, 102, null, true);
     }
     catch (e) { }
     return JSON.stringify(wdView(o, true));
@@ -8132,6 +8342,7 @@ function alSignalView(state, view, game) {
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
     bankSetKey(nk, ctx.env);
+    pushInit(ctx, nk, logger);
     if (!ctx.env || !ctx.env['RIVALX_LEDGER_KEY'])
         logger.warn('RIVALX_LEDGER_KEY is not set: money movements are not signed');
     rxEnsureLeaderboards(nk, logger);
@@ -8139,6 +8350,8 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
     initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);
     initializer.registerBeforeAuthenticateDevice(axBeforeDevice); // visitors only, see 82_auth
+    initializer.registerBeforeAuthenticateGoogle(axBeforeGoogle); // Google account (Firebase project RivalX)
+    initializer.registerAfterAuthenticateGoogle(axAfterGoogle);
     initializer.registerBeforeAuthenticateCustom(stBeforeCustom); // dashboard staff only
     initializer.registerRpc('account_status', rpcAccountStatus);
     initializer.registerRpc('email_resend', rpcEmailResend);
@@ -8172,6 +8385,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('player_search', rpcPlayerSearch);
     initializer.registerRpc('voice_ice', rpcVoiceIce);
     initializer.registerRpc('admin_profit', rpcAdminProfit);
+    initializer.registerRpc('push_register', rpcPushRegister);
     initializer.registerRpc('admin_playthrough', rpcAdminPlaythrough);
     initializer.registerRpc('quick_bot', rpcQuickBot);
     initializer.registerRpc('challenge_rematch', rpcChallengeRematch);

@@ -329,7 +329,7 @@ void showError(BuildContext context, Object error) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${s.t('bot_max')} ${fmtIqd(int.parse(bm.group(1)!))}')));
       return;
     }
-    final code = RegExp(r'(w|bot)_[a-z_]+').firstMatch(m)?.group(0);
+    final code = RegExp(r'(w|bot|google)_[a-z_]+').firstMatch(m)?.group(0);
     if (code != null && s.t(code) != code) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t(code))));
       return;

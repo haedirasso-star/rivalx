@@ -14,7 +14,7 @@ if man.exists():
     if "android.permission.INTERNET" not in s:
         s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
     # voice chat between players (WebRTC)
-    for perm in ("RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "BLUETOOTH_CONNECT"):
+    for perm in ("RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "BLUETOOTH_CONNECT", "POST_NOTIFICATIONS"):
         if f"android.permission.{perm}" not in s:
             s = s.replace("<application", f'<uses-permission android:name="android.permission.{perm}"/>\n    <application', 1)
     if "usesCleartextTraffic" not in s:

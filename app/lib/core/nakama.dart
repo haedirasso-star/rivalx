@@ -88,6 +88,13 @@ class NakamaClient {
     return NakamaSession(res['token'] as String, (res['refresh_token'] ?? '') as String);
   }
 
+  /// Google account sign-in (ID token from the Google account picker). Makes the account the
+  /// first time.
+  Future<NakamaSession> authenticateGoogle(String idToken) async {
+    final res = await _post(_uri('/v2/account/authenticate/google', {'create': 'true'}), _basic, {'token': idToken});
+    return NakamaSession(res['token'] as String, (res['refresh_token'] ?? '') as String);
+  }
+
   /// Visitor sign-in with an id kept on the phone (no account, no email).
   Future<NakamaSession> authenticateDevice(String id) async {
     final res = await _post(_uri('/v2/account/authenticate/device', {'create': 'true'}), _basic, {'id': id});

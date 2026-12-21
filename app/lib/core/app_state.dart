@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
+import 'firebase.dart';
 import 'games.dart';
 import 'nakama.dart';
 import 'remote.dart';
@@ -102,7 +103,10 @@ class AppState extends ChangeNotifier {
     final refresh = _prefs!.getString('refresh');
     if (token != null && refresh != null) {
       session = NakamaSession(token, refresh);
+      _pushSent = true;
+      unawaited(registerPush());
     }
+    unawaited(RxFirebase.init());
     ready = true;
     notifyListeners();
   }
@@ -144,6 +148,25 @@ class AppState extends ChangeNotifier {
       } catch (_) {}
     }
     await refreshProfile();
+  }
+
+  /// Sign in (or sign up) with a Google account. Returns false if the player closed the picker.
+  Future<bool> signInWithGoogle() async {
+    final token = await RxFirebase.googleIdToken();
+    if (token == null) return false;
+    session = await client.authenticateGoogle(token);
+    await _saveSession();
+    await refreshProfile();
+    return true;
+  }
+
+  /// Sends this phone's notification token to the server (after any sign-in).
+  Future<void> registerPush() async {
+    if (session == null) return;
+    try {
+      final t = await RxFirebase.pushToken();
+      if (t != null) await rpc('push_register', {'token': t});
+    } catch (_) {}
   }
 
   /// Sign in with email or username.
@@ -192,6 +215,8 @@ class AppState extends ChangeNotifier {
     _socket = null;
     session = null;
     profile = null;
+    _pushSent = false;
+    await RxFirebase.googleSignOut();
     await _prefs?.remove('token');
     await _prefs?.remove('refresh');
     notifyListeners();
@@ -203,9 +228,16 @@ class AppState extends ChangeNotifier {
     await refreshProfile();
   }
 
+  bool _pushSent = false;
+
   Future<void> _saveSession() async {
     await _prefs!.setString('token', session!.token);
     await _prefs!.setString('refresh', session!.refreshToken);
+    // once per app run: tell the server where to send phone notifications
+    if (!_pushSent) {
+      _pushSent = true;
+      unawaited(registerPush());
+    }
   }
 
   Future<void> ensureSession() async {

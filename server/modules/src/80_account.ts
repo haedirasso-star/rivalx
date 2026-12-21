@@ -17,12 +17,12 @@ function rxBlockClientStorageDelete(ctx: nkruntime.Context, logger: nkruntime.Lo
 }
 
 // New accounts get starter coins and a trust score, once.
-function rxWelcome(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, data: nkruntime.Session): void {
+function rxWelcome(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, data: nkruntime.Session, verified?: boolean): void {
   if (!data.created || !ctx.userId) return;
   try {
-    axSaveAccount(nk, ctx.userId, { emailVerified: false, phone: '' }, '*');
+    axSaveAccount(nk, ctx.userId, { emailVerified: verified === true, phone: '' }, '*');
     var email = nk.accountGetId(ctx.userId).email;
-    if (email) {
+    if (email && verified !== true) {
       try {
         axIssueCode(ctx, nk, logger, ctx.userId, email, 'verify');
       } catch (e) {

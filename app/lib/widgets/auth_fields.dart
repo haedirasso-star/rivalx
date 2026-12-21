@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import 'common.dart';
 
 /// Labelled text field used on the account screens. Left-to-right for emails, names and passwords.
 class AuthField extends StatelessWidget {
@@ -141,4 +143,78 @@ class StrengthMeter extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// "Continue with Google": signs in, or makes the account the first time.
+class GoogleButton extends StatefulWidget {
+  const GoogleButton({super.key, required this.onDone});
+  final VoidCallback onDone;
+  @override
+  State<GoogleButton> createState() => _GoogleButtonState();
+}
+
+class _GoogleButtonState extends State<GoogleButton> {
+  bool _busy = false;
+
+  Future<void> _go() async {
+    setState(() => _busy = true);
+    try {
+      final ok = await AppScope.read(context).signInWithGoogle();
+      if (ok && mounted) widget.onDone();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 54,
+      child: ElevatedButton(
+        key: const ValueKey('google_sign_in'),
+        onPressed: _busy ? null : _go,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: const Color(0xFF1F1F1F),
+          disabledBackgroundColor: const Color(0xFFE8E8E8),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          elevation: 0,
+        ),
+        child: _busy
+            ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Color(0xFF4285F4)))
+            : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const _GLogo(),
+                const SizedBox(width: 12),
+                Text(context.s.t('google_continue'), style: RxText.body(15.5, color: const Color(0xFF1F1F1F), weight: FontWeight.w800)),
+              ]),
+      ),
+    );
+  }
+}
+
+class _GLogo extends StatelessWidget {
+  const _GLogo();
+  @override
+  Widget build(BuildContext context) => SizedBox(width: 22, height: 22, child: CustomPaint(painter: _GPainter()));
+}
+
+/// The four-colour "G", drawn (no image file needed).
+class _GPainter extends CustomPainter {
+  @override
+  void paint(Canvas c, Size z) {
+    final r = Rect.fromLTWH(z.width * 0.1, z.height * 0.1, z.width * 0.8, z.height * 0.8);
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = z.width * 0.18;
+    const seg = [(0xFFEA4335, -2.4, 1.35), (0xFFFBBC05, -3.75, 1.35), (0xFF34A853, 1.2, 1.45), (0xFF4285F4, -0.2, 1.4)];
+    for (final s in seg) {
+      p.color = Color(s.$1);
+      c.drawArc(r, s.$2, s.$3, false, p);
+    }
+    c.drawRect(Rect.fromLTWH(z.width * 0.5, z.height * 0.42, z.width * 0.42, z.height * 0.17), Paint()..color = const Color(0xFF4285F4));
+  }
+
+  @override
+  bool shouldRepaint(_GPainter old) => false;
 }

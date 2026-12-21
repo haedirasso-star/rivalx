@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
+import '../../widgets/auth_fields.dart';
 import '../../widgets/common.dart';
 import '../../widgets/wordmark.dart';
+import 'auth_flow.dart';
 import 'sign_in_screen.dart';
 import 'sign_up_screen.dart';
 
@@ -51,6 +53,9 @@ class WelcomeScreen extends StatelessWidget {
               const SizedBox(height: 8),
               Text(s.t('hero_body'), textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted)),
               const SizedBox(height: RxSpace.xl),
+              // one tap with a Google account (makes the account the first time)
+              GoogleButton(onDone: () => goAfterAuth(context)),
+              const SizedBox(height: RxSpace.m),
               RxButton(
                 label: s.t('create_account'),
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SignUpScreen())),

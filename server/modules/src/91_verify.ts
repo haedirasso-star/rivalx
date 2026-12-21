@@ -114,7 +114,7 @@ function rpcAdminVerifyResolve(ctx: nkruntime.Context, logger: nkruntime.Logger,
   vfSetMeta(nk, userId, approve ? { creator: true, verifyStatus: 'approved', verifyNote: '' } : { verifyStatus: 'rejected', verifyNote: note });
   adAudit(nk, ctx, approve ? 'creator_on' : 'verify_reject', { userId: userId, username: v['username'], note: approve ? v['platform'] + ' ' + v['link'] : note });
   try {
-    nk.notificationSend(userId, 'verify', { status: v['status'], note: note }, 102, null, true);
+    rxNotify(nk, userId, 'verify', { status: v['status'], note: note }, 102, null, true);
   } catch (e) {}
   return JSON.stringify({ ok: true, status: v['status'] });
 }

@@ -3,6 +3,7 @@
 
 function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, initializer: nkruntime.Initializer) {
   bankSetKey(nk, ctx.env);
+  pushInit(ctx, nk, logger);
   if (!ctx.env || !ctx.env['RIVALX_LEDGER_KEY']) logger.warn('RIVALX_LEDGER_KEY is not set: money movements are not signed');
   rxEnsureLeaderboards(nk, logger);
   lvEnsureBoards(nk, logger);
@@ -10,6 +11,8 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
   initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);
   initializer.registerBeforeAuthenticateDevice(axBeforeDevice); // visitors only, see 82_auth
+  initializer.registerBeforeAuthenticateGoogle(axBeforeGoogle); // Google account (Firebase project RivalX)
+  initializer.registerAfterAuthenticateGoogle(axAfterGoogle);
   initializer.registerBeforeAuthenticateCustom(stBeforeCustom); // dashboard staff only
   initializer.registerRpc('account_status', rpcAccountStatus);
   initializer.registerRpc('email_resend', rpcEmailResend);
@@ -44,6 +47,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('player_search', rpcPlayerSearch);
   initializer.registerRpc('voice_ice', rpcVoiceIce);
   initializer.registerRpc('admin_profit', rpcAdminProfit);
+  initializer.registerRpc('push_register', rpcPushRegister);
   initializer.registerRpc('admin_playthrough', rpcAdminPlaythrough);
   initializer.registerRpc('quick_bot', rpcQuickBot);
   initializer.registerRpc('challenge_rematch', rpcChallengeRematch);

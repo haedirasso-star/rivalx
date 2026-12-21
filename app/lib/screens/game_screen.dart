@@ -9,6 +9,7 @@ import '../domino/domino_entry.dart';
 import '../tawla/tawla_entry.dart';
 import '../cards/cards_entry.dart';
 import '../discs/discs_entry.dart';
+import '../widgets/challenge_form.dart';
 import '../widgets/common.dart';
 import '../widgets/live.dart';
 import '../widgets/media.dart';
@@ -28,6 +29,7 @@ class GameScreen extends StatefulWidget {
 class _GameScreenState extends State<GameScreen> {
   String? _mode;
   int? _stake;
+  PickedPlayer? _rival; // a specific rival picked by name or ID (private match)
   int _level = 1;
   bool _busy = false;
   List<Map<String, dynamic>> _open = [];
@@ -57,45 +59,13 @@ class _GameScreenState extends State<GameScreen> {
     } catch (_) {}
   }
 
-  /// Any whole amount from 1 to 1000.
-  Future<void> _askAmount() async {
-    final s = context.s;
-    final ctrl = TextEditingController(text: _stake?.toString() ?? '');
-    final v = await showDialog<int>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: RxColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: Text(s.t('other_amount'), style: RxText.display(20)),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          TextField(
-            controller: ctrl,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
-            textAlign: TextAlign.center,
-            style: RxText.score(34),
-            decoration: const InputDecoration(hintText: '1 – 1000'),
-          ),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(s.t('cancel'), style: RxText.body(14))),
-          TextButton(
-            onPressed: () {
-              final n = int.tryParse(ctrl.text) ?? 0;
-              if (n >= 1 && n <= 1000) Navigator.pop(ctx, n);
-            },
-            child: Text(s.t('save'), style: RxText.body(14, color: RxColors.flare, weight: FontWeight.w800)),
-          ),
-        ],
-      ),
-    );
-    if (v != null) setState(() => _stake = v);
-  }
-
   Future<void> _create(GameInfo g) async {
     final app = AppScope.read(context);
-    final stake = _stake ?? g.stakes.first;
+    final stake = _stake ?? 1000;
+    if (stake < 1) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('stake_type_hint'))));
+      return;
+    }
     if (app.coins < stake) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('not_enough'))));
       return;
@@ -104,7 +74,18 @@ class _GameScreenState extends State<GameScreen> {
     setState(() => _busy = true);
     try {
       final modes = g.modes;
-      await startChallenge(context, game: g.id, stake: stake, mode: modes.isNotEmpty ? (_mode ?? modes.first.id) : null);
+      final mode = modes.isNotEmpty ? (_mode ?? modes.first.id) : null;
+      final rival = _rival;
+      if (rival != null) {
+        // a private match: only this player sees it and can accept, on the amount agreed
+        final ch = await createPrivateChallenge(context, game: g.id, mode: mode, stake: stake, rival: rival);
+        if (mounted && ch != null) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${context.s.t('invite_sent')} @${rival.username}')));
+          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: '${ch['id']}')));
+        }
+      } else {
+        await startChallenge(context, game: g.id, stake: stake, mode: mode);
+      }
       _load();
     } catch (e) {
       if (mounted) showError(context, e);
@@ -121,8 +102,7 @@ class _GameScreenState extends State<GameScreen> {
     if (g == null) return Scaffold(appBar: AppBar(), body: const SizedBox());
     final modes = g.modes;
     final mode = _mode ?? (modes.isNotEmpty ? modes.first.id : null);
-    final stake = _stake ?? g.stakes.first;
-    final prize = stake * 2 - (stake * 2 * 10 ~/ 100);
+    final stake = _stake ?? 1000;
     final steps = g.steps(ar);
     final practice = g.practiceOnly;
     final top = MediaQuery.of(context).padding.top;
@@ -194,6 +174,160 @@ class _GameScreenState extends State<GameScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (g.description(ar).isNotEmpty) Text(g.description(ar), style: RxText.body(15, color: fade(RxColors.bone, 0.85))),
                 const SizedBox(height: RxSpace.xl),
+                if (modes.isNotEmpty) ...[
+                  SectionLabel(s.t('match_type')),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final m in modes)
+                      _Pick(
+                        label: m.name(ar),
+                        sub: '${m.players} ${s.t('players_n')}',
+                        active: mode == m.id,
+                        onTap: () => setState(() => _mode = m.id),
+                      ),
+                  ]),
+                  const SizedBox(height: RxSpace.l),
+                ],
+
+                if (!practice) ...[
+                  SectionLabel(s.t('entry')),
+                  Panel(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      // who: anyone waiting, or one player picked by name or ID
+                      Row(children: [
+                        Expanded(child: _Seg2(label: s.t('rival_any'), icon: Icons.shuffle_rounded, active: _rival == null, onTap: () => setState(() => _rival = null))),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _Seg2(
+                            label: s.t('rival_by_id'),
+                            icon: Icons.person_search_rounded,
+                            active: _rival != null,
+                            onTap: () async {
+                              final p = await pickPlayer(context);
+                              if (p != null && mounted) setState(() => _rival = p);
+                            },
+                          ),
+                        ),
+                      ]),
+                      if (_rival != null) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: fade(RxColors.flare, 0.10), border: Border.all(color: fade(RxColors.flare, 0.5))),
+                          child: Row(children: [
+                            Avatar(avatar: _rival!.avatar, name: _rival!.name, size: 38),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(_rival!.name, style: RxText.body(15, weight: FontWeight.w800)),
+                                Directionality(textDirection: TextDirection.ltr, child: Text('ID ${_rival!.walletId}', style: RxText.mono(12, color: RxColors.muted))),
+                              ]),
+                            ),
+                            IconButton(onPressed: () => setState(() => _rival = null), icon: const Icon(Icons.close_rounded, color: RxColors.muted)),
+                          ]),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(s.t('private_hint'), style: RxText.body(12, color: RxColors.muted)),
+                      ],
+                      const SizedBox(height: RxSpace.l),
+                      StakeField(value: stake, onChanged: (v) => setState(() => _stake = v)),
+                      if (_rival == null) ...[
+                        const SizedBox(height: 8),
+                        Text(s.t('near_stake_hint'), style: RxText.body(12, color: RxColors.muted)),
+                      ],
+                    ]),
+                  ),
+                ],
+
+                const SizedBox(height: RxSpace.xl),
+                if (g.inApp) ...[
+                  SectionLabel(s.t('dom_practice_title')),
+                  Panel(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Text(s.t('dom_practice_sub'), style: RxText.body(13, color: RxColors.muted)),
+                      const SizedBox(height: RxSpace.m),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final l in const [0, 1, 2])
+                          _Pick(label: s.t('dom_level_$l'), active: _level == l, onTap: () => setState(() => _level = l)),
+                      ]),
+                      const SizedBox(height: RxSpace.m),
+                      RxButton(
+                        label: s.t('dom_play_free'),
+                        secondary: true,
+                        icon: Icons.smart_toy_outlined,
+                        onPressed: () {
+                          final m = modes.where((x) => x.id == mode);
+                          if (g.id == 'tawla') {
+                            openTawlaPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target);
+                          } else if (g.id == 'discs3') {
+                            openDiscsPractice(context, level: _level, need: (mode ?? '').contains('bo3') ? 2 : 1);
+                          } else if (g.id == 'cards51') {
+                            openCardsPractice(context, variant: (mode ?? '').startsWith('kon') ? 'kon' : 'c51', need: (mode ?? '').contains('bo3') ? 2 : 1, level: _level);
+                          } else {
+                            openDominoPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target, need: m.isEmpty ? 1 : m.first.need);
+                          }
+                        },
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(height: RxSpace.xl),
+                ],
+                if (_live.isNotEmpty) ...[
+                  Row(children: [const LiveDot(size: 7), const SizedBox(width: 4), Text(s.t('live_now'), style: RxText.display(18))]),
+                  const SizedBox(height: RxSpace.s),
+                  SizedBox(
+                    height: 160,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _live.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 10),
+                      itemBuilder: (_, i) => LiveMatchCard(match: _live[i], width: 240),
+                    ),
+                  ),
+                  const SizedBox(height: RxSpace.xl),
+                ],
+                if (!practice) ...[
+                const SizedBox(height: RxSpace.xl),
+                SectionLabel(s.t('open_for_game')),
+                if (_open.isEmpty)
+                  Panel(child: Text(s.t('no_open'), style: RxText.body(14, color: RxColors.muted)))
+                else
+                  for (final c in _open)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: RxSpace.s),
+                      child: ChallengeTile(
+                        challenge: c,
+                        onTap: () async {
+                          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: c['id'] as String)));
+                          _load();
+                        },
+                      ),
+                    ),
+                ],
+                const SizedBox(height: RxSpace.xl),
+                if (!practice && _top.isNotEmpty) ...[
+                  SectionLabel(s.t('top_week')),
+                  TopPlayers(players: _top),
+                  const SizedBox(height: RxSpace.xl),
+                ],
+
+                if (steps.isNotEmpty) ...[
+                  const SizedBox(height: RxSpace.xl),
+                  SectionLabel(s.t('how_to_join')),
+                  Panel(
+                    child: Column(children: [
+                      for (var i = 0; i < steps.length; i++) ...[
+                        if (i > 0) const Divider(height: 22),
+                        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          SizedBox(width: 28, child: Text('${i + 1}', style: RxText.score(20, color: RxColors.flare))),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(steps[i], style: RxText.body(14))),
+                        ]),
+                      ],
+                    ]),
+                  ),
+                ],
+
+                const SizedBox(height: RxSpace.xl),
                 if (g.gallery.isNotEmpty) ...[
                   SectionLabel(s.t('gallery')),
                   SizedBox(
@@ -236,131 +370,6 @@ class _GameScreenState extends State<GameScreen> {
                   ),
                   const SizedBox(height: RxSpace.xl),
                 ],
-                if (_live.isNotEmpty) ...[
-                  Row(children: [const LiveDot(size: 7), const SizedBox(width: 4), Text(s.t('live_now'), style: RxText.display(18))]),
-                  const SizedBox(height: RxSpace.s),
-                  SizedBox(
-                    height: 160,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _live.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 10),
-                      itemBuilder: (_, i) => LiveMatchCard(match: _live[i], width: 240),
-                    ),
-                  ),
-                  const SizedBox(height: RxSpace.xl),
-                ],
-                if (!practice && _top.isNotEmpty) ...[
-                  SectionLabel(s.t('top_week')),
-                  TopPlayers(players: _top),
-                  const SizedBox(height: RxSpace.xl),
-                ],
-
-                if (g.inApp) ...[
-                  SectionLabel(s.t('dom_practice_title')),
-                  Panel(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Text(s.t('dom_practice_sub'), style: RxText.body(13, color: RxColors.muted)),
-                      const SizedBox(height: RxSpace.m),
-                      Wrap(spacing: 8, runSpacing: 8, children: [
-                        for (final l in const [0, 1, 2])
-                          _Pick(label: s.t('dom_level_$l'), active: _level == l, onTap: () => setState(() => _level = l)),
-                      ]),
-                      const SizedBox(height: RxSpace.m),
-                      RxButton(
-                        label: s.t('dom_play_free'),
-                        secondary: true,
-                        icon: Icons.smart_toy_outlined,
-                        onPressed: () {
-                          final m = modes.where((x) => x.id == mode);
-                          if (g.id == 'tawla') {
-                            openTawlaPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target);
-                          } else if (g.id == 'discs3') {
-                            openDiscsPractice(context, level: _level, need: (mode ?? '').contains('bo3') ? 2 : 1);
-                          } else if (g.id == 'cards51') {
-                            openCardsPractice(context, variant: (mode ?? '').startsWith('kon') ? 'kon' : 'c51', need: (mode ?? '').contains('bo3') ? 2 : 1, level: _level);
-                          } else {
-                            openDominoPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target, need: m.isEmpty ? 1 : m.first.need);
-                          }
-                        },
-                      ),
-                    ]),
-                  ),
-                  const SizedBox(height: RxSpace.xl),
-                  if (!practice) SectionLabel(s.t('dom_challenge_title')),
-                ],
-                if (modes.isNotEmpty) ...[
-                  SectionLabel(s.t('match_type')),
-                  Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final m in modes)
-                      _Pick(
-                        label: m.name(ar),
-                        sub: '${m.players} ${s.t('players_n')}',
-                        active: mode == m.id,
-                        onTap: () => setState(() => _mode = m.id),
-                      ),
-                  ]),
-                  const SizedBox(height: RxSpace.l),
-                ],
-
-                if (!practice) ...[
-                SectionLabel(s.t('entry')),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final v in g.stakes) _Pick(label: '$v', active: stake == v, mono: true, onTap: () => setState(() => _stake = v)),
-                  _Pick(
-                    label: g.stakes.contains(stake) ? s.t('other_amount') : '$stake',
-                    sub: g.stakes.contains(stake) ? '1 – 1000' : s.t('other_amount'),
-                    active: !g.stakes.contains(stake),
-                    mono: !g.stakes.contains(stake),
-                    onTap: _askAmount,
-                  ),
-                ]),
-                const SizedBox(height: 6),
-                Text(s.t('near_stake_hint'), style: RxText.body(12, color: RxColors.muted)),
-                const SizedBox(height: RxSpace.m),
-                Row(children: [
-                  Text('${s.t('prize')}  ', style: RxText.body(13, color: RxColors.muted)),
-                  CoinAmount(prize, size: 15, color: RxColors.flare),
-                  const Spacer(),
-                  CoinAmount(app.coins, size: 13, color: RxColors.muted),
-                ]),
-                ],
-
-                if (steps.isNotEmpty) ...[
-                  const SizedBox(height: RxSpace.xl),
-                  SectionLabel(s.t('how_to_join')),
-                  Panel(
-                    child: Column(children: [
-                      for (var i = 0; i < steps.length; i++) ...[
-                        if (i > 0) const Divider(height: 22),
-                        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          SizedBox(width: 28, child: Text('${i + 1}', style: RxText.score(20, color: RxColors.flare))),
-                          const SizedBox(width: 8),
-                          Expanded(child: Text(steps[i], style: RxText.body(14))),
-                        ]),
-                      ],
-                    ]),
-                  ),
-                ],
-
-                if (!practice) ...[
-                const SizedBox(height: RxSpace.xl),
-                SectionLabel(s.t('open_for_game')),
-                if (_open.isEmpty)
-                  Panel(child: Text(s.t('no_open'), style: RxText.body(14, color: RxColors.muted)))
-                else
-                  for (final c in _open)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: RxSpace.s),
-                      child: ChallengeTile(
-                        challenge: c,
-                        onTap: () async {
-                          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: c['id'] as String)));
-                          _load();
-                        },
-                      ),
-                    ),
-                ],
               ]),
             ),
           ]),
@@ -391,7 +400,7 @@ class _GameScreenState extends State<GameScreen> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(s.t('warning_false'), maxLines: 2, overflow: TextOverflow.ellipsis, style: RxText.body(11, color: RxColors.muted)),
               const SizedBox(height: 8),
-              RxButton(label: '${s.t('start_challenge')} · $stake', loading: _busy, onPressed: () => _create(g)),
+              RxButton(label: _rival != null ? '${s.t('invite_send')} · ${fmtIqd(stake)}' : '${s.t('start_challenge')} · ${fmtIqd(stake)}', loading: _busy, onPressed: () => _create(g)),
             ]),
           ),
         ),
@@ -426,6 +435,37 @@ class _Pick extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(label, style: mono ? RxText.mono(15, color: color) : RxText.body(14, color: color, weight: FontWeight.w700)),
           if (sub != null) Text(sub!, style: RxText.body(11, color: active ? fade(RxColors.ink, 0.6) : RxColors.muted)),
+        ]),
+      ),
+    );
+  }
+}
+
+class _Seg2 extends StatelessWidget {
+  const _Seg2({required this.label, required this.icon, required this.active, required this.onTap});
+  final String label;
+  final IconData icon;
+  final bool active;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: active ? RxColors.bone : const Color(0x0DFFFFFF),
+          border: Border.all(color: active ? RxColors.bone : const Color(0x22FFFFFF)),
+        ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, size: 18, color: active ? RxColors.ink : RxColors.bone),
+          const SizedBox(width: 6),
+          Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: RxText.body(13.5, color: active ? RxColors.ink : RxColors.bone, weight: FontWeight.w800))),
         ]),
       ),
     );

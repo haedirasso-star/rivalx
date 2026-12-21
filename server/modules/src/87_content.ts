@@ -187,7 +187,7 @@ function ctCheckChallenge(nk: nkruntime.Nakama, gameId: string, modeId: string, 
     if (g.id !== gameId) continue;
     if (!g.enabled || g.practice_only) break; // practice-only games (pure luck) are never played for money
     if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1)) break;
-    // the game's amounts are suggestions; any whole amount 1-1000 is fine unless the game fixes them
+    // the game's amounts are suggestions; the player types any whole amount unless the game fixes them
     if (g.fixedStakes && g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1) throw rxError(ERR.INVALID, 'stake not allowed');
     if (stake < RX.STAKE_MIN) throw rxError(ERR.INVALID, 'stake not allowed');
     var modes = g.modes || [];

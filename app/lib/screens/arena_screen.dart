@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../widgets/challenge_form.dart';
 import '../widgets/common.dart';
 import 'challenge_screen.dart';
 import 'search_screen.dart';
@@ -56,13 +57,23 @@ class _ArenaScreenState extends State<ArenaScreen> {
     return g == null || g.practiceOnly ? null : id;
   }
 
-  Future<void> _create() async {
+  Future<void> _create({PickedPlayer? rival}) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _CreateSheet(initialGame: _playable(_game) ?? AppScope.read(context).games.firstWhere((x) => !x.practiceOnly, orElse: () => AppScope.read(context).games.first).id, parentContext: context),
+      builder: (_) => _CreateSheet(
+        initialGame: _playable(_game) ?? AppScope.read(context).games.firstWhere((x) => !x.practiceOnly, orElse: () => AppScope.read(context).games.first).id,
+        parentContext: context,
+        rival: rival,
+      ),
     );
     if (mounted) _load();
+  }
+
+  // find a rival by name or ID, then set up a private match with them
+  Future<void> _findRival() async {
+    final p = await pickPlayer(context);
+    if (p != null && mounted) _create(rival: p);
   }
 
   @override
@@ -77,6 +88,21 @@ class _ArenaScreenState extends State<ArenaScreen> {
           Text(s.t('arena_title'), style: RxText.display(30)),
           const SizedBox(height: RxSpace.l),
         ],
+        // search a rival by name or ID
+        GestureDetector(
+          key: const ValueKey('arena_find'),
+          onTap: _findRival,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), color: RxColors.surface, border: Border.all(color: RxColors.line)),
+            child: Row(children: [
+              const Icon(Icons.person_search_rounded, color: RxColors.flare),
+              const SizedBox(width: 10),
+              Expanded(child: Text(s.t('find_rival_hint'), style: RxText.body(14, color: RxColors.muted))),
+            ]),
+          ),
+        ),
+        const SizedBox(height: RxSpace.m),
         Row(children: [
           _Seg(label: s.t('tab_open'), active: _filter == 'open', onTap: () {
             setState(() => _filter = 'open');
@@ -207,9 +233,10 @@ class ChallengeTile extends StatelessWidget {
 }
 
 class _CreateSheet extends StatefulWidget {
-  const _CreateSheet({required this.initialGame, required this.parentContext});
+  const _CreateSheet({required this.initialGame, required this.parentContext, this.rival});
   final String initialGame;
   final BuildContext parentContext;
+  final PickedPlayer? rival;
   @override
   State<_CreateSheet> createState() => _CreateSheetState();
 }
@@ -222,9 +249,21 @@ class _CreateSheetState extends State<_CreateSheet> {
     final g = AppScope.read(context).game(_game);
     if (g == null) return;
     final parent = widget.parentContext;
+    final stake = _stake ?? 1000;
+    if (stake < 1) return;
     Navigator.of(context).pop();
+    final mode = g.modes.isNotEmpty ? (_mode ?? g.modes.first.id) : null;
     try {
-      await startChallenge(parent, game: _game, stake: _stake ?? g.stakes.first, mode: g.modes.isNotEmpty ? (_mode ?? g.modes.first.id) : null);
+      final rival = widget.rival;
+      if (rival != null) {
+        final ch = await createPrivateChallenge(parent, game: g.id, mode: mode, stake: stake, rival: rival);
+        if (parent.mounted && ch != null) {
+          ScaffoldMessenger.of(parent).showSnackBar(SnackBar(content: Text('${parent.s.t('invite_sent')} @${rival.username}')));
+          await Navigator.of(parent).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: '${ch['id']}')));
+        }
+      } else {
+        await startChallenge(parent, game: g.id, stake: stake, mode: mode);
+      }
     } catch (e) {
       if (parent.mounted) showError(parent, e);
     }
@@ -236,13 +275,13 @@ class _CreateSheetState extends State<_CreateSheet> {
     final app = AppScope.of(context);
     final playable = app.games.where((x) => !x.practiceOnly).toList();
     final g = playable.firstWhere((x) => x.id == _game, orElse: () => playable.isNotEmpty ? playable.first : app.games.first);
-    final stake = _stake != null && g.stakes.contains(_stake) ? _stake! : g.stakes.first;
+    final stake = _stake ?? 1000;
     final modes = g.modes;
     final mode = _mode != null && modes.any((m) => m.id == _mode) ? _mode : (modes.isNotEmpty ? modes.first.id : null);
-    return Padding(
+    return SingleChildScrollView(child: Padding(
       padding: EdgeInsets.fromLTRB(RxSpace.xl, RxSpace.xl, RxSpace.xl, RxSpace.xl + MediaQuery.of(context).viewInsets.bottom),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(s.t('new_challenge'), style: RxText.display(22)),
+        Text(widget.rival != null ? '${s.t('challenge_him')} @${widget.rival!.username}' : s.t('new_challenge'), style: RxText.display(22)),
         const SizedBox(height: RxSpace.l),
         SectionLabel(s.t('choose_game')),
         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -265,20 +304,13 @@ class _CreateSheetState extends State<_CreateSheet> {
         ],
         const SizedBox(height: RxSpace.l),
         SectionLabel(s.t('stake')),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final v in g.stakes) _Chip(label: '$v', active: stake == v, onTap: () => setState(() => _stake = v)),
-        ]),
-        const SizedBox(height: RxSpace.m),
-        Row(children: [
-          Text('${s.t('prize')}  ', style: RxText.body(13, color: RxColors.muted)),
-          CoinAmount(stake * 2 - (stake * 2 * 10 ~/ 100), size: 14),
-        ]),
+        StakeField(value: stake, onChanged: (v) => setState(() => _stake = v)),
         const SizedBox(height: RxSpace.m),
         Text(s.t('warning_false'), style: RxText.body(12, color: RxColors.muted)),
         const SizedBox(height: RxSpace.xl),
-        RxButton(label: s.t('start_challenge'), onPressed: _submit),
+        RxButton(label: widget.rival != null ? s.t('invite_send') : s.t('start_challenge'), onPressed: _submit),
       ]),
-    );
+    ));
   }
 }
 

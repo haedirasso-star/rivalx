@@ -157,7 +157,7 @@ ok('start challenge searches: same game, match type and entry are paired at once
 const QC = await player(`qc_${tag}@rivalx.test`, 'qc_' + tag);
 const QD = await player(`qd_${tag}@rivalx.test`, 'qd_' + tag);
 await fund(O, QC, 300); await fund(O, QD, 300);
-assert.match((await call(QC, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 1001 })).body.message, /stake not allowed/);
+assert.match((await call(QC, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 10000001 })).body.message, /stake not allowed/);
 assert.match((await call(QC, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 0 })).body.message, /stake not allowed/);
 const qc = await rpc(QC, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 44 });
 assert.strictEqual(qc.matched, false);

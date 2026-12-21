@@ -81,6 +81,7 @@ function chView(ch: Challenge, viewerId: string, admin: boolean): { [k: string]:
     status: ch.status,
     creator: { userId: ch.creatorId, username: ch.creatorName },
     opponent: ch.opponentId ? { userId: ch.opponentId, username: ch.opponentName } : null,
+    invite: ch.inviteId ? { userId: ch.inviteId, username: ch.inviteName || '' } : null,
     room: isPlayer && ch.status === 'live' && !ch.matchId ? { name: ch.roomName, password: ch.roomPassword } : null,
     matchId: isPlayer && ch.status === 'live' && ch.matchId ? ch.matchId : '',
     inApp: !!ch.matchId || rxIndexOf(CT_ENGINES, ch.game) !== -1,
@@ -134,10 +135,23 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   }
   if (open >= 3) throw rxError(ERR.FAILED_PRECONDITION, 'you already have 3 active challenges');
 
+  // a private match for one player (picked by name or ID): only they see it and can accept
+  var inviteId = '';
+  var inviteName = '';
+  if (req.invite) {
+    var who = plFind(nk, String(req.invite));
+    if (!who) throw rxError(ERR.NOT_FOUND, 'player not found');
+    if (who.userId === userId) throw rxError(ERR.INVALID, 'you cannot challenge yourself');
+    inviteId = who.userId;
+    inviteName = who.username;
+  }
+
   var id = nk.uuidv4();
   var ch: Challenge = {
     id: id,
     game: game,
+    inviteId: inviteId,
+    inviteName: inviteName,
     mode: picked.mode ? picked.mode.id : '',
     stake: stake,
     status: 'open',
@@ -162,6 +176,11 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   } catch (e) {
     throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
   }
+  if (inviteId) {
+    try {
+      nk.notificationSend(inviteId, 'challenge', { id: id, game: game, stake: stake, from: ch.creatorName, invite: true }, 110, userId, true);
+    } catch (e) {}
+  }
   return JSON.stringify(chView(ch, userId, false));
 }
 
@@ -178,8 +197,10 @@ function rpcChallengeList(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
     try {
       ch = chApply(nk, logger, ch, objs[i].version);
     } catch (e) {}
-    var mine = ch.creatorId === userId || ch.opponentId === userId;
+    var mine = ch.creatorId === userId || ch.opponentId === userId || ch.inviteId === userId;
     if (game && ch.game !== game) continue;
+    // private matches are shown only to the two players
+    if (ch.inviteId && ch.inviteId !== userId && ch.creatorId !== userId) continue;
     if (filter === 'open' && ch.status !== 'open') continue;
     if (filter === 'mine' && !mine) continue;
     out.push(chView(ch, userId, false));
@@ -205,6 +226,7 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   var ch = loaded.ch;
   if (ch.status !== 'open') throw rxError(ERR.FAILED_PRECONDITION, 'challenge is no longer open');
   if (ch.creatorId === userId) throw rxError(ERR.INVALID, 'you cannot accept your own challenge');
+  if (ch.inviteId && ch.inviteId !== userId) throw rxError(ERR.PERMISSION, 'this match is for another player');
   rxRequireVerified(nk, userId);
   if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES) throw rxError(ERR.PERMISSION, 'trust score too low');
 
@@ -285,6 +307,7 @@ function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   for (var i = 0; i < objs.length; i++) {
     var c = objs[i].value as Challenge;
     if (c.status !== 'open' || c.game !== game || (c.mode || '') !== mode) continue;
+    if (c.inviteId && c.inviteId !== userId) continue; // private match for someone else
     if (c.creatorId === userId) {
       if (c.stake === stake) return JSON.stringify({ matched: false, challenge: chView(c, userId, false) }); // already searching
       continue;

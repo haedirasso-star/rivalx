@@ -80,6 +80,9 @@ jobs:
       - name: Selling balance to streamers (payment numbers, orders, approval)
         working-directory: server/modules
         run: node test/sales.mjs
+      - name: Players (search by name or ID, private matches)
+        working-directory: server/modules
+        run: node test/players.mjs
       - name: Withdrawals (hold, pay once, reject, limits, signatures)
         working-directory: server/modules
         run: node test/withdraw.mjs

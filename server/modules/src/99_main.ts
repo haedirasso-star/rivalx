@@ -41,6 +41,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('admin_sale_get', rpcAdminSaleGet);
   initializer.registerRpc('admin_sale_resolve', rpcAdminSaleResolve);
   initializer.registerRpc('admin_sales_settings', rpcAdminSalesSettings);
+  initializer.registerRpc('player_search', rpcPlayerSearch);
   initializer.registerRpc('withdraw_info', rpcWithdrawInfo);
   initializer.registerRpc('withdraw_submit', rpcWithdrawSubmit);
   initializer.registerRpc('withdraw_mine', rpcWithdrawMine);

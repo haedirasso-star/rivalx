@@ -11,7 +11,7 @@ var RX = {
   RAKE_PERCENT: 10, // platform fee burned from every pot (keeps the coin supply healthy)
   ALLOWED_STAKES: [0, 50, 100, 250, 500, 1000], // suggested amounts shown as buttons
   STAKE_MIN: 1, // a player may enter any whole amount in this range
-  STAKE_MAX: 1000,
+  STAKE_MAX: 10000000, // dinars; the player types any amount
   NEAR_STAKE_PERCENT: 25, // the server pairs stakes this close (and at least 5 UT apart)
 
   // Ludo realtime match

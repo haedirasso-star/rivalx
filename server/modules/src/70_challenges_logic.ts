@@ -20,6 +20,8 @@ interface Challenge {
   game: string;
   mode?: string;
   matchId?: string; // in-app games (domino): the server match that decides the result
+  inviteId?: string; // private match: only this player can accept (found by name or ID)
+  inviteName?: string;
   stake: number;
   status: string;
   creatorId: string;

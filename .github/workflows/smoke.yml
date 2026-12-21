@@ -1,0 +1,45 @@
+# Checks the live server like a new player would: wakes it, signs up, verifies the email,
+# opens the home data, looks for a game, and checks Google sign-in is guarded.
+name: Live server check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check the server the app uses
+        run: |
+          set -e
+          CFG=$(curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/config/app.json")
+          URL=$(echo "$CFG" | python3 -c "import json,sys;print(json.load(sys.stdin)['server'])")
+          KEY=$(echo "$CFG" | python3 -c "import json,sys;print(json.load(sys.stdin)['key'])")
+          echo "server: $URL"
+          for i in $(seq 1 12); do c=$(curl -s -m 60 -o /dev/null -w "%{http_code}" "$URL/healthcheck" || true); echo "health $c"; [ "$c" = 200 ] && break; sleep 10; done
+          python3 - "$URL" "$KEY" <<'PY'
+          import json, sys, time, base64, urllib.request, urllib.error
+          url, key = sys.argv[1], sys.argv[2]
+          basic = 'Basic ' + base64.b64encode((key + ':').encode()).decode()
+          def req(path, body, auth):
+              r = urllib.request.Request(url + path, data=json.dumps(body).encode(), headers={'Authorization': auth, 'Content-Type': 'application/json'}, method='POST')
+              try:
+                  with urllib.request.urlopen(r, timeout=60) as res: return res.status, json.loads(res.read() or b'{}')
+              except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b'{}')
+          tag = str(int(time.time()))
+          email = f'smoke{tag}@rivalx.test'
+          s, b = req('/v2/account/authenticate/email?create=true&username=smoke' + tag, {'email': email, 'password': 'Sm0ke!Test' + tag, 'vars': {'captcha': ''}}, basic)
+          print('sign-up', s, b.get('message', 'ok')); assert s == 200, b
+          bearer = 'Bearer ' + b['token']
+          s, st = req('/v2/rpc/account_status?unwrap', {}, bearer); print('account', s, st)
+          s, r = req('/v2/rpc/email_resend?unwrap', {}, bearer); print('code sent', s, 'dev code' if r.get('devCode') else r)
+          if r.get('devCode'):
+              s, v = req('/v2/rpc/email_verify?unwrap', {'code': r['devCode']}, bearer); print('verify', s, v)
+          for rpc in ['profile_get', 'wallet_info', 'bot_offer', 'challenge_list']:
+              s, r = req(f'/v2/rpc/{rpc}?unwrap', {}, bearer); print(rpc, s, str(r)[:160]); assert s == 200, r
+          s, r = req('/v2/rpc/challenge_quick?unwrap', {'game': 'tawla', 'mode': 'single', 'stake': 0}, bearer); print('free tawla search', s, str(r)[:160])
+          if s == 200 and r.get('challenge'): req('/v2/rpc/challenge_cancel?unwrap', {'id': r['challenge']['id']}, bearer)
+          s, g = req('/v2/account/authenticate/google?create=true', {'token': 'x.y.z'}, basic); print('google guard', s, g.get('message')); assert s != 200
+          print('ALL GOOD')
+          PY

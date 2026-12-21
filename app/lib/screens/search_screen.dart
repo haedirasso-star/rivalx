@@ -75,11 +75,38 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
   final _since = DateTime.now();
   bool _busy = false;
   bool _done = false;
+  Map<String, dynamic>? _offer; // may a platform player come (bot_offer)
+  bool _askedBot = false;
 
   @override
   void initState() {
     super.initState();
     _poll = Timer.periodic(const Duration(seconds: 3), (_) => _check());
+    AppScope.read(context).rpc('bot_offer', {}).then((o) {
+      if (mounted) setState(() => _offer = o);
+    }).catchError((_) => null);
+  }
+
+  int get _waitMs => ((_offer?['waitMs'] ?? 15000) as num).toInt();
+  bool get _gameHasBots => ((_offer?['games'] ?? const []) as List).contains(widget.game);
+
+  /// Free game: after the wait, a platform player comes by itself. Dinar game: only when the
+  /// player taps "play the platform".
+  Future<void> _bot({bool platform = false}) async {
+    if (_askedBot || _done) return;
+    _askedBot = true;
+    try {
+      final app = AppScope.read(context);
+      final r = await app.rpc('quick_bot', {'id': widget.id, if (platform) 'platform': true});
+      if (r['matched'] == true) {
+        await app.refreshProfile();
+        _check();
+        return;
+      }
+    } catch (e) {
+      if (platform && mounted) showError(context, e);
+    }
+    _askedBot = false;
   }
 
   @override
@@ -97,6 +124,8 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
       final status = c['status'];
       if (status == 'open') {
         setState(() {}); // refresh the timer
+        final waited = DateTime.now().difference(_since).inMilliseconds;
+        if (widget.stake == 0 && _offer?['free'] == true && _gameHasBots && waited > _waitMs + 500) _bot();
         return;
       }
       _done = true;
@@ -138,6 +167,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     final mm = waited.inMinutes.toString().padLeft(2, '0');
     final ss = (waited.inSeconds % 60).toString().padLeft(2, '0');
     final prize = widget.stake * 2 - (widget.stake * 2 * 5 ~/ 100);
+    final free = widget.stake == 0;
 
     return PopScope(
       canPop: false,
@@ -173,14 +203,43 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                 Text(g?.name(s.isAr) ?? '', textAlign: TextAlign.center, style: RxText.body(15, color: RxColors.muted)),
                 const SizedBox(height: RxSpace.l),
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  _Stat(label: s.t('entry'), child: CoinAmount(widget.stake, size: 16)),
-                  const SizedBox(width: RxSpace.l),
-                  _Stat(label: s.t('prize'), child: CoinAmount(prize, size: 16, color: RxColors.flare)),
+                  if (free)
+                    _Stat(label: s.t('entry'), child: Text(s.t('free_game'), style: RxText.mono(16, color: RxColors.flare)))
+                  else ...[
+                    _Stat(label: s.t('entry'), child: CoinAmount(widget.stake, size: 16)),
+                    const SizedBox(width: RxSpace.l),
+                    _Stat(label: s.t('prize'), child: CoinAmount(prize, size: 16, color: RxColors.flare)),
+                  ],
                   const SizedBox(width: RxSpace.l),
                   _Stat(label: s.t('waiting_for'), child: Text('$mm:$ss', style: RxText.mono(16))),
                 ]),
                 const SizedBox(height: RxSpace.l),
                 Text(s.t('searching_sub'), textAlign: TextAlign.center, style: RxText.body(13, color: RxColors.muted)),
+                // nobody yet in a dinar game: offer the platform's player, clearly named
+                if (widget.stake > 0 && _offer?['money'] == true && _gameHasBots && waited.inMilliseconds > _waitMs) ...[
+                  const SizedBox(height: RxSpace.l),
+                  Container(
+                    padding: const EdgeInsets.all(RxSpace.m),
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: const Color(0x14FFFFFF), border: Border.all(color: fade(RxColors.flare, 0.4))),
+                    child: Column(children: [
+                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        const Icon(Icons.smart_toy_rounded, color: RxColors.flare, size: 20),
+                        const SizedBox(width: 6),
+                        Text(s.t('bot_title'), style: RxText.display(16)),
+                      ]),
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.stake > ((_offer?['maxStake'] ?? 0) as num) ? '${s.t('bot_max')} ${fmtIqd(((_offer?['maxStake'] ?? 0) as num).toInt())}' : s.t('bot_sub'),
+                        textAlign: TextAlign.center,
+                        style: RxText.body(12.5, color: RxColors.muted),
+                      ),
+                      if (widget.stake <= ((_offer?['maxStake'] ?? 0) as num)) ...[
+                        const SizedBox(height: 10),
+                        RxButton(key: const ValueKey('play_platform'), label: s.t('bot_play'), icon: Icons.smart_toy_rounded, loading: _askedBot, onPressed: () => _bot(platform: true)),
+                      ],
+                    ]),
+                  ),
+                ],
                 const Spacer(),
                 RxButton(label: s.t('cancel_search'), secondary: true, loading: _busy, onPressed: _cancel),
               ]),

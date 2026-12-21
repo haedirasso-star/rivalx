@@ -31,6 +31,9 @@ interface TawlaMatchState {
   endTicks: number;
   result: { [k: string]: any } | null;
   watchers?: { [userId: string]: nkruntime.Presence };
+  bots?: boolean[]; // seats played by the platform's players
+  botAt?: number; // when the bot in turn acts next
+  botPlan?: { moves: any[] };
 }
 
 function twRand(nk: nkruntime.Nakama): (n: number) => number {
@@ -73,6 +76,8 @@ function tawlaMatchInit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     state.names.push(name);
     state.avatars.push(avatar);
   }
+  state.bots = botFlags(nk, players);
+  botPreJoin(state);
   var label = JSON.stringify({ game: 'tawla', challenge: state.challengeId });
   return { state: state, tickRate: TWL.TICK_RATE, label: label };
 }
@@ -127,7 +132,7 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     if (now - state.createdAt > TWL.JOIN_TIMEOUT_MS) {
       var present: string[] = [];
       for (var j = 0; j < state.players.length; j++) if (state.joined[state.players[j]]) present.push(state.players[j]);
-      if (present.length === 1) twFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
+      if (present.length === 1 && !botOnlyPresent(state, present)) twFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
       else twFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
       return { state: state };
     }
@@ -185,6 +190,17 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     state.timeouts[seat] = 0;
     changed = true;
   }
+  // the platform's player in turn: a short pause, then one action
+  if (eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') {
+    var bs = eng.turn;
+    if (!state.botPlan) state.botPlan = { moves: [] };
+    var kind = eng.phase === 'roll' ? 'roll' : eng.phase === 'confirm' ? 'done' : state.botPlan.moves.length ? 'move' : 'think';
+    if (botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan as { moves: TawlaMove[] }, botConfig(nk).level, twRand(nk))) {
+      state.timeouts[bs] = 0;
+      state.deadline = now + TWL.TURN_MS;
+      changed = true;
+    }
+  }
   if ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && now > state.deadline) {
     var who = eng.turn;
     state.timeouts[who]++;
@@ -224,6 +240,8 @@ function twBroadcast(dispatcher: nkruntime.MatchDispatcher, state: TawlaMatchSta
     waitingFor: [] as string[],
     deadlineIn: Math.max(0, state.deadline - Date.now()),
     turnMs: TWL.TURN_MS,
+    // dinar games show the platform's players as such
+    bots: state.stake > 0 && state.bots ? state.bots : [false, false],
     connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
   };
   for (var s = 0; s < state.players.length; s++) {
@@ -288,5 +306,6 @@ function tawlaMatchTerminate(ctx: nkruntime.Context, logger: nkruntime.Logger, n
 }
 
 function tawlaMatchSignal(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: TawlaMatchState, data: string) {
+  if (data === 'admin_view') return { state: state, data: alSignalView(state, state.engine ? twView(state.engine, 0) : null, 'tawla') };
   return { state: state, data: '' };
 }

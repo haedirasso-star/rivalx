@@ -188,8 +188,9 @@ function ctCheckChallenge(nk: nkruntime.Nakama, gameId: string, modeId: string, 
     if (!g.enabled || g.practice_only) break; // practice-only games (pure luck) are never played for money
     if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1)) break;
     // the game's amounts are suggestions; the player types any whole amount unless the game fixes them
-    if (g.fixedStakes && g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1) throw rxError(ERR.INVALID, 'stake not allowed');
-    if (stake < RX.STAKE_MIN) throw rxError(ERR.INVALID, 'stake not allowed');
+    // 0 = a free game (no dinars), allowed for the games the server plays
+    if (stake !== 0 && g.fixedStakes && g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1) throw rxError(ERR.INVALID, 'stake not allowed');
+    if (stake < RX.STAKE_MIN && !(stake === 0 && g.type === 'realtime')) throw rxError(ERR.INVALID, 'stake not allowed');
     var modes = g.modes || [];
     if (!modeId) return { game: g, mode: modes.length ? modes[0] : null };
     for (var m = 0; m < modes.length; m++) if (modes[m].id === modeId) return { game: g, mode: modes[m] };

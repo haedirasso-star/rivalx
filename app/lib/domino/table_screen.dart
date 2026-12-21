@@ -8,6 +8,7 @@ import '../widgets/game_audio.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import '../widgets/rematch.dart';
 import '../widgets/media.dart' show LiveDot;
 import 'controller.dart';
 import 'engine.dart';
@@ -49,11 +50,13 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
     c.addListener(_onChange);
     _emoteSub = c.emotes.listen(_onEmote);
     _clock = Timer.periodic(const Duration(milliseconds: 200), (_) => _tick());
+    GameOrientation.enter();
     WidgetsBinding.instance.addPostFrameCallback((_) => _onChange());
   }
 
   @override
   void dispose() {
+    GameOrientation.leave();
     c.removeListener(_onChange);
     _emoteSub?.cancel();
     _clock?.cancel();
@@ -265,34 +268,55 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
         body: Stack(children: [
           const Positioned.fill(child: _Felt()),
           SafeArea(
-            child: Column(children: [
-              _TopBar(c: c, onBack: () async {
+            child: LayoutBuilder(builder: (context, box) {
+              Future<void> back() async {
                 if (await _confirmLeave()) {
                   await c.leave();
                   if (context.mounted) Navigator.of(context).pop();
                 }
-              }),
-              if (v != null) _PlayerStrip(c: c, seat: v.other, top: true),
-              Expanded(
-                child: v == null
-                    ? Center(child: _Waiting(text: c.error == 'connection' ? s.t('dom_reconnecting') : s.t('dom_waiting')))
-                    : _Board(view: v, selected: _dragging ?? _selected, dragging: _dragging != null, onSide: _playSide, onDrop: _drop, onDraw: c.draw),
-              ),
-              if (v != null) _PlayerStrip(c: c, seat: v.seat, top: false, onEmote: _pickEmote),
-              if (v != null)
-                _Hand(
-                  view: v,
-                  selected: _selected,
-                  shake: _shake,
-                  onTap: _tapTile,
-                  onDraw: c.draw,
-                  onDragStart: (t) => setState(() {
-                    _dragging = t;
-                    _selected = null;
-                  }),
-                  onDragEnd: () => setState(() => _dragging = null),
-                ),
-            ]),
+              }
+
+              final board = v == null
+                  ? Center(child: _Waiting(text: c.error == 'connection' ? s.t('dom_reconnecting') : s.t('dom_waiting')))
+                  : _Board(view: v, selected: _dragging ?? _selected, dragging: _dragging != null, onSide: _playSide, onDrop: _drop, onDraw: c.draw);
+              final hand = v == null
+                  ? const SizedBox.shrink()
+                  : _Hand(
+                      view: v,
+                      selected: _selected,
+                      shake: _shake,
+                      onTap: _tapTile,
+                      onDraw: c.draw,
+                      onDragStart: (t) => setState(() {
+                        _dragging = t;
+                        _selected = null;
+                      }),
+                      onDragEnd: () => setState(() => _dragging = null),
+                    );
+              if (box.maxWidth > box.maxHeight) {
+                // sideways: players on the side, the line and the hand in the middle
+                final side = (box.maxWidth * 0.27).clamp(230.0, 300.0);
+                return Row(children: [
+                  SizedBox(
+                    width: side,
+                    child: Column(children: [
+                      _TopBar(c: c, onBack: back, compact: true),
+                      if (v != null) _PlayerStrip(c: c, seat: v.other, top: true, compact: true),
+                      const Spacer(),
+                      if (v != null) _PlayerStrip(c: c, seat: v.seat, top: false, onEmote: _pickEmote, compact: true),
+                    ]),
+                  ),
+                  Expanded(child: Column(children: [Expanded(child: board), hand])),
+                ]);
+              }
+              return Column(children: [
+                _TopBar(c: c, onBack: back),
+                if (v != null) _PlayerStrip(c: c, seat: v.other, top: true),
+                Expanded(child: board),
+                if (v != null) _PlayerStrip(c: c, seat: v.seat, top: false, onEmote: _pickEmote),
+                hand,
+              ]);
+            }),
           ),
           if (v != null && v.spectator)
             Positioned(top: MediaQuery.of(context).padding.top + 8, left: 0, right: 0, child: IgnorePointer(child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(14)), child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), Text('${context.s.t('watching')} · ${v.watchers}', style: RxText.body(12, weight: FontWeight.w800))]))))),
@@ -386,13 +410,34 @@ class _FeltPainter extends CustomPainter {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.c, required this.onBack});
+  const _TopBar({required this.c, required this.onBack, this.compact = false});
   final DominoController c;
   final VoidCallback onBack;
+  final bool compact;
   @override
   Widget build(BuildContext context) {
     final s = context.s;
     final v = c.view;
+    if (compact) {
+      // sideways: back, sound and the prize on one line, the match length under it
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(4, 2, 8, 0),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            IconButton(onPressed: onBack, icon: const BackButtonIcon(), color: RxColors.bone),
+            Expanded(child: Text(s.t('game_domino'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(16))),
+            GameAudioBar(matchId: c is OnlineDomino ? (c as OnlineDomino).matchId : null),
+          ]),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 10),
+            child: Wrap(spacing: 6, runSpacing: 4, children: [
+              if (v != null) _Pill(text: v.need > 1 ? '${s.t('dom_game')} ${v.gameNo} · ${v.wins[v.seat]}-${v.wins[v.other]}' : (v.target <= 1 ? s.t('dom_one_round') : '${s.t('dom_to')} ${v.target}'), color: RxColors.bone),
+              c.online ? _Pill(text: '${s.t('prize')} ${c.prize}', color: RxColors.flare) : _Pill(text: s.t('dom_practice'), color: RxColors.win),
+            ]),
+          ),
+        ]),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
       child: Row(children: [
@@ -440,11 +485,12 @@ class _Pill extends StatelessWidget {
 
 /// Avatar with the turn clock around it, name, score and (for the opponent) the tiles in hand.
 class _PlayerStrip extends StatelessWidget {
-  const _PlayerStrip({required this.c, required this.seat, required this.top, this.onEmote});
+  const _PlayerStrip({required this.c, required this.seat, required this.top, this.onEmote, this.compact = false});
   final DominoController c;
   final int seat;
   final bool top;
   final VoidCallback? onEmote;
+  final bool compact; // sideways: narrower, no face-down fan
 
   @override
   Widget build(BuildContext context) {
@@ -462,7 +508,7 @@ class _PlayerStrip extends StatelessWidget {
     final count = seat == v.seat ? v.hand.length : v.otherCount;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 16, vertical: 6),
       child: Row(children: [
         SizedBox(
           width: 52,
@@ -502,7 +548,7 @@ class _PlayerStrip extends StatelessWidget {
             ),
           ]),
         ),
-        if (top && seat != v.seat) _BackFan(count: v.otherCount),
+        if (top && seat != v.seat && !compact) _BackFan(count: v.otherCount),
         if (onEmote != null)
           GestureDetector(
             onTap: onEmote,
@@ -1051,14 +1097,14 @@ class _ResultView extends StatelessWidget {
     final won = r.won == true;
     final refunded = r.won == null;
     final reason = r.reason == 'finished' || r.reason.isEmpty ? '' : s.t('dom_reason_${r.reason}');
+    final rematch = c is OnlineDomino && !(c.view?.spectator ?? false) ? RematchPanel(game: 'domino', matchId: (c as OnlineDomino).matchId, stake: r.stake) : null;
     return Container(
       color: const Color(0xCC000000),
       child: Stack(children: [
         if (won) const Positioned.fill(child: IgnorePointer(child: _Confetti())),
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ResultLayout(
+            panel: rematch,
+            info: Column(mainAxisSize: MainAxisSize.min, children: [
               TweenAnimationBuilder<double>(
                 tween: Tween(begin: 0.4, end: 1),
                 duration: const Duration(milliseconds: 600),
@@ -1085,9 +1131,8 @@ class _ResultView extends StatelessWidget {
                 RxButton(label: s.t('dom_play_again'), onPressed: onPlayAgain),
                 const SizedBox(height: 10),
               ],
-              RxButton(label: s.t('dom_back'), secondary: true, onPressed: () => Navigator.of(context).pop()),
+              if (rematch == null) RxButton(label: s.t('dom_back'), secondary: true, onPressed: () => Navigator.of(context).pop()),
             ]),
-          ),
         ),
       ]),
     );

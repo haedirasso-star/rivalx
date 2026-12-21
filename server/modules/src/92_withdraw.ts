@@ -141,6 +141,7 @@ function rpcWithdrawInfo(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     leftToday: Math.max(0, st.dailyMax - used),
     balance: rxBalance(nk, userId),
     methods: methods,
+    playThrough: ptView(nk, userId),
   });
 }
 
@@ -161,6 +162,7 @@ function rpcWithdrawSubmit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   var name = String(req.name || '').replace(/[\u0000-\u001f<>]/g, '').trim().substr(0, 60);
   if (name.length < 3) throw rxError(ERR.INVALID, 'wd_name');
   if (wlFrozen(nk, userId)) throw rxError(ERR.FAILED_PRECONDITION, 'w_frozen');
+  ptRequireClear(nk, userId);
   var acc = nk.accountGetId(userId);
   var ageDays = (Date.now() - acc.user.createTime * (acc.user.createTime < 1e12 ? 1000 : 1)) / 86400000;
   if (ageDays < st.minAccountDays) throw rxError(ERR.FAILED_PRECONDITION, 'w_too_new');

@@ -205,6 +205,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                     ]),
                   ]),
                 ),
+                PlayThroughCard(info: info['playThrough'] as Map?),
                 if (info['enabled'] == false) ...[
                   const SizedBox(height: RxSpace.l),
                   Panel(child: Text(s.t('wd_off'), style: RxText.body(14, color: RxColors.flare))),

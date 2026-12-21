@@ -302,6 +302,7 @@ function rpcAdminSaleResolve(ctx: nkruntime.Context, logger: nkruntime.Logger, n
     trReserveDaily(nk, by, coins);
     try {
       bankMove(nk, [{ from: BANK_RESERVE, to: o['by'], amount: coins }], { reason: 'purchase', order: o['id'], iqd: o['iqd'], method: o['method'], by: by, byName: ctx.username || '' }, { grantedTotal: coins, soldTotal: coins, soldIqd: o['iqd'] });
+      ptAdd(nk, logger, o['by'], coins);
     } catch (e) {
       throw rxError(ERR.FAILED_PRECONDITION, 'the reserve does not have that many coins (mint more first)');
     }

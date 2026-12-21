@@ -29,12 +29,11 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 5, vsync: this);
+  late final TabController _tabs = TabController(length: 4, vsync: this);
   bool _loading = true;
   List<Map<String, dynamic>> _mine = [];
   List<Map<String, dynamic>> _open = [];
   List<Map<String, dynamic>> _live = [];
-  List<Map<String, dynamic>> _top = [];
   Timer? _poll;
 
   @override
@@ -67,7 +66,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         app.rpc('challenge_list', {'filter': 'open'}),
       ]);
       final live = await loadLive(app);
-      final top = await loadTop(app);
       if (!mounted) return;
       setState(() {
         _mine = (results[0]['challenges'] as List)
@@ -76,7 +74,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             .toList();
         _open = (results[1]['challenges'] as List).cast<Map<String, dynamic>>().where((c) => c['isMine'] != true).take(6).toList();
         _live = live;
-        _top = top;
       });
     } catch (e) {
       if (mounted) showError(context, e);
@@ -109,7 +106,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       (Icons.casino_rounded, s.t('tab_ours')),
       (Icons.emoji_events_outlined, s.t('tab_challenges')),
       (Icons.sensors_rounded, s.t('tab_live')),
-      (Icons.military_tech_rounded, s.t('tab_champions')),
     ];
     return SafeArea(
       bottom: false,
@@ -122,7 +118,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             _grid(inApp, s.t('play_in_app')),
             _challengesPage(external),
             _livePage(),
-            _championsPage(games),
           ]),
         ),
       ]),
@@ -235,15 +230,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           for (var i = 0; i < _live.length; i++) Padding(padding: const EdgeInsets.only(bottom: 12), child: Reveal(index: i, child: SizedBox(height: 170, child: LiveMatchCard(match: _live[i], width: double.infinity)))),
       ]),
     );
-  }
-
-  Widget _championsPage(List<GameInfo> games) {
-    final s = context.s;
-    if (_loading) return _skeleton();
-    return ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.m, RxSpace.l, 130), children: [
-      SectionLabel(s.t('top_week')),
-      TopPlayers(players: _top),
-    ]);
   }
 
   Widget _feed(BuildContext context, List<GameInfo> games, List<GameInfo> inApp, List<GameInfo> external) {
@@ -364,9 +350,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             const SizedBox(height: RxSpace.xl),
           ],
 
-          Reveal(index: n++, child: Padding(padding: const EdgeInsets.symmetric(horizontal: RxSpace.l), child: SectionLabel(s.t('top_week')))),
-          Reveal(index: n++, child: Padding(padding: const EdgeInsets.symmetric(horizontal: RxSpace.l), child: TopPlayers(players: _top))),
-          const SizedBox(height: RxSpace.xl),
 
           Reveal(
             index: n++,

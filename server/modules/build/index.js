@@ -2524,6 +2524,8 @@ function dominoMatchInit(ctx, logger, nk, params) {
         state.names.push(name);
         state.avatars.push(avatar);
     }
+    state.bots = botFlags(nk, players);
+    botPreJoin(state);
     var label = JSON.stringify({ game: 'domino', challenge: state.challengeId });
     return { state: state, tickRate: DOM.TICK_RATE, label: label };
 }
@@ -2580,7 +2582,7 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             for (var j = 0; j < state.players.length; j++)
                 if (state.joined[state.players[j]])
                     present.push(state.players[j]);
-            if (present.length === 1)
+            if (present.length === 1 && !botOnlyPresent(state, present))
                 domFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
             else
                 domFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
@@ -2638,6 +2640,15 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         if (eng.last && eng.last.kind === 'play')
             state.deadline = now + DOM.TURN_MS;
     }
+    if (eng.phase === 'play' && !domCanPass(eng, eng.turn)) {
+        // the platform's player in turn: thinks, then plays (or draws)
+        var bs = eng.turn;
+        if (botDue(nk, state, bs, now, domLegal(eng, bs).length ? 'think' : 'move') && domBotAct(eng, bs, botConfig(nk).level, domRand(nk))) {
+            state.timeouts[bs] = 0;
+            state.deadline = now + DOM.TURN_MS;
+            changed = true;
+        }
+    }
     if (eng.phase === 'play') {
         // nothing to play and nothing to draw: pass after a short beat so both see it
         if (domCanPass(eng, eng.turn) && now >= state.deadline - DOM.TURN_MS + DOM.AUTO_PASS_MS) {
@@ -2687,6 +2698,8 @@ function domBroadcast(dispatcher, state) {
         waitingFor: [],
         deadlineIn: Math.max(0, state.deadline - Date.now()),
         turnMs: DOM.TURN_MS,
+        // dinar games show the platform's players as such
+        bots: state.stake > 0 && state.bots ? state.bots : [false, false],
         connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
     };
     for (var s = 0; s < state.players.length; s++) {
@@ -2757,6 +2770,8 @@ function dominoMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSec
     return { state: state };
 }
 function dominoMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
+    if (data === 'admin_view')
+        return { state: state, data: alSignalView(state, state.engine ? domView(state.engine, 0) : null, 'domino') };
     return { state: state, data: '' };
 }
 // Server-authoritative tawla (backgammon) match for a UT challenge. The server rolls the dice,
@@ -2810,6 +2825,8 @@ function tawlaMatchInit(ctx, logger, nk, params) {
         state.names.push(name);
         state.avatars.push(avatar);
     }
+    state.bots = botFlags(nk, players);
+    botPreJoin(state);
     var label = JSON.stringify({ game: 'tawla', challenge: state.challengeId });
     return { state: state, tickRate: TWL.TICK_RATE, label: label };
 }
@@ -2866,7 +2883,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             for (var j = 0; j < state.players.length; j++)
                 if (state.joined[state.players[j]])
                     present.push(state.players[j]);
-            if (present.length === 1)
+            if (present.length === 1 && !botOnlyPresent(state, present))
                 twFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
             else
                 twFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
@@ -2937,6 +2954,18 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         state.timeouts[seat] = 0;
         changed = true;
     }
+    // the platform's player in turn: a short pause, then one action
+    if (eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') {
+        var bs = eng.turn;
+        if (!state.botPlan)
+            state.botPlan = { moves: [] };
+        var kind = eng.phase === 'roll' ? 'roll' : eng.phase === 'confirm' ? 'done' : state.botPlan.moves.length ? 'move' : 'think';
+        if (botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan, botConfig(nk).level, twRand(nk))) {
+            state.timeouts[bs] = 0;
+            state.deadline = now + TWL.TURN_MS;
+            changed = true;
+        }
+    }
     if ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && now > state.deadline) {
         var who = eng.turn;
         state.timeouts[who]++;
@@ -2978,6 +3007,8 @@ function twBroadcast(dispatcher, state) {
         waitingFor: [],
         deadlineIn: Math.max(0, state.deadline - Date.now()),
         turnMs: TWL.TURN_MS,
+        // dinar games show the platform's players as such
+        bots: state.stake > 0 && state.bots ? state.bots : [false, false],
         connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
     };
     for (var s = 0; s < state.players.length; s++) {
@@ -3047,6 +3078,8 @@ function tawlaMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSeco
     return { state: state };
 }
 function tawlaMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
+    if (data === 'admin_view')
+        return { state: state, data: alSignalView(state, state.engine ? twView(state.engine, 0) : null, 'tawla') };
     return { state: state, data: '' };
 }
 // Server-authoritative card match (51 or Konkan) for a UT challenge. The server shuffles and
@@ -3102,6 +3135,8 @@ function cardsMatchInit(ctx, logger, nk, params) {
         state.names.push(name);
         state.avatars.push(avatar);
     }
+    state.bots = botFlags(nk, players);
+    botPreJoin(state);
     var label = JSON.stringify({ game: 'cards51', challenge: state.challengeId });
     return { state: state, tickRate: CDL.TICK_RATE, label: label };
 }
@@ -3158,7 +3193,7 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             for (var j = 0; j < state.players.length; j++)
                 if (state.joined[state.players[j]])
                     present.push(state.players[j]);
-            if (present.length === 1)
+            if (present.length === 1 && !botOnlyPresent(state, present))
                 cdFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
             else
                 cdFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
@@ -3214,6 +3249,16 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         state.timeouts[seat] = 0;
         changed = true;
     }
+    // the platform's player in turn: draws, thinks, then plays its turn
+    if (eng.phase === 'draw' || eng.phase === 'play') {
+        var bs = eng.turn;
+        if (botDue(nk, state, bs, now, eng.phase === 'draw' ? 'move' : 'think')) {
+            cdBotStep(eng, bs, cdRandFn(nk), botConfig(nk).level);
+            state.timeouts[bs] = 0;
+            state.deadline = now + CDL.TURN_MS;
+            changed = true;
+        }
+    }
     if ((eng.phase === 'draw' || eng.phase === 'play') && now > state.deadline) {
         var who = eng.turn;
         state.timeouts[who]++;
@@ -3255,6 +3300,8 @@ function cdBroadcast(dispatcher, state) {
         waitingFor: [],
         deadlineIn: Math.max(0, state.deadline - Date.now()),
         turnMs: CDL.TURN_MS,
+        // dinar games show the platform's players as such
+        bots: state.stake > 0 && state.bots ? state.bots : [false, false],
         connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
     };
     for (var s = 0; s < state.players.length; s++) {
@@ -3325,6 +3372,8 @@ function cardsMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSeco
     return { state: state };
 }
 function cardsMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
+    if (data === 'admin_view')
+        return { state: state, data: alSignalView(state, state.engine ? cdView(state.engine, 0) : null, 'cards51') };
     return { state: state, data: '' };
 }
 // One player action from the app: {a: draw | take | open | meld | add | swap | discard | declare}.
@@ -3589,6 +3638,10 @@ function chSettleAtomic(nk, logger, ch, version, winnerId, refundReason) {
             rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId, [chWrite(ch, version)]);
         else
             rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], refundReason, [chWrite(ch, version)]);
+        // a played match counts toward each player's play-through; the platform's players are freed
+        if (winnerId)
+            ptPlayed(nk, logger, [ch.creatorId, ch.opponentId], ch.stake);
+        botAfterSettle(nk, logger, ch, winnerId);
     }
     catch (e) {
         var cur = nk.storageRead([{ collection: CH_COLLECTION, key: ch.id, userId: RX.SYSTEM_USER }]);
@@ -3832,6 +3885,13 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
             throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
         throw rxError(ERR.ABORTED, 'challenge changed, try again');
     }
+    if (ch.matchId) {
+        // remembered so "play again" can find the challenge after the match is gone
+        try {
+            nk.storageWrite([{ collection: 'rx_match_ch', key: ch.matchId.substr(0, 120), userId: RX.SYSTEM_USER, value: { id: ch.id }, permissionRead: 0, permissionWrite: 0 }]);
+        }
+        catch (e) { }
+    }
     try {
         // tell the waiting player their opponent is here
         nk.notificationSend(ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game, stake: ch.stake, matchId: ch.matchId || '' }, 120, null, true);
@@ -3871,11 +3931,12 @@ function rpcChallengeQuick(ctx, logger, nk, payload) {
     var game = String(req.game || '');
     var stake = parseInt(req.stake, 10);
     rxRequireVerified(nk, userId);
-    if (!rxStakeAllowed(stake) || stake < RX.STAKE_MIN)
+    if (!rxStakeAllowed(stake))
         throw rxError(ERR.INVALID, 'stake not allowed');
     var picked = ctCheckChallenge(nk, game, String(req.mode || ''), stake);
     var mode = picked.mode ? String(picked.mode.id) : '';
     var exactOnly = req.exact === true;
+    var far = []; // any other dinar amount: real people come first, at the lower amount
     var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
     var exact = [];
     var near = [];
@@ -3892,9 +3953,17 @@ function rpcChallengeQuick(ctx, logger, nk, payload) {
         }
         if (c.stake === stake)
             exact.push(c);
+        else if (stake === 0 || c.stake === 0)
+            continue; // free games never meet dinar games
         else if (!exactOnly && chNearStake(c.stake, stake))
             near.push(c);
+        else if (!exactOnly)
+            far.push(c);
     }
+    far.sort(function (a, b) {
+        var d = Math.abs(a.stake - stake) - Math.abs(b.stake - stake);
+        return d !== 0 ? d : a.createdAt - b.createdAt;
+    });
     exact.sort(function (a, b) {
         return a.createdAt - b.createdAt;
     });
@@ -3902,7 +3971,7 @@ function rpcChallengeQuick(ctx, logger, nk, payload) {
         var d = Math.abs(a.stake - stake) - Math.abs(b.stake - stake);
         return d !== 0 ? d : a.createdAt - b.createdAt;
     });
-    var candidates = exact.concat(near);
+    var candidates = exact.concat(near).concat(far);
     for (var w = 0; w < candidates.length; w++) {
         var cand = candidates[w];
         var agreed = Math.min(cand.stake, stake);
@@ -4052,6 +4121,43 @@ function rpcEvidenceGet(ctx, logger, nk, payload) {
         throw rxError(ERR.INVALID, 'userId must be a player');
     var r = nk.storageRead([{ collection: EV_COLLECTION, key: ch.id + '_' + of, userId: RX.SYSTEM_USER }]);
     return JSON.stringify({ data: r.length ? r[0].value.data : '' });
+}
+// "Play again" after a match: the same rival at the amount the player picks. A person gets a
+// private invite to accept; the platform's player answers at once (same rules as quick_bot).
+function rpcChallengeRematch(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var req = rxParse(payload || '{}');
+    var key = String(req.matchId || '').substr(0, 120);
+    var link = key ? nk.storageRead([{ collection: 'rx_match_ch', key: key, userId: RX.SYSTEM_USER }]) : [];
+    if (!link.length)
+        throw rxError(ERR.NOT_FOUND, 'match not found');
+    var old = chLoad(nk, String(link[0].value['id'])).ch;
+    if (old.creatorId !== userId && old.opponentId !== userId)
+        throw rxError(ERR.PERMISSION, 'not a player in this match');
+    var other = old.creatorId === userId ? old.opponentId : old.creatorId;
+    var stake = req.stake === undefined ? old.stake : parseInt(req.stake, 10);
+    if (req.fresh === true) {
+        // a new rival: the usual search, same game and match type
+        return rpcChallengeQuick(ctx, logger, nk, JSON.stringify({ game: old.game, mode: old.mode || '', stake: stake }));
+    }
+    if (botIsBot(nk, other)) {
+        var open = JSON.parse(rpcChallengeCreate(ctx, logger, nk, JSON.stringify({ game: old.game, mode: old.mode || '', stake: stake })));
+        var botCh = chLoad(nk, open.id);
+        if (stake === 0) {
+            // free: no need to wait for a person again
+            botCh.ch.createdAt = Date.now() - BOT_WAIT_MS - 1;
+            chSave(nk, botCh.ch, botCh.version);
+        }
+        try {
+            return rpcQuickBot(ctx, logger, nk, JSON.stringify({ id: open.id, platform: stake > 0 }));
+        }
+        catch (e) {
+            // no platform player free now: the challenge stays open for anyone
+            return JSON.stringify({ matched: false, challenge: chView(chLoad(nk, open.id).ch, userId, false), botBusy: true });
+        }
+    }
+    var inv = JSON.parse(rpcChallengeCreate(ctx, logger, nk, JSON.stringify({ game: old.game, mode: old.mode || '', stake: stake, invite: other })));
+    return JSON.stringify({ matched: false, challenge: inv, invited: true });
 }
 // Accounts, profile, daily reward, wallet history and leaderboards.
 function rxAfterAuthEmail(ctx, logger, nk, data, request) {
@@ -4647,6 +4753,8 @@ function wlMove(nk, fromId, toId, amount, note, kind, requestId) {
     catch (e) {
         throw rxError(ERR.FAILED_PRECONDITION, 'w_not_enough');
     }
+    // received from someone: must be played 1.1x before it can leave again
+    ptAdd(nk, null, toId, amount);
     var receipt = {
         tx: txId,
         kind: kind,
@@ -4720,6 +4828,7 @@ function rpcWalletInfo(ctx, logger, nk, payload) {
         perTransferMax: p.perTransferMax,
         dailyMax: p.dailyMax,
         sentToday: wlSentToday(nk, userId),
+        playThrough: ptView(nk, userId),
     });
 }
 function rpcWalletLookup(ctx, logger, nk, payload) {
@@ -4778,6 +4887,7 @@ function rpcWalletTransfer(ctx, logger, nk, payload) {
         p = { p2p: true, perTransferMax: RX.TREASURY_MAX_PER_GRANT, dailyMax: 1e12, minAccountDays: 0 };
     if (!p.p2p)
         throw rxError(ERR.FAILED_PRECONDITION, 'w_off');
+    ptRequireClear(nk, userId);
     var amount = Number(req.amount);
     if (!(amount > 0) || amount !== Math.floor(amount))
         throw rxError(ERR.INVALID, 'w_amount');
@@ -5232,6 +5342,7 @@ function rpcTreasuryGrant(ctx, logger, nk, payload) {
             catch (e) {
                 throw rxError(ERR.FAILED_PRECONDITION, 'the reserve does not have that many coins (mint more first)');
             }
+            ptAdd(nk, logger, target.userId, amount);
         }
         else {
             try {
@@ -5767,9 +5878,10 @@ function ctCheckChallenge(nk, gameId, modeId, stake) {
         if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1))
             break;
         // the game's amounts are suggestions; the player types any whole amount unless the game fixes them
-        if (g.fixedStakes && g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1)
+        // 0 = a free game (no dinars), allowed for the games the server plays
+        if (stake !== 0 && g.fixedStakes && g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1)
             throw rxError(ERR.INVALID, 'stake not allowed');
-        if (stake < RX.STAKE_MIN)
+        if (stake < RX.STAKE_MIN && !(stake === 0 && g.type === 'realtime'))
             throw rxError(ERR.INVALID, 'stake not allowed');
         var modes = g.modes || [];
         if (!modeId)
@@ -6571,6 +6683,7 @@ function rpcAdminSaleResolve(ctx, logger, nk, payload) {
         trReserveDaily(nk, by, coins);
         try {
             bankMove(nk, [{ from: BANK_RESERVE, to: o['by'], amount: coins }], { reason: 'purchase', order: o['id'], iqd: o['iqd'], method: o['method'], by: by, byName: ctx.username || '' }, { grantedTotal: coins, soldTotal: coins, soldIqd: o['iqd'] });
+            ptAdd(nk, logger, o['by'], coins);
         }
         catch (e) {
             throw rxError(ERR.FAILED_PRECONDITION, 'the reserve does not have that many coins (mint more first)');
@@ -6900,6 +7013,7 @@ function rpcWithdrawInfo(ctx, logger, nk, payload) {
         leftToday: Math.max(0, st.dailyMax - used),
         balance: rxBalance(nk, userId),
         methods: methods,
+        playThrough: ptView(nk, userId),
     });
 }
 function rpcWithdrawSubmit(ctx, logger, nk, payload) {
@@ -6929,6 +7043,7 @@ function rpcWithdrawSubmit(ctx, logger, nk, payload) {
         throw rxError(ERR.INVALID, 'wd_name');
     if (wlFrozen(nk, userId))
         throw rxError(ERR.FAILED_PRECONDITION, 'w_frozen');
+    ptRequireClear(nk, userId);
     var acc = nk.accountGetId(userId);
     var ageDays = (Date.now() - acc.user.createTime * (acc.user.createTime < 1e12 ? 1000 : 1)) / 86400000;
     if (ageDays < st.minAccountDays)
@@ -7278,6 +7393,741 @@ function rpcAdminProfit(ctx, logger, nk, payload) {
         balanced: b.balanced,
     });
 }
+// Play-through rule (against money laundering): dinars that reach a player from outside a match
+// (a deposit, a transfer from another player, a gift or a grant) must be played in matches 1.1
+// times before that player may withdraw or send dinars to anyone. Each settled match lowers what
+// is left by the player's stake. Celebrities who buy to give to fans, staff and the platform's
+// players are not held. The owner can see and clear it from the dashboard.
+var PT_COLLECTION = 'rx_playthrough';
+var PT_KEY = 'main';
+var PT_FACTOR = 1.1;
+function ptRead(nk, userId) {
+    var objs = nk.storageRead([{ collection: PT_COLLECTION, key: PT_KEY, userId: userId }]);
+    if (!objs.length)
+        return { need: 0, total: 0, version: '*' };
+    var v = objs[0].value || {};
+    return { need: Number(v['need']) || 0, total: Number(v['total']) || 0, version: objs[0].version };
+}
+function ptChange(nk, userId, fn) {
+    for (var attempt = 0; attempt < 4; attempt++) {
+        var cur = ptRead(nk, userId);
+        var next = fn(cur);
+        if (!next)
+            return;
+        try {
+            nk.storageWrite([
+                {
+                    collection: PT_COLLECTION,
+                    key: PT_KEY,
+                    userId: userId,
+                    value: { need: Math.max(0, Math.ceil(next.need)), total: Math.max(0, Math.ceil(next.total)), at: Date.now() },
+                    version: cur.version,
+                    permissionRead: 1,
+                    permissionWrite: 0,
+                },
+            ]);
+            return;
+        }
+        catch (e) {
+            // changed at the same moment: read again
+        }
+    }
+}
+function ptExempt(nk, userId) {
+    if (userId === RX.SYSTEM_USER)
+        return true;
+    try {
+        if (botIsBot(nk, userId))
+            return true;
+        if (wlIsCreator(nk, userId))
+            return true;
+        if (stIsStaff(nk, userId))
+            return true;
+    }
+    catch (e) { }
+    return false;
+}
+// Dinars came in from outside a match.
+function ptAdd(nk, logger, userId, amount) {
+    if (!(amount > 0) || ptExempt(nk, userId))
+        return;
+    try {
+        ptChange(nk, userId, function (c) {
+            return { need: c.need + amount * PT_FACTOR, total: c.total + amount * PT_FACTOR };
+        });
+    }
+    catch (e) {
+        if (logger)
+            logger.error('play-through add failed for %s: %s', userId, String(e));
+    }
+}
+// A match was settled: each player played their stake.
+function ptPlayed(nk, logger, userIds, stake) {
+    if (!(stake > 0))
+        return;
+    for (var i = 0; i < userIds.length; i++) {
+        if (!userIds[i])
+            continue;
+        try {
+            ptChange(nk, userIds[i], function (c) {
+                if (c.need <= 0)
+                    return null;
+                return { need: c.need - stake, total: c.total };
+            });
+        }
+        catch (e) {
+            if (logger)
+                logger.error('play-through update failed for %s: %s', userIds[i], String(e));
+        }
+    }
+}
+// Withdrawals and transfers stop here while something is left to play.
+function ptRequireClear(nk, userId) {
+    if (ptExempt(nk, userId))
+        return;
+    var need = ptRead(nk, userId).need;
+    if (need > 0)
+        throw rxError(ERR.FAILED_PRECONDITION, 'pt_need:' + need);
+}
+function ptView(nk, userId) {
+    var r = ptRead(nk, userId);
+    return { need: ptExempt(nk, userId) ? 0 : r.need, total: r.total, factor: PT_FACTOR };
+}
+// Treasurer/owner: see or clear one player's play-through.
+function rpcAdminPlaythrough(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'treasurer');
+    var req = rxParse(payload || '{}');
+    var userId = String(req.userId || '');
+    if (!userId)
+        throw rxError(ERR.INVALID, 'userId required');
+    if (req.reset === true) {
+        ptChange(nk, userId, function (c) {
+            return { need: 0, total: c.total };
+        });
+        logger.info('play-through cleared for %s by %s', userId, ctx.userId || '');
+    }
+    return JSON.stringify(ptView(nk, userId));
+}
+// The platform's own players ("لاعبو المنصة"), so a player who finds nobody still gets a game.
+//
+// - They play on the server with the same fair dice and the same rules as everyone; their only
+//   edge is skill (they look ahead and avoid blunders), never luck.
+// - Free games: they fill in when no person is found. Dinar games: only when the player chose to
+//   play the platform, and the app shows them as the platform's players.
+// - Their dinars come from the reserve (the owner's budget), within limits the owner sets: largest
+//   stake, a daily loss cap per player and in total, and a cap on all dinars they may hold. Over a
+//   limit they stop by themselves. The owner turns them on/off and can take their dinars back.
+var BOT_COLLECTION = 'rx_bots';
+var BOT_PREFIX = 'rxbot_';
+var BOT_GAMES = ['tawla', 'domino', 'cards51'];
+var BOT_WAIT_MS = 15000; // how long a player waits for a person before a bot may come
+var BOT_NAMES = [
+    'حيدر_البصري', 'علي_الكربلائي', 'مصطفى_بغداد', 'أبو_زينب', 'سجاد_النجفي', 'حسين_الحلي', 'محمد_الموصلي', 'كرار_الكوت',
+    'أحمد_العمارة', 'ياسر_الديواني', 'عباس_السماوة', 'منتظر_الناصرية', 'زيد_الرمادي', 'عمر_الأعظمية', 'أبو_مهدي', 'رضا_الكاظمية',
+    'جعفر_بابل', 'سيف_الزبير', 'حمزة_كركوك', 'باقر_الشعلة', 'أنس_الفلوجة', 'هادي_المنصور', 'نور_الكرادة', 'أبو_علي_77',
+    'تقي_الحرية', 'مرتضى_الشعب', 'علاوي_الجادرية', 'سلام_أبو_الخصيب', 'ليث_ديالى', 'قاسم_واسط', 'فراس_تكريت', 'وسام_زاخو',
+];
+function botDefaults() {
+    return { enabled: false, free: true, money: false, maxStake: 5000, dailyLossPerBot: 50000, dailyLossTotal: 300000, liquidity: 500000, level: 3, count: 12 };
+}
+function botConfig(nk) {
+    var objs = nk.storageRead([{ collection: BOT_COLLECTION, key: 'config', userId: RX.SYSTEM_USER }]);
+    var d = botDefaults();
+    if (!objs.length)
+        return d;
+    var v = objs[0].value || {};
+    for (var k in d)
+        if (v[k] !== undefined)
+            d[k] = v[k];
+    return d;
+}
+function botList(nk) {
+    var objs = nk.storageRead([{ collection: BOT_COLLECTION, key: 'list', userId: RX.SYSTEM_USER }]);
+    return objs.length ? (objs[0].value['bots'] || []) : [];
+}
+function botIsBot(nk, userId) {
+    var cached = String(nk.localcacheGet('rx_bot_ids', '') || '');
+    if (!cached) {
+        var ids = [];
+        var l = botList(nk);
+        for (var i = 0; i < l.length; i++)
+            ids.push(l[i].id);
+        cached = '|' + ids.join('|') + '|';
+        nk.localcachePut('rx_bot_ids', cached, 300);
+    }
+    return cached.indexOf('|' + userId + '|') !== -1;
+}
+// Makes sure the bot accounts exist (verified, with an Iraqi name).
+function botEnsure(nk, logger, count) {
+    var list = botList(nk);
+    var n = Math.max(1, Math.min(BOT_NAMES.length, count));
+    for (var i = list.length; i < n; i++) {
+        var name = BOT_NAMES[i];
+        var auth = nk.authenticateCustom(BOT_PREFIX + i + '_' + nk.uuidv4().substr(0, 8), name, true);
+        var acc = axAccount(nk, auth.userId);
+        acc.value['emailVerified'] = true;
+        acc.value['bot'] = true;
+        axSaveAccount(nk, auth.userId, acc.value, acc.version);
+        list.push({ id: auth.userId, name: auth.username || name });
+    }
+    nk.storageWrite([{ collection: BOT_COLLECTION, key: 'list', userId: RX.SYSTEM_USER, value: { bots: list }, permissionRead: 0, permissionWrite: 0 }]);
+    nk.localcachePut('rx_bot_ids', '', 1);
+    logger.info('bots ready: %d', list.length);
+    return list;
+}
+function botDay() {
+    return new Date(Date.now() + 3 * 3600 * 1000).toISOString().substr(0, 10); // Baghdad day
+}
+function botStats(nk) {
+    var objs = nk.storageRead([{ collection: BOT_COLLECTION, key: 'day_' + botDay(), userId: RX.SYSTEM_USER }]);
+    if (!objs.length)
+        return { value: { won: 0, lost: 0, games: 0, per: {}, busy: {} }, version: '*' };
+    var v = objs[0].value;
+    if (!v['per'])
+        v['per'] = {};
+    if (!v['busy'])
+        v['busy'] = {};
+    return { value: v, version: objs[0].version };
+}
+function botStatsChange(nk, fn) {
+    for (var a = 0; a < 4; a++) {
+        var s = botStats(nk);
+        fn(s.value);
+        try {
+            nk.storageWrite([{ collection: BOT_COLLECTION, key: 'day_' + botDay(), userId: RX.SYSTEM_USER, value: s.value, version: s.version, permissionRead: 0, permissionWrite: 0 }]);
+            return;
+        }
+        catch (e) { }
+    }
+}
+// After a challenge is settled: count the bots' wins and losses, free them.
+function botAfterSettle(nk, logger, ch, winnerId) {
+    var seats = [ch.creatorId, ch.opponentId];
+    var any = false;
+    for (var i = 0; i < seats.length; i++)
+        if (seats[i] && botIsBot(nk, seats[i]))
+            any = true;
+    if (!any)
+        return;
+    try {
+        botStatsChange(nk, function (v) {
+            for (var j = 0; j < seats.length; j++) {
+                var b = seats[j];
+                if (!b || !botIsBot(nk, b))
+                    continue;
+                delete v['busy'][b];
+                var p = v['per'][b] || { won: 0, lost: 0, games: 0 };
+                p.games++;
+                v['games']++;
+                if (winnerId && ch.stake > 0) {
+                    if (winnerId === b) {
+                        var gain = rxPrize(ch.stake, 2) - ch.stake;
+                        p.won += gain;
+                        v['won'] += gain;
+                    }
+                    else {
+                        p.lost += ch.stake;
+                        v['lost'] += ch.stake;
+                    }
+                }
+                v['per'][b] = p;
+            }
+        });
+    }
+    catch (e) {
+        logger.error('bot stats: %s', String(e));
+    }
+}
+// ── playing ──────────────────────────────────────────────────────────────────────────────
+function botFlags(nk, players) {
+    var out = [];
+    for (var i = 0; i < players.length; i++)
+        out.push(botIsBot(nk, players[i]));
+    return out;
+}
+// Bots are "in the room" from the start; the game begins when the person joins.
+function botPreJoin(state) {
+    if (!state.bots)
+        return;
+    for (var i = 0; i < state.players.length; i++)
+        if (state.bots[i])
+            state.joined[state.players[i]] = true;
+}
+// Is it time for the bot in this seat to act? A short, human-looking pause before each action.
+function botDue(nk, state, seat, now, kind) {
+    if (!state.bots || !state.bots[seat]) {
+        state.botAt = 0;
+        return false;
+    }
+    if (!state.botAt) {
+        var lo = 600, hi = 1500;
+        if (kind === 'think') {
+            lo = 1300;
+            hi = 3800;
+        }
+        else if (kind === 'roll') {
+            lo = 700;
+            hi = 1900;
+        }
+        else if (kind === 'done') {
+            lo = 350;
+            hi = 900;
+        }
+        // rxRandomInt draws from one random byte (ranges up to 256): scale a 0..200 draw
+        state.botAt = now + lo + Math.round(((hi - lo) * rxRandomInt(nk, 0, 200)) / 200);
+        return false;
+    }
+    if (now < state.botAt)
+        return false;
+    state.botAt = 0;
+    return true;
+}
+// A person never joined a game with a bot: nobody wins, both are refunded.
+function botOnlyPresent(state, present) {
+    if (!state.bots || present.length !== 1)
+        return false;
+    var s = rxIndexOf(state.players, present[0]);
+    return s !== -1 && !!state.bots[s];
+}
+// Tawla: looks at every way to play the whole roll and keeps the best position; then plays it
+// one checker at a time.
+function twBotEval(st, p) {
+    var o = 1 - p;
+    var score = (twPips(st, o) - twPips(st, p)) * 1.0;
+    score += st.off[p] * 6 - st.off[o] * 6;
+    score += st.bar[o] * 22 - st.bar[p] * 22;
+    var run = 0;
+    for (var r = 1; r <= 24; r++) {
+        var own = twOwn(st, p, r);
+        if (own >= 2) {
+            score += r <= 6 ? 9 : r <= 9 ? 5 : 2.5;
+            run++;
+            if (run >= 3)
+                score += run * 2.5; // a prime blocks the other side
+        }
+        else
+            run = 0;
+        if (own === 1) {
+            // a blot: how many of the other side's checkers can reach it (they move up from my 1 to 24)
+            var shooters = st.bar[o] > 0 && r <= 12 ? 2 : 0;
+            for (var q = 1; q < r; q++)
+                if (r - q <= 12 && twOpp(st, p, q) > 0)
+                    shooters += r - q <= 6 ? 2 : 1;
+            if (shooters > 0)
+                score -= (7 + (25 - r) * 0.45) * Math.min(1, shooters / 4) + 3;
+        }
+    }
+    // far behind in the race: keep anchors back; far ahead: run
+    return score;
+}
+function twBotPlan(st, p, level, rand) {
+    var best = [];
+    var bestScore = -1e9;
+    var scores = [];
+    var seen = {};
+    var budget = 4000;
+    function walk(s, seq) {
+        if (budget-- <= 0)
+            return;
+        var legal = s.phase === 'move' && s.turn === p ? twLegal(s, p) : [];
+        if (!legal.length || s.off[p] === 15) {
+            var key = twKey(s);
+            if (seen[key])
+                return;
+            seen[key] = true;
+            var sc = twBotEval(s, p);
+            scores.push({ seq: seq.slice(), s: sc });
+            if (sc > bestScore) {
+                bestScore = sc;
+                best = seq.slice();
+            }
+            return;
+        }
+        for (var i = 0; i < legal.length; i++) {
+            var n = twClone(s);
+            twApply(n, p, legal[i]);
+            if (n.off[p] === 15)
+                n.phase = 'game_over';
+            seq.push(legal[i]);
+            walk(n, seq);
+            seq.pop();
+        }
+    }
+    var start = twClone(st);
+    walk(start, []);
+    // a person sometimes picks the second-best play
+    var slip = level >= 3 ? 6 : level === 2 ? 15 : 30;
+    if (scores.length > 1 && rand(100) < slip) {
+        scores.sort(function (a, b) {
+            return b.s - a.s;
+        });
+        return scores[1].seq;
+    }
+    return best;
+}
+// One action for a tawla bot. Returns true when it did something.
+function twBotAct(st, p, plan, level, rand) {
+    if (st.turn !== p)
+        return false;
+    if (st.phase === 'roll') {
+        plan.moves = [];
+        return !twRoll(st, p, rand);
+    }
+    if (st.phase === 'confirm')
+        return !twDone(st, p);
+    if (st.phase !== 'move')
+        return false;
+    if (!plan.moves.length)
+        plan.moves = twBotPlan(st, p, level, rand);
+    var m = plan.moves.shift();
+    if (m && !twMove(st, p, m.from, m.to))
+        return true;
+    // the plan no longer fits (should not happen): fall back to a sensible move
+    plan.moves = [];
+    return !twAutoStep(st, p, rand);
+}
+// Domino: plays the tile that keeps the most options and sheds the most pips; draws or passes
+// by the rules.
+function domBotAct(st, seat, level, rand) {
+    var legal = domLegal(st, seat);
+    if (!legal.length) {
+        if (domCanDraw(st, seat))
+            return !domDraw(st, seat);
+        if (domCanPass(st, seat))
+            return !domPass(st, seat);
+        return false;
+    }
+    var hand = st.hands[seat];
+    var other = st.hands[1 - seat].length;
+    var scored = [];
+    for (var i = 0; i < legal.length; i++) {
+        var m = legal[i];
+        var ends = domEnds(st);
+        var newEnd = m.side === 'C' ? -1 : (m.side === 'L' ? ends[0] : ends[1]) === m.a ? m.b : m.a;
+        var keepEnds = m.side === 'C' ? [m.a, m.b] : m.side === 'L' ? [newEnd, ends[1]] : [ends[0], newEnd];
+        var options = 0;
+        var counts = {};
+        for (var h = 0; h < hand.length; h++) {
+            var t = hand[h];
+            if ((t[0] === m.a && t[1] === m.b) || (t[0] === m.b && t[1] === m.a))
+                continue;
+            counts[t[0]] = (counts[t[0]] || 0) + 1;
+            if (t[1] !== t[0])
+                counts[t[1]] = (counts[t[1]] || 0) + 1;
+            if (t[0] === keepEnds[0] || t[1] === keepEnds[0] || t[0] === keepEnds[1] || t[1] === keepEnds[1])
+                options++;
+        }
+        var s = (m.a + m.b) * (other <= 2 ? 2 : 1) + options * 4 + (m.a === m.b ? 6 : 0);
+        // keep ends on numbers I hold a lot of
+        s += ((counts[keepEnds[0]] || 0) + (counts[keepEnds[1]] || 0)) * 2;
+        scored.push({ m: m, s: s });
+    }
+    scored.sort(function (a, b) {
+        return b.s - a.s;
+    });
+    var slip = level >= 3 ? 5 : level === 2 ? 15 : 30;
+    var pick = scored.length > 1 && rand(100) < slip ? scored[1].m : scored[0].m;
+    return !domPlay(st, seat, pick.a, pick.b, pick.side);
+}
+// ── finding a game with a bot ────────────────────────────────────────────────────────────
+function botPick(nk, logger, cfg, stake, notIds) {
+    var list = botList(nk);
+    if (list.length < cfg.count)
+        list = botEnsure(nk, logger, cfg.count);
+    var stats = botStats(nk).value;
+    var now = Date.now();
+    var free = [];
+    for (var i = 0; i < list.length; i++) {
+        var id = list[i].id;
+        if (rxIndexOf(notIds, id) !== -1)
+            continue;
+        if (stats['busy'][id] && stats['busy'][id] > now)
+            continue;
+        var per = stats['per'][id] || { lost: 0, won: 0 };
+        if (stake > 0 && per.lost - per.won >= cfg.dailyLossPerBot)
+            continue;
+        free.push(id);
+    }
+    if (!free.length)
+        return '';
+    return free[rxRandomInt(nk, 0, free.length - 1)];
+}
+// Gives a bot enough dinars for a stake, from the reserve, within the owner's cap.
+function botFund(nk, cfg, botId, stake) {
+    if (stake <= 0)
+        return;
+    var have = rxBalance(nk, botId);
+    if (have >= stake)
+        return;
+    var list = botList(nk);
+    var ids = [];
+    for (var i = 0; i < list.length; i++)
+        ids.push(list[i].id);
+    var held = 0;
+    var accs = nk.accountsGetId(ids);
+    for (var a = 0; a < accs.length; a++) {
+        var w = accs[a].wallet || {};
+        held += typeof w[RX.CURRENCY] === 'number' ? w[RX.CURRENCY] : 0;
+    }
+    var need = stake - have;
+    if (held + need > cfg.liquidity)
+        throw rxError(ERR.FAILED_PRECONDITION, 'bot_no_liquidity');
+    try {
+        bankMove(nk, [{ from: BANK_RESERVE, to: botId, amount: need }], { reason: 'bot_float', bot: botId }, { botFloat: need });
+    }
+    catch (e) {
+        throw rxError(ERR.FAILED_PRECONDITION, 'bot_no_liquidity');
+    }
+}
+// The waiting player asks for a platform player: free games after waiting a little, dinar games
+// only when they chose it (platform: true). The bot accepts the player's open challenge.
+function rpcQuickBot(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var req = rxParse(payload || '{}');
+    var loaded = chLoad(nk, String(req.id || ''));
+    var ch = loaded.ch;
+    if (ch.creatorId !== userId)
+        throw rxError(ERR.PERMISSION, 'not your challenge');
+    if (ch.status !== 'open')
+        throw rxError(ERR.FAILED_PRECONDITION, 'challenge is no longer open');
+    if (ch.inviteId)
+        throw rxError(ERR.FAILED_PRECONDITION, 'this match is for a friend');
+    if (rxIndexOf(BOT_GAMES, ch.game) === -1)
+        throw rxError(ERR.FAILED_PRECONDITION, 'bot_game');
+    var cfg = botConfig(nk);
+    if (!cfg.enabled)
+        throw rxError(ERR.FAILED_PRECONDITION, 'bot_off');
+    if (ch.stake === 0 && !cfg.free)
+        throw rxError(ERR.FAILED_PRECONDITION, 'bot_off');
+    if (ch.stake > 0) {
+        if (!cfg.money)
+            throw rxError(ERR.FAILED_PRECONDITION, 'bot_off');
+        if (req.platform !== true)
+            throw rxError(ERR.FAILED_PRECONDITION, 'bot_choose');
+        if (ch.stake > cfg.maxStake)
+            throw rxError(ERR.FAILED_PRECONDITION, 'bot_max:' + cfg.maxStake);
+        var day = botStats(nk).value;
+        if (day['lost'] - day['won'] >= cfg.dailyLossTotal)
+            throw rxError(ERR.FAILED_PRECONDITION, 'bot_rest');
+    }
+    else if (Date.now() - ch.createdAt < BOT_WAIT_MS) {
+        throw rxError(ERR.FAILED_PRECONDITION, 'bot_wait');
+    }
+    var botId = botPick(nk, logger, cfg, ch.stake, [userId]);
+    if (!botId)
+        throw rxError(ERR.FAILED_PRECONDITION, 'bot_rest');
+    botFund(nk, cfg, botId, ch.stake);
+    var name = rxUsername(nk, botId);
+    botStatsChange(nk, function (v) {
+        v['busy'][botId] = Date.now() + 90 * 60 * 1000;
+    });
+    var botCtx = {};
+    for (var k in ctx)
+        botCtx[k] = ctx[k];
+    botCtx.userId = botId;
+    botCtx.username = name;
+    var view;
+    try {
+        view = JSON.parse(rpcChallengeAccept(botCtx, logger, nk, JSON.stringify({ id: ch.id })));
+    }
+    catch (e) {
+        botStatsChange(nk, function (v) {
+            delete v['busy'][botId];
+        });
+        throw e;
+    }
+    logger.info('bot %s took challenge %s (%s, stake %d)', name, ch.id, ch.game, ch.stake);
+    return JSON.stringify({ matched: true, challenge: view, platform: ch.stake > 0 });
+}
+// What the app shows on the "find a rival" screen: may a platform player come, and for how much.
+function rpcBotOffer(ctx, logger, nk, payload) {
+    rxRequireUser(ctx);
+    var cfg = botConfig(nk);
+    return JSON.stringify({ free: cfg.enabled && cfg.free, money: cfg.enabled && cfg.money, maxStake: cfg.maxStake, waitMs: BOT_WAIT_MS, games: BOT_GAMES });
+}
+// Owner: settings, the bots and today's results; take their dinars back to the reserve.
+function rpcAdminBots(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'owner');
+    var req = rxParse(payload || '{}');
+    var cfg = botConfig(nk);
+    if (req.set && typeof req.set === 'object') {
+        var s = req.set;
+        var num = function (v, lo, hi, d) {
+            var n = Math.floor(Number(v));
+            return n >= lo && n <= hi ? n : d;
+        };
+        if (s.enabled !== undefined)
+            cfg.enabled = s.enabled === true;
+        if (s.free !== undefined)
+            cfg.free = s.free === true;
+        if (s.money !== undefined)
+            cfg.money = s.money === true;
+        cfg.maxStake = num(s.maxStake, 0, RX.STAKE_MAX, cfg.maxStake);
+        cfg.dailyLossPerBot = num(s.dailyLossPerBot, 0, 1e9, cfg.dailyLossPerBot);
+        cfg.dailyLossTotal = num(s.dailyLossTotal, 0, 1e10, cfg.dailyLossTotal);
+        cfg.liquidity = num(s.liquidity, 0, 1e10, cfg.liquidity);
+        cfg.level = num(s.level, 1, 3, cfg.level);
+        cfg.count = num(s.count, 1, BOT_NAMES.length, cfg.count);
+        nk.storageWrite([{ collection: BOT_COLLECTION, key: 'config', userId: RX.SYSTEM_USER, value: cfg, permissionRead: 0, permissionWrite: 0 }]);
+        logger.info('bot settings changed by %s: %s', ctx.userId || '', JSON.stringify(cfg));
+    }
+    var list = botList(nk);
+    if (list.length < cfg.count)
+        list = botEnsure(nk, logger, cfg.count);
+    if (req.reclaim === true) {
+        for (var r = 0; r < list.length; r++) {
+            var bal = rxBalance(nk, list[r].id);
+            var busy = botStats(nk).value['busy'][list[r].id];
+            if (bal > 0 && !(busy && busy > Date.now())) {
+                bankMove(nk, [{ from: list[r].id, to: BANK_RESERVE, amount: bal }], { reason: 'bot_return', bot: list[r].id }, { botFloat: -bal });
+            }
+        }
+    }
+    var stats = botStats(nk).value;
+    var ids = [];
+    for (var i = 0; i < list.length; i++)
+        ids.push(list[i].id);
+    var accs = ids.length ? nk.accountsGetId(ids) : [];
+    var bots = [];
+    var held = 0;
+    for (var b = 0; b < list.length; b++) {
+        var coins = 0;
+        for (var a = 0; a < accs.length; a++) {
+            if (accs[a].user.userId === list[b].id) {
+                var w = accs[a].wallet || {};
+                coins = typeof w[RX.CURRENCY] === 'number' ? w[RX.CURRENCY] : 0;
+            }
+        }
+        held += coins;
+        var per = stats['per'][list[b].id] || { won: 0, lost: 0, games: 0 };
+        var bz = stats['busy'][list[b].id];
+        bots.push({ id: list[b].id, name: list[b].name, coins: coins, today: per, playing: !!(bz && bz > Date.now()) });
+    }
+    return JSON.stringify({ config: cfg, bots: bots, held: held, today: { won: stats['won'], lost: stats['lost'], games: stats['games'] }, day: botDay() });
+}
+// Dashboard: every match being played now, search by match id / email / wallet number / name,
+// and a live, read-only look inside a match (what a spectator sees: never a player's hand).
+function alUserIds(nk, q) {
+    var t = String(q || '').trim();
+    if (!t)
+        return [];
+    if (t.indexOf('@') > 0) {
+        var byMail = axUserIdByEmail(nk, t.toLowerCase());
+        return byMail ? [byMail] : [];
+    }
+    var one = plFind(nk, t);
+    return one ? [one.userId] : [];
+}
+function alMatchRow(nk, m) {
+    var lab = rxParse(m.label || '{}');
+    if (!lab || !lab.game)
+        return null;
+    var ch = null;
+    if (lab.challenge) {
+        try {
+            ch = chLoad(nk, String(lab.challenge)).ch;
+        }
+        catch (e) { }
+    }
+    var ids = ch ? [ch.creatorId, ch.opponentId] : [];
+    return {
+        matchId: m.matchId,
+        game: lab.game,
+        live: lab.live === 1,
+        challengeId: lab.challenge || '',
+        names: lab.names || [],
+        players: ids,
+        bots: botFlags(nk, ids),
+        stake: lab.stake || 0,
+        prize: rxPrize(lab.stake || 0, 2),
+        startedAt: ch ? ch.acceptedAt || 0 : 0,
+        online: m.size,
+    };
+}
+function rpcAdminLive(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'referee');
+    var req = rxParse(payload || '{}');
+    var q = String(req.q || '').trim();
+    var list = nk.matchList(300, true, null, 0, 1000, null) || [];
+    var rows = [];
+    for (var i = 0; i < list.length; i++) {
+        var r = alMatchRow(nk, list[i]);
+        if (r)
+            rows.push(r);
+    }
+    var who = [];
+    var found = null;
+    if (q) {
+        who = alUserIds(nk, q);
+        var keep = [];
+        for (var k = 0; k < rows.length; k++) {
+            var row = rows[k];
+            var hit = row.matchId === q || row.matchId.split('.')[0] === q || row.challengeId === q;
+            for (var w = 0; w < who.length; w++)
+                if (rxIndexOf(row.players, who[w]) !== -1)
+                    hit = true;
+            if (hit)
+                keep.push(row);
+        }
+        rows = keep;
+        if (who.length) {
+            // the player's last games, when they are not playing now
+            var recent = [];
+            var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+            for (var o = 0; o < objs.length; o++) {
+                var c = objs[o].value;
+                if (c.creatorId !== who[0] && c.opponentId !== who[0])
+                    continue;
+                recent.push({ id: c.id, game: c.game, stake: c.stake, status: c.status, winner: c.winnerId === who[0] ? 'me' : c.winnerId ? 'other' : '', vs: c.creatorId === who[0] ? c.opponentName || '' : c.creatorName || '', at: c.resolvedAt || c.acceptedAt || c.createdAt, matchId: c.matchId || '' });
+            }
+            recent.sort(function (a, b) {
+                return b.at - a.at;
+            });
+            found = { userId: who[0], username: rxUsername(nk, who[0]), playing: rows.length > 0, recent: recent.slice(0, 15) };
+        }
+    }
+    rows.sort(function (a, b) {
+        return (b.live ? 1 : 0) - (a.live ? 1 : 0) || b.stake - a.stake;
+    });
+    return JSON.stringify({ matches: rows.slice(0, 200), total: rows.length, player: found });
+}
+// The public view of one match, asked from the match itself (match signal).
+function rpcAdminMatchView(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'referee');
+    var id = String(rxParse(payload || '{}').matchId || '');
+    if (!id)
+        throw rxError(ERR.INVALID, 'matchId required');
+    var data = '';
+    try {
+        data = nk.matchSignal(id, 'admin_view');
+    }
+    catch (e) {
+        throw rxError(ERR.NOT_FOUND, 'match ended');
+    }
+    return data || '{}';
+}
+// Shared by the three games' match signal handlers: the spectator view, hands hidden.
+function alSignalView(state, view, game) {
+    var out = {};
+    if (view)
+        for (var f in view)
+            out[f] = view[f];
+    var eng = state.engine;
+    if (eng && eng.hands) {
+        out.handCounts = [eng.hands[0].length, eng.hands[1].length];
+        out.hand = [];
+    }
+    out.legal = [];
+    out.game = game;
+    out.names = state.names;
+    out.stake = state.stake;
+    out.bots = state.bots || [false, false];
+    out.started = !!eng;
+    out.ended = state.ended;
+    out.result = state.result || null;
+    out.deadlineIn = Math.max(0, (state.deadline || 0) - Date.now());
+    return JSON.stringify(out);
+}
 // Entry point. Nakama calls InitModule once when the server starts.
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
@@ -7322,6 +8172,13 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('player_search', rpcPlayerSearch);
     initializer.registerRpc('voice_ice', rpcVoiceIce);
     initializer.registerRpc('admin_profit', rpcAdminProfit);
+    initializer.registerRpc('admin_playthrough', rpcAdminPlaythrough);
+    initializer.registerRpc('quick_bot', rpcQuickBot);
+    initializer.registerRpc('challenge_rematch', rpcChallengeRematch);
+    initializer.registerRpc('bot_offer', rpcBotOffer);
+    initializer.registerRpc('admin_bots', rpcAdminBots);
+    initializer.registerRpc('admin_live', rpcAdminLive);
+    initializer.registerRpc('admin_match_view', rpcAdminMatchView);
     initializer.registerRpc('withdraw_info', rpcWithdrawInfo);
     initializer.registerRpc('withdraw_submit', rpcWithdrawSubmit);
     initializer.registerRpc('withdraw_mine', rpcWithdrawMine);

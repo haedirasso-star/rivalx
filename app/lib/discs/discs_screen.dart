@@ -81,11 +81,13 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   void initState() {
     super.initState();
     _e = DiscsEngine(widget.need, _rnd);
+    GameOrientation.enter();
     _scheduleBot();
   }
 
   @override
   void dispose() {
+    GameOrientation.leave();
     _botTimer?.cancel();
     _shake.dispose();
     _idle.dispose();
@@ -237,45 +239,51 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
           ),
         ),
         SafeArea(
-          child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 2, 12, 0),
-              child: Row(children: [
-                IconButton(onPressed: () => Navigator.of(context).pop(), icon: const BackButtonIcon(), color: RxColors.bone),
-                Expanded(child: Text(s.t('game_discs3'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(20))),
-                const GameAudioBar(),
-                const SizedBox(width: 8),
-                if (widget.need > 1)
-                  Directionality(textDirection: TextDirection.ltr, child: Text('${_e.wins[0]} - ${_e.wins[1]}', style: RxText.score(16))),
-                const SizedBox(width: 10),
-                GestureDetector(
-                  onTap: _rules,
-                  child: Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(color: const Color(0x26FFFFFF), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x33FFFFFF))),
-                    child: const Icon(Icons.info_outline_rounded, size: 19, color: RxColors.bone),
-                  ),
+          child: LayoutBuilder(builder: (context, outer) {
+            final top = Row(children: [
+              IconButton(onPressed: () => Navigator.of(context).pop(), icon: const BackButtonIcon(), color: RxColors.bone),
+              Expanded(child: Text(s.t('game_discs3'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(18))),
+              const GameAudioBar(),
+              const SizedBox(width: 8),
+              if (widget.need > 1) Directionality(textDirection: TextDirection.ltr, child: Text('${_e.wins[0]} - ${_e.wins[1]}', style: RxText.score(16))),
+              const SizedBox(width: 10),
+              GestureDetector(
+                onTap: _rules,
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(color: const Color(0x26FFFFFF), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x33FFFFFF))),
+                  child: const Icon(Icons.info_outline_rounded, size: 19, color: RxColors.bone),
                 ),
-              ]),
-            ),
-            _Player(name: widget.botName, avatar: 'robot', discs: _shown.where((o) => o == 1).length, active: _e.phase == 'roll' && _e.turn == 1 || _shaker == 1),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                child: LayoutBuilder(builder: (context, box) {
-                  // a long table: about 1 : 1.7
-                  var w = box.maxWidth, h = box.maxHeight;
-                  if (h / w > 1.75) h = w * 1.75;
-                  if (h / w < 1.35) w = h / 1.35;
-                  _size = Size(w, h);
-                  return Center(child: SizedBox(width: w, height: h, child: _table(myTurn)));
-                }),
               ),
-            ),
-            _Player(name: widget.myName, avatar: widget.myAvatar, discs: _shown.where((o) => o == 0).length, active: myTurn || _shaker == 0, me: true),
-            const SizedBox(height: 8),
-          ]),
+            ]);
+            final bot = _Player(name: widget.botName, avatar: 'robot', discs: _shown.where((o) => o == 1).length, active: _e.phase == 'roll' && _e.turn == 1 || _shaker == 1);
+            final me = _Player(name: widget.myName, avatar: widget.myAvatar, discs: _shown.where((o) => o == 0).length, active: myTurn || _shaker == 0, me: true);
+            final table = LayoutBuilder(builder: (context, box) {
+              // a long table: about 1 : 1.7
+              var w = box.maxWidth, h = box.maxHeight;
+              if (h / w > 1.75) h = w * 1.75;
+              if (h / w < 1.35) w = h / 1.35;
+              _size = Size(w, h);
+              return Center(child: SizedBox(width: w, height: h, child: _table(myTurn)));
+            });
+            if (outer.maxWidth > outer.maxHeight) {
+              // sideways: the players and buttons on the side, the table in the middle
+              final side = (outer.maxWidth * 0.3).clamp(240.0, 320.0);
+              return Row(children: [
+                SizedBox(width: side, child: Column(children: [top, bot, const Spacer(), me, const SizedBox(height: 8)])),
+                Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: table)),
+                SizedBox(width: side * 0.35),
+              ]);
+            }
+            return Column(children: [
+              Padding(padding: const EdgeInsets.fromLTRB(8, 2, 12, 0), child: top),
+              bot,
+              Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: table)),
+              me,
+              const SizedBox(height: 8),
+            ]);
+          }),
         ),
         if (!_busy && _e.phase == 'round_over')
           Positioned.fill(child: _Overlay(won: _e.roundWinner == 0, title: _e.roundWinner == 0 ? s.t('cd_round_won') : s.t('cd_round_lost'), wins: _e.wins, button: s.t('cd_next_round'), onTap: _nextRound)),

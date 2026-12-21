@@ -289,7 +289,8 @@ const VIEWS = [
   { id: 'users', label: 'المستخدمون', icon: '◉', show: () => has('treasurer') || has('referee') },
   { id: 'challenges', label: 'التحديات والنزاعات', icon: '⚑', show: () => has('referee') },
   { id: 'support', label: 'طلبات الاتصال', icon: '☎', show: () => has('referee') },
-  { id: 'matches', label: 'المباريات الجارية', icon: '▶', show: () => has('referee') },
+  { id: 'matches', label: 'المباريات الآن', icon: '▶', show: () => has('referee') },
+  { id: 'bots', label: 'لاعبو المنصة', icon: '🤖', show: () => has('owner') },
   { id: 'profit', label: 'أرباحي', icon: '★', show: () => has('owner') },
   { id: 'bank', label: 'البنك والميزانية', icon: '◈', show: () => true },
   { id: 'gift', label: 'إرسال هدية', icon: '✦', show: () => has('distributor') },
@@ -416,6 +417,7 @@ async function userDrawer(id) {
     ${canMoney ? `<div class="card row" style="margin-top:12px;align-items:center;gap:12px;${u.creator ? 'border-color:#f5c45188;background:#f5c45110' : ''}">
       <div style="flex:1"><b>${u.creator ? '★ حساب مشهور' : 'حساب لاعب'}</b><div class="muted" style="font-size:13px">المشهور يشتري الرصيد من داخل التطبيق ويوزّعه على اللاعبين بدون حدود التحويل.</div></div>
       <button class="btn ${u.creator ? 'ghost' : ''}" id="crbtn">${u.creator ? 'إلغاء صفة المشهور' : 'اجعله مشهوراً'}</button></div>` : ''}
+    ${canMoney ? `<div class="card" id="ptbox" style="margin-top:12px"><span class="muted">شرط اللعب…</span></div>` : ''}
     ${canMoney ? `<h2>إرسال من الاحتياطي</h2>
       <div class="card"><div class="grid g2">
         <div class="field"><label>النوع</label><select id="gk"><option value="gift">هدية</option><option value="award">جائزة فائز</option><option value="correction">تصحيح خطأ (يقبل سالب)</option></select></div>
@@ -428,6 +430,18 @@ async function userDrawer(id) {
     <h2>التحديات</h2>
     ${challengeTable(u.challenges)}`);
   if (canMoney) {
+    // play-through: what this player must still play before withdrawing or sending
+    const ptDraw = (pt) => {
+      if (!$('#ptbox')) return;
+      $('#ptbox').innerHTML = `<div class="row" style="align-items:center;gap:12px"><div style="flex:1"><b>شرط اللعب قبل السحب والتحويل (×${pt.factor})</b>
+        <div class="muted" style="font-size:13px">${pt.need > 0 ? `باقي عليه أن يلعب بـ ${fmt(pt.need)} ${esc(S.cur)} قبل أن يسحب أو يحوّل` : 'لا شيء باقٍ: يستطيع السحب والتحويل'}</div></div>
+        ${pt.need > 0 ? '<button class="btn ghost" id="ptclr">تصفير الشرط</button>' : ''}</div>`;
+      if ($('#ptclr')) $('#ptclr').onclick = async () => {
+        if (!(await ask(`تصفير شرط اللعب عن ${u.username}؟ سيستطيع السحب والتحويل فوراً.`))) return;
+        try { ptDraw(await call('admin_playthrough', { userId: u.userId, reset: true })); toast('صُفّر الشرط'); } catch (e) { toast(e.message, true); }
+      };
+    };
+    call('admin_playthrough', { userId: u.userId }).then(ptDraw).catch(() => { if ($('#ptbox')) $('#ptbox').remove(); });
     let rid = reqId('dash'); // one id per form: double clicks never pay twice
     $('#gsend').onclick = async () => {
       const amount = Number($('#ga').value);
@@ -533,11 +547,105 @@ async function challengeDrawer(id) {
   }));
 }
 
-RENDER.matches = async () => {
-  const r = await call('admin_matches');
-  $('#main').innerHTML = `<h1>المباريات الجارية</h1><p class="sub">مباريات الألعاب التي يحكمها الخادم مباشرة (مثل لودو).</p>
-    ${!r.matches.length ? '<div class="card empty">لا مباريات الآن</div>' : `<table><thead><tr><th>المباراة</th><th>اللعبة</th><th>اللاعبون المتصلون</th><th>الدخول</th></tr></thead><tbody>
-    ${r.matches.map((m) => `<tr><td class="mono ltr" style="font-size:12px">${esc(m.matchId)}</td><td>${esc(gameName(m.game))}</td><td class="num">${m.size}</td><td class="num">${coin(m.stake)}</td></tr>`).join('')}</tbody></table>`}`;
+RENDER.matches = async (q) => {
+  q = q === undefined ? (S.liveQ || '') : q;
+  S.liveQ = q;
+  const r = await call('admin_live', { q });
+  const ago = (t) => (t ? Math.max(0, Math.round((Date.now() - t) / 60000)) + ' د' : '—');
+  const names = (m) => m.names.map((n, i) => `<span class="ltr">${esc(n)}</span>${m.bots[i] ? ' <span class="badge gold">لاعب المنصة</span>' : ''}`).join(' <span class="muted">ضد</span> ');
+  $('#main').innerHTML = `<h1>المباريات الآن</h1><p class="sub">كل مباراة تُلعب الآن. ابحث برقم المباراة أو بإيميل اللاعب أو رقم محفظته أو اسمه، وادخل كمشاهد لترى ما يحصل بينهم (بدون أوراق أي لاعب).</p>
+    <div class="card row" style="gap:10px"><input id="lq" style="flex:1" placeholder="رقم مباراة، إيميل، رقم محفظة أو اسم" value="${esc(q)}"><button class="btn" id="lgo">بحث</button>${q ? '<button class="btn ghost" id="lclr">الكل</button>' : ''}</div>
+    ${r.player ? `<div class="card" style="margin-top:12px"><b class="ltr">${esc(r.player.username)}</b> — ${r.player.playing ? '<span class="badge ok">يلعب الآن</span>' : '<span class="badge">لا يلعب الآن</span>'}
+      <button class="btn ghost" style="margin-inline-start:8px" onclick="userDrawer('${esc(r.player.userId)}')">ملفه</button>
+      ${r.player.recent.length ? `<div class="tbl" style="margin-top:10px"><table><thead><tr><th>اللعبة</th><th>ضد</th><th>المبلغ</th><th>الحالة</th><th>متى</th></tr></thead><tbody>${r.player.recent.map((c) => `<tr><td>${esc(gameName(c.game))}</td><td class="ltr">${esc(c.vs || '—')}</td><td class="num">${coin(c.stake)}</td><td>${esc(c.status)}${c.winner === 'me' ? ' · فاز' : c.winner === 'other' ? ' · خسر' : ''}</td><td class="mono">${when(c.at)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>` : ''}
+    <h2>${q ? 'النتائج' : 'كل المباريات'} (${r.total})</h2>
+    ${!r.matches.length ? '<div class="card empty">لا مباريات الآن</div>' : `<div class="tbl"><table><thead><tr><th>اللعبة</th><th>اللاعبان</th><th>المبلغ</th><th>منذ</th><th>رقم المباراة</th><th></th></tr></thead><tbody>
+    ${r.matches.map((m) => `<tr><td>${esc(gameName(m.game))} ${m.live ? '<span class="badge ok">جارية</span>' : '<span class="badge">بانتظار</span>'}</td><td>${names(m)}</td><td class="num">${m.stake ? coin(m.stake) : '<span class="badge">مجانية</span>'}</td><td class="num">${ago(m.startedAt)}</td><td class="mono ltr" style="font-size:11px">${esc(m.matchId.split('.')[0])}</td><td><button class="btn sec" data-watch="${esc(m.matchId)}">مشاهدة</button></td></tr>`).join('')}</tbody></table></div>`}`;
+  $('#lgo').onclick = () => RENDER.matches($('#lq').value.trim());
+  $('#lq').onkeydown = (e) => { if (e.key === 'Enter') RENDER.matches($('#lq').value.trim()); };
+  if ($('#lclr')) $('#lclr').onclick = () => RENDER.matches('');
+  $('#main').querySelectorAll('[data-watch]').forEach((b) => (b.onclick = () => watchMatch(b.dataset.watch, r.matches.find((m) => m.matchId === b.dataset.watch))));
+};
+
+// Watching one match: the public board, refreshed every 2 seconds, while the drawer is open.
+function watchMatch(id, row) {
+  let timer = 0;
+  const SUITS = ['♠', '♥', '♦', '♣'];
+  const RANKS = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+  const card = (c) => (c >= 104 ? '🃏' : `<span style="color:${[1, 2].includes(Math.floor((c % 52) / 13)) ? '#ef4444' : 'inherit'}">${RANKS[(c % 52) % 13 + 1]}${SUITS[Math.floor((c % 52) / 13)]}</span>`);
+  const tile = (t) => `<span class="mono" style="display:inline-block;border:1px solid #fff4;border-radius:6px;padding:2px 5px;margin:2px">${t[0]}|${t[1]}</span>`;
+  const board = (v) => {
+    if (v.game === 'tawla') {
+      const pt = (i) => { const a = v.mine[i], b = v.theirs[i]; return `<td style="text-align:center;padding:4px;border:1px solid #fff2;min-width:26px">${a ? `<b style="color:#f5c451">${a}</b>` : b ? `<b style="color:#60a5fa">${b}</b>` : '·'}<div class="muted" style="font-size:10px">${i}</div></td>`; };
+      return `<div class="tbl"><table><tr>${[13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].map(pt).join('')}</tr><tr>${[12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(pt).join('')}</tr></table></div>
+        <div class="muted" style="margin-top:6px"><b style="color:#f5c451">ذهبي</b> = ${esc(v.names[0])} · <b style="color:#60a5fa">أزرق</b> = ${esc(v.names[1])} · على البار ${v.bar.join(' / ')} · خرجت ${v.off.join(' / ')} · الزار ${(v.rolled || []).join('-') || '—'}</div>`;
+    }
+    if (v.game === 'domino') return `<div>${v.first ? [...(v.armL || []).slice().reverse().map((t) => [t[1], t[0]]), v.first, ...(v.armR || [])].map(tile).join('') : '<span class="muted">لم تبدأ</span>'}</div><div class="muted" style="margin-top:6px">في اليد: ${v.handCounts ? v.handCounts.join(' / ') : '—'} · المخزن ${v.boneyard}</div>`;
+    if (v.game === 'cards51') return `<div>${(v.melds || []).map((m) => `<div style="margin:4px 0">${m.cards.map(card).join(' ')}</div>`).join('') || '<span class="muted">لا نزول بعد</span>'}</div><div class="muted" style="margin-top:6px">الرمي: ${(v.discard || []).map(card).join(' ') || '—'} · في اليد: ${v.handCounts ? v.handCounts.join(' / ') : '—'} · المخزن ${v.stock}</div>`;
+    return '';
+  };
+  const draw = async () => {
+    if (!$('#watchBox')) return clearInterval(timer);
+    try {
+      const v = await call('admin_match_view', { matchId: id });
+      const turn = v.turn === 0 || v.turn === 1 ? v.names[v.turn] : '';
+      $('#watchBox').innerHTML = `<div class="grid g3"><div class="card"><div class="k">${esc(gameName(v.game))}</div><div class="v" style="font-size:18px">${v.names.map((n, i) => esc(n) + (v.bots[i] ? ' 🤖' : '')).join(' ضد ')}</div></div>
+        <div class="card"><div class="k">النتيجة</div><div class="v">${(v.scores || [0, 0]).join(' — ')}</div></div>
+        <div class="card"><div class="k">${v.ended ? 'انتهت' : 'الدور'}</div><div class="v" style="font-size:18px">${v.ended ? (v.result && v.result.winnerSeat >= 0 ? 'فاز ' + esc(v.names[v.result.winnerSeat]) : 'بلا فائز') : esc(turn) + ' · ' + Math.round(v.deadlineIn / 1000) + 'ث'}</div></div></div>
+        <div class="card" style="margin-top:12px">${v.started ? board(v) : '<span class="muted">بانتظار دخول اللاعبين</span>'}</div>`;
+    } catch (e) {
+      $('#watchBox').innerHTML = '<div class="card empty">انتهت المباراة</div>';
+      clearInterval(timer);
+    }
+  };
+  openDrawer(`<div class="row" style="justify-content:space-between"><h1>مشاهدة مباراة</h1><button class="btn ghost" onclick="closeDrawer()">إغلاق</button></div>
+    <p class="sub mono ltr" style="font-size:12px">${esc(id)}</p><div id="watchBox"><div class="empty">…</div></div>`);
+  draw();
+  timer = setInterval(draw, 2000);
+}
+
+// The platform's players (bots)
+RENDER.bots = async (r) => {
+  r = r || (await call('admin_bots', {}));
+  const c = r.config;
+  const net = r.today.won - r.today.lost;
+  $('#main').innerHTML = `<h1>لاعبو المنصة</h1><p class="sub">يملؤون الفراغ حتى لا يغادر اللاعب إذا لم يجد خصماً. يلعبون بنفس الزار ونفس القوانين بلا غش، ومهارتهم فقط هي الفرق. في مباريات الدينار تظهر أسماؤهم بعلامة «لاعب المنصة» ويختارهم اللاعب بنفسه، وأموالهم من الميزانية ضمن حدودك.</p>
+    <div class="grid g3">
+      <div class="card"><div class="k">مباريات اليوم</div><div class="v">${fmt(r.today.games)}</div></div>
+      <div class="card"><div class="k">صافي اليوم</div><div class="v" style="color:${net >= 0 ? '#10b981' : '#ef4444'}">${net >= 0 ? '+' : ''}${fmt(net)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">ما يحملونه الآن</div><div class="v">${fmt(r.held)}<small>${esc(S.cur)}</small></div></div>
+    </div>
+    <h2>الإعدادات</h2>
+    <div class="card">
+      <div class="row" style="gap:18px;flex-wrap:wrap">
+        <label><input type="checkbox" id="be" ${c.enabled ? 'checked' : ''}> تشغيل لاعبي المنصة</label>
+        <label><input type="checkbox" id="bf" ${c.free ? 'checked' : ''}> في المباريات المجانية</label>
+        <label><input type="checkbox" id="bm" ${c.money ? 'checked' : ''}> في مباريات الدينار (بعلامة واضحة)</label>
+      </div>
+      <div class="grid g3" style="margin-top:12px">
+        <div class="field"><label>أكبر مبلغ يلعبون عليه</label><input id="bx" class="ltr" type="number" value="${c.maxStake}"></div>
+        <div class="field"><label>حد الخسارة اليومي لكل لاعب</label><input id="bl" class="ltr" type="number" value="${c.dailyLossPerBot}"></div>
+        <div class="field"><label>حد الخسارة اليومي للجميع</label><input id="bt" class="ltr" type="number" value="${c.dailyLossTotal}"></div>
+        <div class="field"><label>أقصى سيولة يحملونها معاً</label><input id="bq" class="ltr" type="number" value="${c.liquidity}"></div>
+        <div class="field"><label>المستوى</label><select id="bv">${[[1, 'متوسط'], [2, 'قوي'], [3, 'مخضرم']].map(([v, t]) => `<option value="${v}" ${c.level === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="field"><label>عدد اللاعبين</label><input id="bc" class="ltr" type="number" min="1" max="32" value="${c.count}"></div>
+      </div>
+      <div class="row" style="gap:10px"><button class="btn" id="bsave">حفظ</button><button class="btn ghost" id="brec">أرجع أموالهم إلى الميزانية</button></div>
+    </div>
+    <h2>اللاعبون</h2>
+    <div class="tbl"><table><thead><tr><th>الاسم</th><th>الرصيد</th><th>اليوم</th><th>الحالة</th></tr></thead><tbody>
+    ${r.bots.map((b) => `<tr><td class="ltr">${esc(b.name)}</td><td class="num">${coin(b.coins)}</td><td class="num">${fmt(b.today.games)} مباراة · ${b.today.won - b.today.lost >= 0 ? '+' : ''}${fmt(b.today.won - b.today.lost)}</td><td>${b.playing ? '<span class="badge ok">يلعب</span>' : '<span class="badge">متاح</span>'}</td></tr>`).join('')}</tbody></table></div>`;
+  $('#bsave').onclick = async () => {
+    try {
+      const n = await call('admin_bots', { set: { enabled: $('#be').checked, free: $('#bf').checked, money: $('#bm').checked, maxStake: Number($('#bx').value), dailyLossPerBot: Number($('#bl').value), dailyLossTotal: Number($('#bt').value), liquidity: Number($('#bq').value), level: Number($('#bv').value), count: Number($('#bc').value) } });
+      toast('حُفظت');
+      RENDER.bots(n);
+    } catch (e) { toast(e.message, true); }
+  };
+  $('#brec').onclick = async () => {
+    if (!(await ask('إرجاع كل أموال لاعبي المنصة (غير المشغولين بمباراة) إلى الميزانية؟'))) return;
+    try { const n = await call('admin_bots', { reclaim: true }); toast('رجعت إلى الميزانية'); RENDER.bots(n); } catch (e) { toast(e.message, true); }
+  };
 };
 
 // Bank
@@ -1368,6 +1476,29 @@ const DEMO = (() => {
       c.resolvedBy = 'referee'; return {};
     },
     admin_matches: () => ({ matches: [] }),
+    admin_live: (b) => {
+      const all = [
+        { matchId: 'a81c2f0e-5b1d-4c2e-9e3a-0f1b2c3d4e5f.nakama', game: 'tawla', live: true, challengeId: 'ch-91', names: ['haider_77', 'zahraa.k'], players: ['u1', 'u2'], bots: [false, false], stake: 25000, prize: 47500, startedAt: Date.now() - 6 * 60000, online: 2 },
+        { matchId: 'b72d1e9f-6c2e-4d3f-8f4b-1a2b3c4d5e6f.nakama', game: 'domino', live: true, challengeId: 'ch-92', names: ['ali.basra', 'حيدر_البصري'], players: ['u3', 'b1'], bots: [false, true], stake: 5000, prize: 9500, startedAt: Date.now() - 2 * 60000, online: 1 },
+        { matchId: 'c63e0d8a-7d3f-4e4a-9a5c-2b3c4d5e6f70.nakama', game: 'cards51', live: true, challengeId: 'ch-93', names: ['mustafa_iq', 'سجاد_النجفي'], players: ['u4', 'b2'], bots: [false, true], stake: 0, prize: 0, startedAt: Date.now() - 11 * 60000, online: 1 },
+      ];
+      const q = String(b.q || '').toLowerCase();
+      const matches = q ? all.filter((m) => m.matchId.startsWith(q) || m.names.some((n) => n.toLowerCase().includes(q.split('@')[0]))) : all;
+      return { matches, total: matches.length, player: q && matches.length ? { userId: matches[0].players[0], username: matches[0].names[0], playing: true, recent: [{ id: 'ch-80', game: 'tawla', stake: 10000, status: 'resolved', winner: 'me', vs: 'zahraa.k', at: Date.now() - 3 * 3600000, matchId: '' }] } : null };
+    },
+    admin_match_view: (b) => b.matchId.startsWith('a8')
+      ? { game: 'tawla', names: ['haider_77', 'zahraa.k'], bots: [false, false], stake: 25000, started: true, ended: false, turn: 0, scores: [0, 0], deadlineIn: 18000, mine: [0, 2, 0, 0, 0, 0, 5, 0, 3, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], theirs: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 3, 0, 0, 0, 0, 2], bar: [0, 0], off: [0, 0], rolled: [6, 3] }
+      : b.matchId.startsWith('b7')
+        ? { game: 'domino', names: ['ali.basra', 'حيدر_البصري'], bots: [false, true], stake: 5000, started: true, ended: false, turn: 1, scores: [0, 0], deadlineIn: 9000, first: [6, 6], armL: [[6, 2]], armR: [[6, 4], [4, 1]], handCounts: [4, 5], boneyard: 6 }
+        : { game: 'cards51', names: ['mustafa_iq', 'سجاد_النجفي'], bots: [false, true], stake: 0, started: true, ended: false, turn: 0, scores: [12, 30], deadlineIn: 22000, melds: [{ cards: [0, 1, 2] }, { cards: [22, 35, 48] }], discard: [7, 33], handCounts: [9, 8], stock: 40 },
+    admin_bots: (b) => {
+      const c = (S.mockBots ||= { enabled: true, free: true, money: true, maxStake: 5000, dailyLossPerBot: 50000, dailyLossTotal: 300000, liquidity: 500000, level: 3, count: 6 });
+      if (b.set) Object.assign(c, b.set);
+      const names = ['حيدر_البصري', 'علي_الكربلائي', 'مصطفى_بغداد', 'أبو_زينب', 'سجاد_النجفي', 'حسين_الحلي'];
+      return { config: c, held: b.reclaim ? 0 : 38500, day: '2026-12-21', today: { games: 64, won: 41200, lost: 28000 },
+        bots: names.slice(0, c.count).map((n, i) => ({ id: 'b' + i, name: n, coins: b.reclaim ? 0 : [12000, 0, 9500, 7000, 10000, 0][i] || 0, playing: i === 0 || i === 4, today: { games: 8 + i, won: 7000 - i * 900, lost: 4000 + i * 300 } })) };
+    },
+    admin_playthrough: (b) => ({ need: b.reset ? 0 : 27500, total: 55000, factor: 1.1 }),
     gift_send: (b) => { const u = find(b.to) || walletUser(b.to) || fail('no account'); if (b.amount > me.coins) fail('not enough coins'); me.coins -= b.amount; u.coins += b.amount; log({ kind: 'distributor_gift', username: u.username, amount: b.amount, note: b.note });
       const x = { tx: 'RX' + String(Date.now()).slice(-10), kind: 'gift', at: Date.now(), amount: b.amount, note: b.note, from: { username: me.username, walletId: '100200300' }, to: { username: u.username, walletId: walletOf(u) } }; transfers.unshift(x); return { receipt: x }; },
     wallet_lookup: (b) => { const u = walletUser(b.walletId) || fail('w_not_found'); return { walletId: walletOf(u), username: u.username, avatar: '', verified: u.emailVerified }; },

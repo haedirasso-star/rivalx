@@ -31,6 +31,9 @@ function chSettleAtomic(nk: nkruntime.Nakama, logger: nkruntime.Logger, ch: Chal
   try {
     if (winnerId) rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId, [chWrite(ch, version)]);
     else rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], refundReason, [chWrite(ch, version)]);
+    // a played match counts toward each player's play-through; the platform's players are freed
+    if (winnerId) ptPlayed(nk, logger, [ch.creatorId, ch.opponentId], ch.stake);
+    botAfterSettle(nk, logger, ch, winnerId);
   } catch (e) {
     var cur = nk.storageRead([{ collection: CH_COLLECTION, key: ch.id, userId: RX.SYSTEM_USER }]);
     if (cur.length && cur[0].version !== version) throw rxError(ERR.ABORTED, 'challenge changed, try again');
@@ -259,6 +262,12 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
     if (rxBalance(nk, userId) < ch.stake) throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
     throw rxError(ERR.ABORTED, 'challenge changed, try again');
   }
+  if (ch.matchId) {
+    // remembered so "play again" can find the challenge after the match is gone
+    try {
+      nk.storageWrite([{ collection: 'rx_match_ch', key: ch.matchId.substr(0, 120), userId: RX.SYSTEM_USER, value: { id: ch.id }, permissionRead: 0, permissionWrite: 0 }]);
+    } catch (e) {}
+  }
   try {
     // tell the waiting player their opponent is here
     nk.notificationSend(ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game, stake: ch.stake, matchId: ch.matchId || '' }, 120, null, true);
@@ -297,10 +306,11 @@ function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   var game = String(req.game || '');
   var stake = parseInt(req.stake, 10);
   rxRequireVerified(nk, userId);
-  if (!rxStakeAllowed(stake) || stake < RX.STAKE_MIN) throw rxError(ERR.INVALID, 'stake not allowed');
+  if (!rxStakeAllowed(stake)) throw rxError(ERR.INVALID, 'stake not allowed');
   var picked = ctCheckChallenge(nk, game, String(req.mode || ''), stake);
   var mode = picked.mode ? String(picked.mode.id) : '';
   var exactOnly = req.exact === true;
+  var far: Challenge[] = []; // any other dinar amount: real people come first, at the lower amount
   var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
   var exact: Challenge[] = [];
   var near: Challenge[] = [];
@@ -313,8 +323,14 @@ function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
       continue;
     }
     if (c.stake === stake) exact.push(c);
+    else if (stake === 0 || c.stake === 0) continue; // free games never meet dinar games
     else if (!exactOnly && chNearStake(c.stake, stake)) near.push(c);
+    else if (!exactOnly) far.push(c);
   }
+  far.sort(function (a, b) {
+    var d = Math.abs(a.stake - stake) - Math.abs(b.stake - stake);
+    return d !== 0 ? d : a.createdAt - b.createdAt;
+  });
   exact.sort(function (a, b) {
     return a.createdAt - b.createdAt;
   });
@@ -322,7 +338,7 @@ function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
     var d = Math.abs(a.stake - stake) - Math.abs(b.stake - stake);
     return d !== 0 ? d : a.createdAt - b.createdAt;
   });
-  var candidates = exact.concat(near);
+  var candidates = exact.concat(near).concat(far);
   for (var w = 0; w < candidates.length; w++) {
     var cand = candidates[w];
     var agreed = Math.min(cand.stake, stake);
@@ -454,4 +470,39 @@ function rpcEvidenceGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   if (of !== ch.creatorId && of !== ch.opponentId) throw rxError(ERR.INVALID, 'userId must be a player');
   var r = nk.storageRead([{ collection: EV_COLLECTION, key: ch.id + '_' + of, userId: RX.SYSTEM_USER }]);
   return JSON.stringify({ data: r.length ? (r[0].value as any).data : '' });
+}
+
+// "Play again" after a match: the same rival at the amount the player picks. A person gets a
+// private invite to accept; the platform's player answers at once (same rules as quick_bot).
+function rpcChallengeRematch(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  var req = rxParse(payload || '{}');
+  var key = String(req.matchId || '').substr(0, 120);
+  var link = key ? nk.storageRead([{ collection: 'rx_match_ch', key: key, userId: RX.SYSTEM_USER }]) : [];
+  if (!link.length) throw rxError(ERR.NOT_FOUND, 'match not found');
+  var old = chLoad(nk, String(link[0].value['id'])).ch;
+  if (old.creatorId !== userId && old.opponentId !== userId) throw rxError(ERR.PERMISSION, 'not a player in this match');
+  var other = old.creatorId === userId ? old.opponentId : old.creatorId;
+  var stake = req.stake === undefined ? old.stake : parseInt(req.stake, 10);
+  if (req.fresh === true) {
+    // a new rival: the usual search, same game and match type
+    return rpcChallengeQuick(ctx, logger, nk, JSON.stringify({ game: old.game, mode: old.mode || '', stake: stake }));
+  }
+  if (botIsBot(nk, other)) {
+    var open = JSON.parse(rpcChallengeCreate(ctx, logger, nk, JSON.stringify({ game: old.game, mode: old.mode || '', stake: stake })));
+    var botCh = chLoad(nk, open.id);
+    if (stake === 0) {
+      // free: no need to wait for a person again
+      botCh.ch.createdAt = Date.now() - BOT_WAIT_MS - 1;
+      chSave(nk, botCh.ch, botCh.version);
+    }
+    try {
+      return rpcQuickBot(ctx, logger, nk, JSON.stringify({ id: open.id, platform: stake > 0 }));
+    } catch (e) {
+      // no platform player free now: the challenge stays open for anyone
+      return JSON.stringify({ matched: false, challenge: chView(chLoad(nk, open.id).ch, userId, false), botBusy: true });
+    }
+  }
+  var inv = JSON.parse(rpcChallengeCreate(ctx, logger, nk, JSON.stringify({ game: old.game, mode: old.mode || '', stake: stake, invite: other })));
+  return JSON.stringify({ matched: false, challenge: inv, invited: true });
 }

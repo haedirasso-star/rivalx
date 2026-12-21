@@ -13,6 +13,9 @@ import 'package:rivalx/core/app_state.dart';
 import 'package:rivalx/core/i18n.dart';
 import 'package:rivalx/core/theme.dart';
 import 'package:rivalx/discs/discs_screen.dart';
+import 'package:rivalx/domino/controller.dart';
+import 'package:rivalx/domino/table_screen.dart';
+import 'package:rivalx/widgets/rematch.dart';
 import 'package:rivalx/domino/sfx.dart';
 import 'package:rivalx/screens/home_screen.dart';
 import 'package:rivalx/screens/profile_screen.dart';
@@ -175,7 +178,7 @@ void main() {
     await run(t, 1500);
     await shoot(t, 'home');
     // the other sections, swiped to
-    for (final (i, n) in [(1, 'home_ours'), (3, 'home_live'), (4, 'home_champions')]) {
+    for (final (i, n) in [(1, 'home_ours'), (3, 'home_live')]) {
       final tc = t.widget<TabBar>(find.byType(TabBar)).controller!;
       tc.animateTo(i);
       await run(t, 900);
@@ -341,7 +344,7 @@ void main() {
   });
 
   testWidgets('marboot: the table, a throw from the cup, discs move', (t) async {
-    t.view.physicalSize = const Size(1170, 2532);
+    t.view.physicalSize = const Size(2532, 1170);
     t.view.devicePixelRatio = 3;
     await t.pumpWidget(host(const DiscsScreen(need: 1, myName: 'Haedir', myAvatar: '', botName: 'Pro Bot')));
     await run(t, 300);
@@ -362,7 +365,7 @@ void main() {
   });
 
   testWidgets('cards: the table and the hand', (t) async {
-    t.view.physicalSize = const Size(1170, 2532);
+    t.view.physicalSize = const Size(2532, 1170);
     t.view.devicePixelRatio = 3;
     final c = LocalCards(variant: 'kon', need: 1, level: 1, myName: 'Haedir', myAvatar: '');
     await t.pumpWidget(host(CardsTableScreen(controller: c)));
@@ -371,5 +374,31 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await run(t, 2000);
     c.dispose();
+  });
+
+  testWidgets('domino: sideways table and hand', (t) async {
+    t.view.physicalSize = const Size(2532, 1170);
+    t.view.devicePixelRatio = 3;
+    final c = LocalDomino(level: 1, target: 1, myName: 'Haedir', myAvatar: '');
+    await t.pumpWidget(host(DominoTableScreen(controller: c)));
+    await run(t, 2500);
+    await shoot(t, 'domino_landscape');
+    await t.pumpWidget(const SizedBox());
+    await run(t, 2000);
+    c.dispose();
+  });
+
+  testWidgets('play again: same rival or a new one, the amount can change', (t) async {
+    t.view.physicalSize = const Size(2532, 1170);
+    t.view.devicePixelRatio = 3;
+    await t.pumpWidget(host(Scaffold(
+      backgroundColor: const Color(0xFF07231A),
+      body: ResultLayout(
+        info: Column(mainAxisSize: MainAxisSize.min, children: [Text('فزت!', style: RxText.display(44, color: RxColors.flare)), Text('190+', style: RxText.score(30, color: RxColors.win))]),
+        panel: const RematchPanel(game: 'domino', matchId: 'm1', stake: 5000),
+      ),
+    )));
+    await run(t, 600);
+    await shoot(t, 'rematch');
   });
 }

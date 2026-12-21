@@ -171,6 +171,7 @@ function rpcTreasuryGrant(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
       } catch (e) {
         throw rxError(ERR.FAILED_PRECONDITION, 'the reserve does not have that many coins (mint more first)');
       }
+      ptAdd(nk, logger, target.userId, amount);
     } else {
       try {
         bankMove(nk, [{ from: target.userId, to: BANK_RESERVE, amount: -amount }], meta, { returnedTotal: -amount });

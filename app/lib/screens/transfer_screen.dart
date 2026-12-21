@@ -209,6 +209,10 @@ class _SendScreenState extends State<SendScreen> {
       child: Column(children: [
         Expanded(
           child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.m, RxSpace.l, RxSpace.l), children: [
+            if (info?['playThrough'] is Map && ((info!['playThrough'] as Map)['need'] ?? 0) > 0) ...[
+              PlayThroughCard(info: info['playThrough'] as Map),
+              const SizedBox(height: RxSpace.l),
+            ],
             // the number
             Text(s.t('w_to_wallet'), style: RxText.label()),
             const SizedBox(height: 8),

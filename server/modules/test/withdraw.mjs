@@ -70,4 +70,33 @@ assert.strictEqual(integ.ok, true, JSON.stringify({ bank: integ.bank, sig: integ
 assert(integ.signatures.keySet && integ.signatures.checked > 0, JSON.stringify(integ.signatures));
 ok('every movement is signed and the integrity check passes');
 
+// Play-through: dinars that came in must be played 1.1x before they can leave
+const Q = await player(`pt_${tag}@rivalx.test`, 'pt_' + tag);
+const R = await player(`pr_${tag}@rivalx.test`, 'pr_' + tag);
+await fund(T, Q, 10000, true);
+await fund(T, R, 10000);
+await rpc(Q, 'wallet_pin_set', { pin: '2580' });
+await rpc(T, 'admin_wallet_policy', { set: { p2p: true, perTransferMax: 100000, dailyMax: 1000000, minAccountDays: 0 } });
+let qi = await rpc(Q, 'withdraw_info', {});
+assert.strictEqual(qi.playThrough.need, 11000);
+assert.match(JSON.stringify((await call(Q, 'withdraw_submit', { ...base, amount: 5000 })).body), /pt_need:11000/);
+const rw = await rpc(R, 'wallet_info', {});
+assert.match(JSON.stringify((await call(Q, 'wallet_transfer', { to: rw.walletId, amount: 100, pin: '2580', requestId: 'pt-' + tag + '-1' })).body), /pt_need/);
+// R sends Q 1000: Q now has 12100 to play
+await rpc(R, 'wallet_pin_set', { pin: '1357' });
+const qw = await rpc(Q, 'wallet_info', {});
+await rpc(R, 'wallet_transfer', { to: qw.walletId, amount: 1000, pin: '1357', requestId: 'pt-' + tag + '-2' });
+assert.strictEqual((await rpc(Q, 'wallet_info', {})).playThrough.need, 12100);
+// a played 5000 match lowers it for both players
+const ch = await rpc(Q, 'challenge_create', { game: 'efootball', mode: 'best_of_3', stake: 5000 });
+await rpc(R, 'challenge_accept', { id: ch.id });
+await rpc(Q, 'challenge_report', { id: ch.id, winner: 'me', evidenceUrl: 'https://example.com/shot.png' });
+await rpc(R, 'challenge_report', { id: ch.id, winner: 'opponent' });
+assert.strictEqual((await rpc(Q, 'challenge_get', { id: ch.id })).status, 'resolved');
+assert.strictEqual((await rpc(Q, 'wallet_info', {})).playThrough.need, 7100);
+// the owner can clear it
+await rpc(T, 'admin_playthrough', { userId: Q.userId, reset: true });
+assert.strictEqual((await rpc(Q, 'withdraw_info', {})).playThrough.need, 0);
+ok('play-through: deposits and received dinars must be played 1.1x before withdrawing or sending; matches lower it; the owner can clear it');
+
 passed('withdrawal checks');

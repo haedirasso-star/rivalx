@@ -268,6 +268,11 @@ class OnlineDomino extends DominoController {
       case 21:
         final j = d.data;
         _names = [for (final n in (j['names'] as List? ?? const ['', ''])) '$n'];
+        // dinar games: the platform's players are marked as such
+        final bots = (j['bots'] as List?) ?? const [];
+        for (var i = 0; i < _names.length && i < bots.length; i++) {
+          if (bots[i] == true && !_names[i].startsWith('🤖')) _names[i] = '🤖 ${_names[i]}';
+        }
         _avatars = [for (final n in (j['avatars'] as List? ?? const ['', ''])) '$n'];
         _stake = (j['stake'] as num?)?.toInt() ?? 0;
         _prize = (j['prize'] as num?)?.toInt() ?? 0;

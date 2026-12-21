@@ -44,6 +44,13 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('player_search', rpcPlayerSearch);
   initializer.registerRpc('voice_ice', rpcVoiceIce);
   initializer.registerRpc('admin_profit', rpcAdminProfit);
+  initializer.registerRpc('admin_playthrough', rpcAdminPlaythrough);
+  initializer.registerRpc('quick_bot', rpcQuickBot);
+  initializer.registerRpc('challenge_rematch', rpcChallengeRematch);
+  initializer.registerRpc('bot_offer', rpcBotOffer);
+  initializer.registerRpc('admin_bots', rpcAdminBots);
+  initializer.registerRpc('admin_live', rpcAdminLive);
+  initializer.registerRpc('admin_match_view', rpcAdminMatchView);
   initializer.registerRpc('withdraw_info', rpcWithdrawInfo);
   initializer.registerRpc('withdraw_submit', rpcWithdrawSubmit);
   initializer.registerRpc('withdraw_mine', rpcWithdrawMine);

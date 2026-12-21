@@ -70,15 +70,18 @@ export async function ensureReserve(t, amount) {
   return (await rpc(t, 'bank_mint', { amount: 1000000, note: 'test supply', requestId: 'mint-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) })).bank;
 }
 
-export async function fund(t, s, amount) {
+// Test funds; the play-through rule is cleared unless keepPlayThrough (its own test checks it).
+export async function fund(t, s, amount, keepPlayThrough = false) {
   await ensureReserve(t, amount);
-  return rpc(t, 'treasury_grant', {
+  const r = await rpc(t, 'treasury_grant', {
     userId: s.userId,
     amount,
     kind: 'gift',
     note: 'test funds',
     requestId: 'fund-' + s.userId.slice(0, 8) + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
   });
+  if (!keepPlayThrough) await rpc(t, 'admin_playthrough', { userId: s.userId, reset: true });
+  return r;
 }
 
 let count = 0;

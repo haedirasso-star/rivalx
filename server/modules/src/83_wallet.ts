@@ -198,6 +198,8 @@ function wlMove(nk: nkruntime.Nakama, fromId: string, toId: string, amount: numb
   } catch (e) {
     throw rxError(ERR.FAILED_PRECONDITION, 'w_not_enough');
   }
+  // received from someone: must be played 1.1x before it can leave again
+  ptAdd(nk, null, toId, amount);
   var receipt: { [k: string]: any } = {
     tx: txId,
     kind: kind,
@@ -272,6 +274,7 @@ function rpcWalletInfo(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
     perTransferMax: p.perTransferMax,
     dailyMax: p.dailyMax,
     sentToday: wlSentToday(nk, userId),
+    playThrough: ptView(nk, userId),
   });
 }
 
@@ -323,6 +326,7 @@ function rpcWalletTransfer(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   var creator = wlIsCreator(nk, userId);
   if (creator) p = { p2p: true, perTransferMax: RX.TREASURY_MAX_PER_GRANT, dailyMax: 1e12, minAccountDays: 0 };
   if (!p.p2p) throw rxError(ERR.FAILED_PRECONDITION, 'w_off');
+  ptRequireClear(nk, userId);
   var amount = Number(req.amount);
   if (!(amount > 0) || amount !== Math.floor(amount)) throw rxError(ERR.INVALID, 'w_amount');
   if (amount > p.perTransferMax) throw rxError(ERR.FAILED_PRECONDITION, 'w_over_max');

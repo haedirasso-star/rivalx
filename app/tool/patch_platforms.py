@@ -69,6 +69,16 @@ android {
                 keyAlias = rxKeys.getProperty("keyAlias")
                 keyPassword = rxKeys.getProperty("keyPassword")
             }
+            // every signature scheme, so every phone's installer accepts the APK
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+    // native libraries packed compressed (the classic way): installs on every phone and installer
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }""", 1)
                 t = t.replace('signingConfig = signingConfigs.getByName("debug")',

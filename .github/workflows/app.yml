@@ -95,12 +95,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk RivalX.apk
-          # check: signed with our key, and the lowest Android it installs on
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs RivalX.apk | grep -m1 "SHA-256" || true
-          "$ANDROID_HOME"/build-tools/*/aapt dump badging RivalX.apk | grep -m1 sdkVersion || true
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk RivalX-arm64.apk
+          # check: a valid, signed APK (all schemes) that installs; the build stops if not
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for f in RivalX.apk RivalX-arm64.apk; do
+            "$BT/zipalign" -c -p 4 "$f"
+            "$BT/apksigner" verify -v --print-certs "$f" | grep -E "Verified using|Signer #1 certificate SHA-256|Number of signers"
+            "$BT/aapt2" dump badging "$f" | grep -E "^package:|sdkVersion|native-code"
+          done
           gh release view latest-android -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create latest-android -R "$GITHUB_REPOSITORY" --title "RivalX Android (latest build)" --notes "Built automatically from main." --prerelease
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk RivalX-arm64.apk
           ls -l RivalX.apk RivalX-arm64.apk
           sha256sum RivalX.apk RivalX-arm64.apk
           gh release upload latest-android RivalX.apk RivalX-arm64.apk -R "$GITHUB_REPOSITORY" --clobber

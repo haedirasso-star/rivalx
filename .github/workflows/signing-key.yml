@@ -1,0 +1,28 @@
+# Prints the fingerprints (SHA-1 / SHA-256) of the app's signing key, for Firebase / Google sign-in.
+# The key itself never leaves the cache or the ANDROID_KEYSTORE secret.
+name: Signing key fingerprints
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  show:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Key from the secret
+        id: key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          mkdir -p ~/.rxkey
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > ~/.rxkey/rivalx.jks; echo "source=secret" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/cache/restore@v4
+        if: steps.key.outputs.source != 'secret'
+        with:
+          path: ~/.rxkey
+          key: rivalx-signing-key-v1
+      - name: Fingerprints
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'rivalx-release' }}
+        run: |
+          test -s ~/.rxkey/rivalx.jks || { echo "no key yet: build the app once"; exit 1; }
+          keytool -list -v -keystore ~/.rxkey/rivalx.jks -storepass "$KS_PASS" | grep -E "SHA1:|SHA256:"

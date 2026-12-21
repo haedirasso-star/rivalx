@@ -12,7 +12,7 @@ import '../domino/sfx.dart';
 import '../tawla/board.dart' show DieFace;
 import '../widgets/common.dart';
 import '../widgets/dice3d.dart';
-import '../widgets/dice_hand.dart';
+import '../widgets/dice_pair.dart';
 import 'engine.dart';
 
 Future<void> openDiscsPractice(BuildContext context, {required int level, required int need}) async {
@@ -69,7 +69,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   Size _size = const Size(300, 500);
   bool _busy = false;
   int _shaker = -1; // whose cup is shaking (-1 none)
-  int _tipped = -1; // whose cup is tipped over (the dice just left it)
+  int _tipped = -1; // whose dice were just thrown onto the board
   String? _result;
   int _resultSeat = 0;
   Color _resultColor = RxColors.bone;
@@ -324,7 +324,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
         ),
       ));
     }
-    // the two dice cups
+    // each player's dice (tap yours to throw)
     for (final mine in [false, true]) {
       final seat = mine ? 0 : 1;
       final c = g.cup(mine);
@@ -343,7 +343,8 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
               return SizedBox(
                 width: cw,
                 height: cw * 1.3,
-                child: DiceHand(shake: shaking ? _shake.value : 0, open: _tipped == seat, flip: !mine, glow: glow),
+                // the dice fade while they are out on the board
+                child: Opacity(opacity: _tipped == seat ? 0.25 : 1, child: DicePair(shake: shaking ? _shake.value : 0, glow: glow)),
               );
             },
           ),

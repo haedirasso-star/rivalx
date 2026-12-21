@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../widgets/dice_hand.dart';
 import '../widgets/game_audio.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
@@ -38,9 +37,9 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
   bool _resultSounded = false;
   int _lastTick = -1;
   static bool _autoRoll = false;
-  bool _shaking = false; // my hand is shaking the dice before the throw
+  bool _shaking = false; // the dice rattle for a moment before the throw
 
-  /// The dice rattle in my hand for a moment, then the throw goes to the game.
+  /// The dice rattle for a moment (sound), then the throw goes to the game.
   Future<void> _handRoll() async {
     if (_shaking) return;
     setState(() => _shaking = true);
@@ -241,23 +240,6 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
                               aspectRatio: 1.62,
                               child: Stack(children: [
                                 Positioned.fill(child: TawlaBoard(view: v, onMove: c.move, onSound: (n) => _sfx.play(n))),
-                                if (_shaking)
-                                  Positioned.fill(
-                                    child: LayoutBuilder(
-                                      builder: (_, box) => Align(
-                                        alignment: const Alignment(0.45, 0.85),
-                                        child: SizedBox(
-                                          width: box.maxHeight * 0.34,
-                                          height: box.maxHeight * 0.44,
-                                          child: TweenAnimationBuilder<double>(
-                                            tween: Tween(begin: 0, end: 1),
-                                            duration: const Duration(milliseconds: 900),
-                                            builder: (_, t, __) => DiceHand(shake: t),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
                                 if (v.myTurn && (v.phase == 'confirm' || v.canUndo))
                                   Positioned(
                                     right: 0,

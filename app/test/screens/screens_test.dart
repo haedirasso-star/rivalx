@@ -59,7 +59,6 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
           {'id': 'zaincash', 'label': 'زين كاش', 'kind': 'transfer', 'number': '07700000000', 'name': 'RivalX', 'note': ''},
           {'id': 'fib', 'label': 'FIB', 'kind': 'transfer', 'number': '7000000000', 'name': 'RivalX', 'note': ''},
           {'id': 'superqi', 'label': 'سوبر كي', 'kind': 'transfer', 'number': '7111111111', 'name': 'RivalX', 'note': ''},
-          {'id': 'asiacell', 'label': 'رصيد آسيا سيل', 'kind': 'card', 'number': '', 'name': '', 'note': ''},
         ]
       };
     case 'purchase_mine':
@@ -255,10 +254,19 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pumpWidget(host(const BuyScreen()));
     await run(t, 400);
-    await t.enterText(find.byKey(const ValueKey('buy_iqd')), '50000');
-    FocusManager.instance.primaryFocus?.unfocus();
-    await run(t, 400);
     await shoot(t, 'buy');
+    await t.tap(find.byKey(const ValueKey('dp_zaincash')));
+    await run(t, 500);
+    await t.enterText(find.byKey(const ValueKey('dp_amount')), '50000');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await run(t, 300);
+    await shoot(t, 'buy_amount');
+    await t.tap(find.text('التالي'));
+    await run(t, 500);
+    await shoot(t, 'buy_pay');
+    await t.tap(find.text('حوّلت المبلغ'));
+    await run(t, 500);
+    await shoot(t, 'buy_receipt');
     await t.pumpWidget(const SizedBox());
     await run(t, 500);
     _fakeCreator = false;

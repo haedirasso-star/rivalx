@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../widgets/dice_hand.dart';
+import '../widgets/game_audio.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../domino/controller.dart' show Emote, emoteIds, emoteGlyph;
@@ -36,6 +38,19 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
   bool _resultSounded = false;
   int _lastTick = -1;
   static bool _autoRoll = false;
+  bool _shaking = false; // my hand is shaking the dice before the throw
+
+  /// The dice rattle in my hand for a moment, then the throw goes to the game.
+  Future<void> _handRoll() async {
+    if (_shaking) return;
+    setState(() => _shaking = true);
+    _sfx.play('tw_shake');
+    await Future.delayed(const Duration(milliseconds: 900));
+    if (!mounted) return;
+    setState(() => _shaking = false);
+    final now = c.view;
+    if (now != null && now.myTurn && now.phase == 'roll') c.roll();
+  }
   int _autoRolledFor = -1;
 
   TawlaController get c => widget.controller;
@@ -58,7 +73,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
     _autoRolledFor = v.moveNo;
     Timer(const Duration(milliseconds: 550), () {
       final now = c.view;
-      if (mounted && now != null && now.myTurn && now.phase == 'roll') c.roll();
+      if (mounted && now != null && now.myTurn && now.phase == 'roll') _handRoll();
     });
   }
 
@@ -226,6 +241,23 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
                               aspectRatio: 1.62,
                               child: Stack(children: [
                                 Positioned.fill(child: TawlaBoard(view: v, onMove: c.move, onSound: (n) => _sfx.play(n))),
+                                if (_shaking)
+                                  Positioned.fill(
+                                    child: LayoutBuilder(
+                                      builder: (_, box) => Align(
+                                        alignment: const Alignment(0.45, 0.85),
+                                        child: SizedBox(
+                                          width: box.maxHeight * 0.34,
+                                          height: box.maxHeight * 0.44,
+                                          child: TweenAnimationBuilder<double>(
+                                            tween: Tween(begin: 0, end: 1),
+                                            duration: const Duration(milliseconds: 900),
+                                            builder: (_, t, __) => DiceHand(shake: t),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 if (v.myTurn && (v.phase == 'confirm' || v.canUndo))
                                   Positioned(
                                     right: 0,
@@ -259,7 +291,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
                           onEmote: _pickEmote,
                           onRoll: v.myTurn && v.phase == 'roll' ? () {
                             HapticFeedback.mediumImpact();
-                            c.roll();
+                            _handRoll();
                           } : null,
                           autoRoll: _autoRoll,
                           onAutoRoll: (on) {
@@ -353,7 +385,11 @@ class _Side extends StatelessWidget {
             _RoundIcon(icon: Icons.arrow_back_rounded, onTap: onBack),
             const Spacer(),
             _Pill(text: c.online ? '${s.t('prize')} ${c.prize}' : s.t('dom_practice'), color: c.online ? RxColors.gold : RxColors.win),
-          ])
+          ]),
+        if (!me) ...[
+          const SizedBox(height: 6),
+          Align(alignment: AlignmentDirectional.centerStart, child: GameAudioBar(matchId: c is OnlineTawla ? (c as OnlineTawla).matchId : null)),
+        ]
         else
           const SizedBox(height: 8),
         const Spacer(),

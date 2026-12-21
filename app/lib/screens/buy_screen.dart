@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -17,7 +18,6 @@ const _logos = {
   'zaincash': 'assets/pay/zain.png',
   'fib': 'assets/pay/fib.png',
   'superqi': 'assets/pay/qi.png',
-  'asiacell': 'assets/pay/asiacell.png',
 };
 
 String _fmt(int n) {
@@ -49,6 +49,9 @@ class _BuyScreenState extends State<BuyScreen> {
   final _payer = TextEditingController();
   Uint8List? _photo;
   bool _sending = false;
+  // 0 wallet · 1 amount · 2 pay to · 3 receipt · 4 waiting for approval
+  int _step = 0;
+  Map<String, dynamic>? _sent;
 
   @override
   void initState() {
@@ -137,17 +140,13 @@ class _BuyScreenState extends State<BuyScreen> {
       HapticFeedback.mediumImpact();
       if (!mounted) return;
       _ref.clear();
-      setState(() => _photo = null);
-      await showDialog<void>(
-        context: context,
-        builder: (_) => AlertDialog(
-          backgroundColor: RxColors.surface,
-          title: Text(s.t('buy_sent'), style: RxText.display(18)),
-          content: Text('${s.t('buy_sent_sub')}\n${o['id']}', textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted)),
-          actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(s.t('ok')))],
-        ),
-      );
+      setState(() {
+        _photo = null;
+        _sent = o;
+        _step = 4;
+      });
       _load();
+      _watch();
     } catch (e) {
       if (!mounted) return;
       final m = e.toString();
@@ -169,193 +168,398 @@ class _BuyScreenState extends State<BuyScreen> {
     if (mounted) setState(() => _sending = false);
   }
 
+  Timer? _poll;
+
+  // while the player waits, the order is checked every 10 seconds
+  void _watch() {
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 10), (_) async {
+      final id = _sent?['id'];
+      if (id == null || !mounted) return;
+      try {
+        final mine = await AppScope.read(context).rpc('purchase_mine');
+        final list = ((mine['orders'] ?? []) as List).cast<Map<String, dynamic>>();
+        final o = list.where((x) => x['id'] == id).toList();
+        if (!mounted || o.isEmpty) return;
+        setState(() {
+          _sent = o.first;
+          _orders = list;
+        });
+        if (o.first['status'] == 'approved' || o.first['status'] == 'rejected') {
+          _poll?.cancel();
+          AppScope.read(context).refreshProfile();
+          if (o.first['status'] == 'approved') HapticFeedback.heavyImpact();
+        }
+      } catch (_) {}
+    });
+  }
+
+  void _go(int step) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _step = step);
+  }
+
+  void _next() {
+    final s = context.s;
+    final info = _info;
+    if (info == null) return;
+    if (_step == 1) {
+      if (_amount < (info['minIqd'] as int)) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${s.t('buy_min')} ${_fmt(info['minIqd'] as int)}')));
+        return;
+      }
+      if (_amount > (info['maxIqd'] as int)) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t('buy_max'))));
+        return;
+      }
+    }
+    _go(_step + 1);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    final app = AppScope.of(context);
     final info = _info;
-    final m = _m;
-    final card = m?['kind'] == 'card';
-    return Scaffold(
-      backgroundColor: RxColors.ink,
-      appBar: AppBar(backgroundColor: Colors.transparent, title: Text(s.t('buy_title'), style: RxText.display(19)), centerTitle: true),
-      body: info == null
-          ? const Center(child: CircularProgressIndicator(color: _gold, strokeWidth: 2))
-          : RefreshIndicator(
-              color: _gold,
-              backgroundColor: RxColors.surface,
-              onRefresh: _load,
-              child: ListView(padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.s, RxSpace.l, 40), children: [
-                // the rate, gold
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(22),
-                    gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0x40F5C451), Color(0x14F5C451)]),
-                    border: Border.all(color: _gold.withAlpha(110)),
-                  ),
-                  child: Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(s.t('buy_creator'), style: RxText.body(15, weight: FontWeight.w800)),
-                        if (info['rate'] != 1000)
-                          Text('${_fmt(1000)} ${s.t('iqd')} = ${_fmt(info['rate'] as int)} ${s.t('buy_points')}', style: RxText.body(13, color: RxColors.muted))
-                        else
-                          Text(s.t('buy_bar_sub'), style: RxText.body(12.5, color: RxColors.muted)),
-                      ]),
+    final titles = [s.t('dp_step_wallet'), s.t('dp_step_amount'), s.t('dp_step_pay'), s.t('dp_step_receipt'), s.t('dp_step_wait')];
+    return PopScope(
+      canPop: _step == 0 || _step == 4,
+      onPopInvokedWithResult: (did, _) {
+        if (!did) _go(_step - 1);
+      },
+      child: Scaffold(
+        backgroundColor: RxColors.ink,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          centerTitle: true,
+          title: Text(s.t('buy_title'), style: RxText.display(19)),
+        ),
+        body: info == null
+            ? const Center(child: CircularProgressIndicator(color: _gold, strokeWidth: 2))
+            : Column(children: [
+                if (_step > 0 && _step < 4) _Steps(step: _step, titles: titles),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 260),
+                    transitionBuilder: (c, a) => FadeTransition(
+                      opacity: a,
+                      child: SlideTransition(position: Tween(begin: const Offset(0.06, 0), end: Offset.zero).animate(a), child: c),
                     ),
-                    Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                      Text(s.t('buy_balance'), style: RxText.body(11, color: RxColors.muted)),
-                      Directionality(textDirection: TextDirection.ltr, child: Text(_fmt(app.coins), style: RxText.score(20))),
-                    ]),
-                  ]),
+                    child: KeyedSubtree(key: ValueKey(_step), child: _page(context, info)),
+                  ),
                 ),
-                const SizedBox(height: RxSpace.l),
-                Text(s.t('buy_amount'), style: RxText.label()),
-                const SizedBox(height: 6),
-                TextField(
-                  key: const ValueKey('buy_iqd'),
-                  controller: _iqd,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(8)],
-                  onChanged: (_) => setState(() {}),
-                  style: RxText.score(24),
-                  decoration: InputDecoration(hintText: _fmt(info['minIqd'] as int), suffixText: s.t('iqd')),
-                ),
-                const SizedBox(height: 6),
-                Wrap(spacing: 8, children: [
-                  for (final q in const [25000, 50000, 100000, 250000])
-                    ActionChip(
-                      onPressed: () => setState(() => _iqd.text = '$q'),
-                      backgroundColor: const Color(0x14FFFFFF),
-                      side: const BorderSide(color: Color(0x22FFFFFF)),
-                      shape: const StadiumBorder(),
-                      label: Text(_fmt(q), style: RxText.score(14)),
-                    ),
-                ]),
-                const SizedBox(height: 6),
-                Row(children: [
-                  Text(s.t('buy_you_get'), style: RxText.body(13.5, color: RxColors.muted)),
-                  const SizedBox(width: 6),
-                  Directionality(textDirection: TextDirection.ltr, child: Text(_fmt(_coins), style: RxText.score(20, color: _green))),
-                  const SizedBox(width: 4),
-                  Text(s.t('buy_points'), style: RxText.body(13.5, color: RxColors.muted)),
-                ]),
-                const SizedBox(height: RxSpace.l),
-                Text(s.t('buy_method'), style: RxText.label()),
-                const SizedBox(height: 8),
-                if (_methods.isEmpty) Panel(child: Text(s.t('buy_no_methods'), style: RxText.body(14, color: RxColors.muted))),
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  childAspectRatio: 2.4,
-                  children: [
-                    for (final x in _methods)
-                      GestureDetector(
-                        onTap: () => setState(() => _method = '${x['id']}'),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            color: x['id'] == _method ? _green.withAlpha(30) : const Color(0x0DFFFFFF),
-                            border: Border.all(color: x['id'] == _method ? _green : const Color(0x22FFFFFF), width: 1.4),
-                          ),
-                          child: Row(children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              padding: const EdgeInsets.all(3),
-                              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-                              child: _logos[x['id']] != null ? Image.asset(_logos[x['id']]!, fit: BoxFit.contain) : const Icon(Icons.payments_rounded, color: RxColors.ink),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text('${x['label']}', maxLines: 2, style: RxText.body(13, weight: FontWeight.w800))),
-                          ]),
-                        ),
-                      ),
-                  ],
-                ),
-                if (m != null) ...[
-                  const SizedBox(height: 12),
-                  if (!card)
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(color: _green.withAlpha(22), borderRadius: BorderRadius.circular(16), border: Border.all(color: _green.withAlpha(90))),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(s.t('buy_pay_to'), style: RxText.body(12.5, color: RxColors.muted)),
-                        const SizedBox(height: 4),
-                        Row(children: [
-                          Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text('${m['number']}', style: RxText.score(26)))),
-                          TextButton(
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(text: '${m['number']}'));
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t('copied'))));
-                            },
-                            child: Text(s.t('copy'), style: RxText.body(14, color: _green, weight: FontWeight.w800)),
-                          ),
-                        ]),
-                        if ('${m['name'] ?? ''}'.isNotEmpty) Text('${s.t('buy_name')} ${m['name']}', style: RxText.body(13.5, weight: FontWeight.w700)),
-                        if ('${m['note'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${m['note']}', style: RxText.body(12.5, color: RxColors.muted))),
-                      ]),
-                    )
-                  else
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(color: _gold.withAlpha(20), borderRadius: BorderRadius.circular(16), border: Border.all(color: _gold.withAlpha(90))),
-                      child: Text(s.t('buy_card_hint'), style: RxText.body(13.5)),
-                    ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _ref,
-                    keyboardType: card ? TextInputType.number : TextInputType.text,
-                    style: RxText.mono(16),
-                    decoration: InputDecoration(labelText: s.t(card ? 'buy_card_no' : 'buy_ref')),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    Expanded(child: TextField(controller: _payer, style: RxText.body(14), decoration: InputDecoration(labelText: s.t('buy_payer')))),
-                    const SizedBox(width: 10),
-                    Expanded(child: TextField(controller: _phone, keyboardType: TextInputType.phone, style: RxText.body(14), decoration: InputDecoration(labelText: s.t('buy_phone')))),
-                  ]),
-                  const SizedBox(height: 12),
-                  GestureDetector(
-                    onTap: _pick,
-                    child: Container(
-                      height: _photo == null ? 84 : 200,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(16),
-                        color: const Color(0x0DFFFFFF),
-                        border: Border.all(color: _photo == null ? const Color(0x33FFFFFF) : _green),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: _photo == null
-                          ? Center(child: Text(s.t(card ? 'buy_photo_card' : 'buy_photo'), style: RxText.body(14, weight: FontWeight.w700)))
-                          : Image.memory(_photo!, fit: BoxFit.cover, width: double.infinity),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  RxButton(label: s.t('buy_send'), loading: _sending, onPressed: _send),
-                ],
-                const SizedBox(height: RxSpace.xl),
-                SectionLabel(s.t('buy_orders')),
-                if (_orders.isEmpty)
-                  Panel(child: Text(s.t('buy_no_orders'), style: RxText.body(14, color: RxColors.muted)))
-                else
-                  Panel(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(children: [
-                      for (var i = 0; i < _orders.length; i++) ...[
-                        if (i > 0) const Divider(indent: 16, endIndent: 16),
-                        _OrderRow(o: _orders[i]),
-                      ],
-                    ]),
-                  ),
               ]),
+      ),
+    );
+  }
+
+  Widget _page(BuildContext context, Map<String, dynamic> info) {
+    final s = context.s;
+    final m = _m;
+    final pad = const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.m, RxSpace.l, 40);
+    switch (_step) {
+      case 0:
+        return RefreshIndicator(
+          color: _gold,
+          backgroundColor: RxColors.surface,
+          onRefresh: _load,
+          child: ListView(padding: pad, children: [
+            Text(s.t('dp_pick_wallet'), style: RxText.display(22)),
+            const SizedBox(height: 6),
+            Text(s.t('buy_bar_sub'), style: RxText.body(13, color: RxColors.muted)),
+            const SizedBox(height: RxSpace.l),
+            if (_methods.isEmpty) Panel(child: Text(s.t('buy_no_methods'), style: RxText.body(14, color: RxColors.muted))),
+            for (final x in _methods) ...[
+              _WalletCard(
+                key: ValueKey('dp_${x['id']}'),
+                m: x,
+                onTap: () {
+                  if ('${x['number'] ?? ''}'.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t('buy_no_methods'))));
+                    return;
+                  }
+                  setState(() => _method = '${x['id']}');
+                  _go(1);
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
+            const SizedBox(height: RxSpace.l),
+            SectionLabel(s.t('buy_orders')),
+            if (_orders.isEmpty)
+              Panel(child: Text(s.t('buy_no_orders'), style: RxText.body(14, color: RxColors.muted)))
+            else
+              Panel(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(children: [
+                  for (var i = 0; i < _orders.length; i++) ...[
+                    if (i > 0) const Divider(indent: 16, endIndent: 16),
+                    _OrderRow(o: _orders[i]),
+                  ],
+                ]),
+              ),
+          ]),
+        );
+      case 1:
+        return ListView(padding: pad, children: [
+          _WalletHeader(m: m),
+          const SizedBox(height: RxSpace.xl),
+          Text(s.t('buy_amount'), style: RxText.display(20)),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('dp_amount'),
+            controller: _iqd,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textAlign: TextAlign.center,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)],
+            onChanged: (_) => setState(() {}),
+            style: RxText.score(34),
+            decoration: InputDecoration(hintText: _fmt(info['minIqd'] as int), suffixText: s.t('iqd')),
+          ),
+          const SizedBox(height: 10),
+          Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+            for (final q in const [10000, 25000, 50000, 100000, 250000])
+              ActionChip(
+                onPressed: () => setState(() => _iqd.text = '$q'),
+                backgroundColor: const Color(0x14FFFFFF),
+                side: const BorderSide(color: Color(0x22FFFFFF)),
+                shape: const StadiumBorder(),
+                label: Text(_fmt(q), style: RxText.score(14)),
+              ),
+          ]),
+          const SizedBox(height: 10),
+          Center(child: Text('${s.t('buy_min')} ${_fmt(info['minIqd'] as int)} · ${s.t('wd_limits')} ${_fmt(info['maxIqd'] as int)}', style: RxText.body(12, color: RxColors.muted))),
+          if (info['rate'] != 1000 && _amount > 0) ...[
+            const SizedBox(height: 8),
+            Center(child: Text('${s.t('buy_you_get')}: ${_fmt(_coins)}', style: RxText.body(14, color: _gold, weight: FontWeight.w800))),
+          ],
+          const SizedBox(height: RxSpace.xl),
+          RxButton(label: s.t('next'), onPressed: _amount > 0 ? _next : null),
+        ]);
+      case 2:
+        final number = '${m?['number'] ?? ''}';
+        final name = '${m?['name'] ?? ''}';
+        return ListView(padding: pad, children: [
+          _WalletHeader(m: m),
+          const SizedBox(height: RxSpace.xl),
+          Text(s.t('dp_send_exactly'), style: RxText.body(14, color: RxColors.muted)),
+          const SizedBox(height: 4),
+          CoinAmount(_amount, size: 34),
+          const SizedBox(height: RxSpace.l),
+          _CopyBox(label: s.t('dp_to_number'), value: number, mono: true),
+          const SizedBox(height: 10),
+          _CopyBox(label: s.t('dp_to_name'), value: name),
+          if ('${m?['note'] ?? ''}'.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('${m?['note']}', style: RxText.body(13, color: RxColors.muted)),
+          ],
+          const SizedBox(height: 14),
+          Panel(child: Text(s.t('dp_pay_hint'), style: RxText.body(13, color: RxColors.muted))),
+          const SizedBox(height: RxSpace.xl),
+          RxButton(label: s.t('dp_i_paid'), onPressed: _next),
+        ]);
+      case 3:
+        return ListView(padding: pad, children: [
+          _WalletHeader(m: m, amount: _amount),
+          const SizedBox(height: RxSpace.xl),
+          Text(s.t('buy_photo'), style: RxText.display(18)),
+          const SizedBox(height: 10),
+          GestureDetector(
+            onTap: _pick,
+            child: Container(
+              height: 190,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                color: const Color(0x0DFFFFFF),
+                border: Border.all(color: _photo == null ? const Color(0x33FFFFFF) : _green, width: 1.4),
+              ),
+              child: _photo == null
+                  ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      const Icon(Icons.add_photo_alternate_rounded, color: _gold, size: 44),
+                      const SizedBox(height: 8),
+                      Text(s.t('dp_tap_photo'), style: RxText.body(14, color: RxColors.muted)),
+                    ])
+                  : Image.memory(_photo!, fit: BoxFit.cover, width: double.infinity),
             ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            key: const ValueKey('dp_ref'),
+            controller: _ref,
+            keyboardType: TextInputType.text,
+            style: RxText.mono(16),
+            decoration: InputDecoration(labelText: s.t('buy_ref')),
+          ),
+          const SizedBox(height: 10),
+          TextField(controller: _payer, style: RxText.body(15), decoration: InputDecoration(labelText: s.t('buy_payer'))),
+          const SizedBox(height: RxSpace.xl),
+          RxButton(label: s.t('buy_send'), loading: _sending, onPressed: _send),
+        ]);
+      default:
+        final o = _sent ?? const {};
+        final st = '${o['status'] ?? 'pending'}';
+        final done = st == 'approved';
+        final bad = st == 'rejected';
+        final c = done ? _green : (bad ? RxColors.flare : _gold);
+        return ListView(padding: pad, children: [
+          const SizedBox(height: 30),
+          Center(
+            child: Container(
+              width: 110,
+              height: 110,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: c.withAlpha(30), border: Border.all(color: c, width: 2)),
+              child: done
+                  ? const Icon(Icons.check_rounded, color: _green, size: 60)
+                  : bad
+                      ? const Icon(Icons.close_rounded, color: RxColors.flare, size: 60)
+                      : const Padding(padding: EdgeInsets.all(34), child: CircularProgressIndicator(color: _gold, strokeWidth: 3)),
+            ),
+          ),
+          const SizedBox(height: 22),
+          Center(child: Text(s.t(done ? 'buy_status_approved' : (bad ? 'buy_status_rejected' : 'dp_waiting')), style: RxText.display(22, color: c))),
+          const SizedBox(height: 8),
+          Center(child: CoinAmount(((o['iqd'] ?? _amount) as num).toInt(), size: 24)),
+          const SizedBox(height: 8),
+          Center(child: Text(done ? s.t('dp_done_sub') : (bad ? '${o['note'] ?? ''}' : s.t('buy_sent_sub')), textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted))),
+          Center(child: Directionality(textDirection: TextDirection.ltr, child: Text('${o['id'] ?? ''}', style: RxText.mono(14, color: RxColors.muted)))),
+          const SizedBox(height: RxSpace.xl),
+          RxButton(
+            label: s.t(done || bad ? 'ok' : 'dp_back_wallet'),
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+        ]);
+    }
+  }
+
+  @override
+  void deactivate() {
+    _poll?.cancel();
+    super.deactivate();
+  }
+}
+
+/// Progress dots with the step's name.
+class _Steps extends StatelessWidget {
+  const _Steps({required this.step, required this.titles});
+  final int step;
+  final List<String> titles;
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(RxSpace.l, 0, RxSpace.l, 6),
+      child: Column(children: [
+        Row(children: [
+          for (var i = 1; i <= 3; i++) ...[
+            Expanded(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                height: 5,
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(3), color: i <= step ? _gold : const Color(0x22FFFFFF)),
+              ),
+            ),
+            if (i < 3) const SizedBox(width: 6),
+          ],
+        ]),
+        const SizedBox(height: 6),
+        Align(alignment: AlignmentDirectional.centerStart, child: Text('$step/3 · ${titles[step]}', style: RxText.body(12, color: RxColors.muted))),
+      ]),
+    );
+  }
+}
+
+/// One big card per wallet on the first page.
+class _WalletCard extends StatelessWidget {
+  const _WalletCard({super.key, required this.m, required this.onTap});
+  final Map<String, dynamic> m;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final ready = '${m['number'] ?? ''}'.isNotEmpty;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1B1B22), Color(0xFF111116)]),
+          border: Border.all(color: const Color(0x22FFFFFF)),
+        ),
+        child: Row(children: [
+          Container(
+            width: 58,
+            height: 58,
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+            child: _logos[m['id']] != null ? Image.asset(_logos[m['id']]!, fit: BoxFit.contain) : const Icon(Icons.payments_rounded, color: RxColors.ink),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${m['label']}', style: RxText.display(18)),
+              const SizedBox(height: 2),
+              Text(ready ? context.s.t('dp_tap_to_start') : context.s.t('buy_no_methods'), style: RxText.body(12.5, color: RxColors.muted)),
+            ]),
+          ),
+          Icon(Directionality.of(context) == TextDirection.rtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: RxColors.muted),
+        ]),
+      ),
+    );
+  }
+}
+
+class _WalletHeader extends StatelessWidget {
+  const _WalletHeader({required this.m, this.amount = 0});
+  final Map<String, dynamic>? m;
+  final int amount;
+  @override
+  Widget build(BuildContext context) {
+    final id = '${m?['id'] ?? ''}';
+    return Row(children: [
+      Container(
+        width: 44,
+        height: 44,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+        child: _logos[id] != null ? Image.asset(_logos[id]!, fit: BoxFit.contain) : const Icon(Icons.payments_rounded, color: RxColors.ink),
+      ),
+      const SizedBox(width: 12),
+      Expanded(child: Text('${m?['label'] ?? ''}', style: RxText.display(18))),
+      if (amount > 0) CoinAmount(amount, size: 18),
+    ]);
+  }
+}
+
+class _CopyBox extends StatelessWidget {
+  const _CopyBox({required this.label, required this.value, this.mono = false});
+  final String label;
+  final String value;
+  final bool mono;
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: const Color(0x10F5C451), border: Border.all(color: const Color(0x55F5C451))),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: RxText.body(12, color: RxColors.muted)),
+            const SizedBox(height: 2),
+            Directionality(
+              textDirection: mono ? TextDirection.ltr : Directionality.of(context),
+              child: Text(value, style: mono ? RxText.score(24) : RxText.display(19)),
+            ),
+          ]),
+        ),
+        IconButton(
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: value));
+            HapticFeedback.selectionClick();
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('copied'))));
+          },
+          icon: const Icon(Icons.copy_rounded, color: _gold),
+        ),
+      ]),
     );
   }
 }

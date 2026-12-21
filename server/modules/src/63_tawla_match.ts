@@ -147,6 +147,10 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     var m = messages[i];
     var seat = rxIndexOf(state.players, m.sender.userId);
     if (seat === -1) continue;
+    if (m.opCode === VOICE_OP) {
+      rxVoiceRelay(nk, dispatcher, m);
+      continue;
+    }
     if (m.opCode === TOP.EMOTE) {
       var em = rxParse(nk.binaryToString(m.data));
       var id = String(em.id || '');

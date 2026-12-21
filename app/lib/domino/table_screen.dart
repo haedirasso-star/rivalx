@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../widgets/game_audio.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
@@ -398,6 +399,8 @@ class _TopBar extends StatelessWidget {
         IconButton(onPressed: onBack, icon: const BackButtonIcon(), color: RxColors.bone),
         Text(s.t('game_domino'), style: RxText.display(18)),
         const Spacer(),
+        GameAudioBar(matchId: c is OnlineDomino ? (c as OnlineDomino).matchId : null),
+        const SizedBox(width: 6),
         if (v != null)
           _Pill(
             text: v.need > 1

@@ -13,6 +13,10 @@ if man.exists():
     s = man.read_text()
     if "android.permission.INTERNET" not in s:
         s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+    # voice chat between players (WebRTC)
+    for perm in ("RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "BLUETOOTH_CONNECT"):
+        if f"android.permission.{perm}" not in s:
+            s = s.replace("<application", f'<uses-permission android:name="android.permission.{perm}"/>\n    <application', 1)
     if "usesCleartextTraffic" not in s:
         s = s.replace("<application", '<application\n        android:usesCleartextTraffic="true"', 1)
     if "android:roundIcon" not in s:
@@ -40,6 +44,15 @@ if man.exists():
                 )
                 g.write_text(t)
             break
+    # WebRTC needs Android 7+ (API 24)
+    for name in ("app/build.gradle.kts", "app/build.gradle"):
+        g = ROOT / "android" / name
+        if g.exists():
+            t = g.read_text()
+            t = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", t)
+            t = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 24", t)
+            g.write_text(t)
+            break
     print("Android: manifest + icons")
 
 # iOS icons and display name
@@ -51,6 +64,8 @@ if ios.exists():
     p = plist.read_text()
     p = re.sub(r"(<key>CFBundleDisplayName</key>\s*<string>)[^<]*", r"\1RivalX", p)
     # picking the result screenshot from the photo library
+    if "NSMicrophoneUsageDescription" not in p:
+        p = p.replace("<dict>", "<dict>\n\t<key>NSMicrophoneUsageDescription</key>\n\t<string>RivalX uses the microphone so you can talk to your rival during a match.</string>", 1)
     if "NSPhotoLibraryUsageDescription" not in p:
         p = p.replace("<dict>", "<dict>\n\t<key>NSPhotoLibraryUsageDescription</key>\n\t<string>RivalX uses a screenshot of your match result as evidence.</string>", 1)
     plist.write_text(p)

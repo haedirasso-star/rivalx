@@ -10,7 +10,7 @@ var RX = {
     RAKE_PERCENT: 10, // platform fee burned from every pot (keeps the coin supply healthy)
     ALLOWED_STAKES: [0, 50, 100, 250, 500, 1000], // suggested amounts shown as buttons
     STAKE_MIN: 1, // a player may enter any whole amount in this range
-    STAKE_MAX: 1000,
+    STAKE_MAX: 10000000, // dinars; the player types any amount
     NEAR_STAKE_PERCENT: 25, // the server pairs stakes this close (and at least 5 UT apart)
     // Ludo realtime match
     LUDO_TICK_RATE: 5,
@@ -2593,6 +2593,10 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         var seat = rxIndexOf(state.players, m.sender.userId);
         if (seat === -1)
             continue;
+        if (m.opCode === VOICE_OP) {
+            rxVoiceRelay(nk, dispatcher, m);
+            continue;
+        }
         if (m.opCode === DOP.EMOTE) {
             var em = rxParse(nk.binaryToString(m.data));
             var id = String(em.id || '');
@@ -2875,6 +2879,10 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         var seat = rxIndexOf(state.players, m.sender.userId);
         if (seat === -1)
             continue;
+        if (m.opCode === VOICE_OP) {
+            rxVoiceRelay(nk, dispatcher, m);
+            continue;
+        }
         if (m.opCode === TOP.EMOTE) {
             var em = rxParse(nk.binaryToString(m.data));
             var id = String(em.id || '');
@@ -3163,6 +3171,10 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         var seat = rxIndexOf(state.players, m.sender.userId);
         if (seat === -1)
             continue;
+        if (m.opCode === VOICE_OP) {
+            rxVoiceRelay(nk, dispatcher, m);
+            continue;
+        }
         if (m.opCode === COP.EMOTE) {
             var em = rxParse(nk.binaryToString(m.data));
             var id = String(em.id || '');
@@ -3619,6 +3631,7 @@ function chView(ch, viewerId, admin) {
         status: ch.status,
         creator: { userId: ch.creatorId, username: ch.creatorName },
         opponent: ch.opponentId ? { userId: ch.opponentId, username: ch.opponentName } : null,
+        invite: ch.inviteId ? { userId: ch.inviteId, username: ch.inviteName || '' } : null,
         room: isPlayer && ch.status === 'live' && !ch.matchId ? { name: ch.roomName, password: ch.roomPassword } : null,
         matchId: isPlayer && ch.status === 'live' && ch.matchId ? ch.matchId : '',
         inApp: !!ch.matchId || rxIndexOf(CT_ENGINES, ch.game) !== -1,
@@ -3673,10 +3686,24 @@ function rpcChallengeCreate(ctx, logger, nk, payload) {
     }
     if (open >= 3)
         throw rxError(ERR.FAILED_PRECONDITION, 'you already have 3 active challenges');
+    // a private match for one player (picked by name or ID): only they see it and can accept
+    var inviteId = '';
+    var inviteName = '';
+    if (req.invite) {
+        var who = plFind(nk, String(req.invite));
+        if (!who)
+            throw rxError(ERR.NOT_FOUND, 'player not found');
+        if (who.userId === userId)
+            throw rxError(ERR.INVALID, 'you cannot challenge yourself');
+        inviteId = who.userId;
+        inviteName = who.username;
+    }
     var id = nk.uuidv4();
     var ch = {
         id: id,
         game: game,
+        inviteId: inviteId,
+        inviteName: inviteName,
         mode: picked.mode ? picked.mode.id : '',
         stake: stake,
         status: 'open',
@@ -3703,6 +3730,12 @@ function rpcChallengeCreate(ctx, logger, nk, payload) {
     catch (e) {
         throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
     }
+    if (inviteId) {
+        try {
+            nk.notificationSend(inviteId, 'challenge', { id: id, game: game, stake: stake, from: ch.creatorName, invite: true }, 110, userId, true);
+        }
+        catch (e) { }
+    }
     return JSON.stringify(chView(ch, userId, false));
 }
 function rpcChallengeList(ctx, logger, nk, payload) {
@@ -3719,8 +3752,11 @@ function rpcChallengeList(ctx, logger, nk, payload) {
             ch = chApply(nk, logger, ch, objs[i].version);
         }
         catch (e) { }
-        var mine = ch.creatorId === userId || ch.opponentId === userId;
+        var mine = ch.creatorId === userId || ch.opponentId === userId || ch.inviteId === userId;
         if (game && ch.game !== game)
+            continue;
+        // private matches are shown only to the two players
+        if (ch.inviteId && ch.inviteId !== userId && ch.creatorId !== userId)
             continue;
         if (filter === 'open' && ch.status !== 'open')
             continue;
@@ -3749,6 +3785,8 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
         throw rxError(ERR.FAILED_PRECONDITION, 'challenge is no longer open');
     if (ch.creatorId === userId)
         throw rxError(ERR.INVALID, 'you cannot accept your own challenge');
+    if (ch.inviteId && ch.inviteId !== userId)
+        throw rxError(ERR.PERMISSION, 'this match is for another player');
     rxRequireVerified(nk, userId);
     if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES)
         throw rxError(ERR.PERMISSION, 'trust score too low');
@@ -3835,6 +3873,8 @@ function rpcChallengeQuick(ctx, logger, nk, payload) {
         var c = objs[i].value;
         if (c.status !== 'open' || c.game !== game || (c.mode || '') !== mode)
             continue;
+        if (c.inviteId && c.inviteId !== userId)
+            continue; // private match for someone else
         if (c.creatorId === userId) {
             if (c.stake === stake)
                 return JSON.stringify({ matched: false, challenge: chView(c, userId, false) }); // already searching
@@ -5716,7 +5756,7 @@ function ctCheckChallenge(nk, gameId, modeId, stake) {
             break; // practice-only games (pure luck) are never played for money
         if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1))
             break;
-        // the game's amounts are suggestions; any whole amount 1-1000 is fine unless the game fixes them
+        // the game's amounts are suggestions; the player types any whole amount unless the game fixes them
         if (g.fixedStakes && g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1)
             throw rxError(ERR.INVALID, 'stake not allowed');
         if (stake < RX.STAKE_MIN)
@@ -6225,15 +6265,15 @@ var SL_ORDERS = 'rx_orders';
 var SL_REFS = 'rx_pay_refs';
 var SL_MAX_PENDING = 5;
 var SL_IMG_MAX = 320000;
+var SL_ALLOWED = ['zaincash', 'superqi', 'fib'];
 var SL_DEFAULT = {
     rate: 1000,
     minIqd: 10000,
     maxIqd: 5000000,
     methods: [
         { id: 'zaincash', label: 'زين كاش', kind: 'transfer', number: '', name: '', note: '', enabled: true },
-        { id: 'fib', label: 'FIB المصرف الأول', kind: 'transfer', number: '', name: '', note: '', enabled: true },
         { id: 'superqi', label: 'سوبر كي', kind: 'transfer', number: '', name: '', note: '', enabled: true },
-        { id: 'asiacell', label: 'رصيد آسيا سيل', kind: 'card', number: '', name: '', note: 'كارت شحن آسيا سيل', enabled: true },
+        { id: 'fib', label: 'FIB المصرف الأول', kind: 'transfer', number: '', name: '', note: '', enabled: true },
     ],
 };
 function slSettings(nk) {
@@ -6246,8 +6286,24 @@ function slSettings(nk) {
     catch (e) { }
     var methods = [];
     var given = (v['methods'] || SL_DEFAULT.methods);
-    for (var i = 0; i < given.length && i < 12; i++)
-        methods.push(slCleanMethod(given[i]));
+    // deposits use the same three wallets as withdrawals: Zain Cash, SuperQi, FIB (no top-up cards)
+    for (var i = 0; i < given.length && i < 12; i++) {
+        var cm = slCleanMethod(given[i]);
+        if (SL_ALLOWED.indexOf(cm.id) === -1 || cm.kind === 'card')
+            continue;
+        methods.push(cm);
+    }
+    for (var d = 0; d < SL_DEFAULT.methods.length; d++) {
+        var seen = false;
+        for (var k = 0; k < methods.length; k++)
+            if (methods[k].id === SL_DEFAULT.methods[d].id)
+                seen = true;
+        if (!seen)
+            methods.push(SL_DEFAULT.methods[d]);
+    }
+    methods.sort(function (a, b) {
+        return SL_ALLOWED.indexOf(a.id) - SL_ALLOWED.indexOf(b.id);
+    });
     return {
         rate: v['rate'] > 0 ? Math.floor(v['rate']) : SL_DEFAULT.rate,
         minIqd: v['minIqd'] > 0 ? Math.floor(v['minIqd']) : SL_DEFAULT.minIqd,
@@ -6538,8 +6594,24 @@ function rpcAdminSalesSettings(ctx, logger, nk, payload) {
         var s = req.set;
         var methods = [];
         var given = (s.methods || []);
-        for (var i = 0; i < given.length && i < 12; i++)
-            methods.push(slCleanMethod(given[i]));
+        // deposits use the same three wallets as withdrawals: Zain Cash, SuperQi, FIB (no top-up cards)
+        for (var i = 0; i < given.length && i < 12; i++) {
+            var cm = slCleanMethod(given[i]);
+            if (SL_ALLOWED.indexOf(cm.id) === -1 || cm.kind === 'card')
+                continue;
+            methods.push(cm);
+        }
+        for (var d = 0; d < SL_DEFAULT.methods.length; d++) {
+            var seen = false;
+            for (var k = 0; k < methods.length; k++)
+                if (methods[k].id === SL_DEFAULT.methods[d].id)
+                    seen = true;
+            if (!seen)
+                methods.push(SL_DEFAULT.methods[d]);
+        }
+        methods.sort(function (a, b) {
+            return SL_ALLOWED.indexOf(a.id) - SL_ALLOWED.indexOf(b.id);
+        });
         var next = {
             rate: Math.max(1, Math.min(1000000, Math.floor(Number(s.rate) || 0))),
             minIqd: Math.max(1000, Math.floor(Number(s.minIqd) || 0)),
@@ -7025,6 +7097,131 @@ function rpcAdminWithdrawSettings(ctx, logger, nk, payload) {
     }
     return JSON.stringify(wdSettings(nk));
 }
+// Finding a player to challenge: by name (username, starts with) or by ID (the 9-digit wallet
+// number shown in the wallet). Only what a public profile shows comes back.
+function plCard(nk, userId) {
+    try {
+        var acc = nk.accountGetId(userId);
+        if (!acc || !acc.user || acc.disableTime)
+            return null;
+        if (userId === RX.SYSTEM_USER)
+            return null;
+        return {
+            userId: userId,
+            username: acc.user.username,
+            displayName: acc.user.displayName || acc.user.username,
+            avatar: acc.user.avatarUrl || '',
+            online: !!acc.user.online,
+            walletId: wlEnsureId(nk, userId),
+            creator: wlIsCreator(nk, userId),
+        };
+    }
+    catch (e) {
+        return null;
+    }
+}
+// One player from a typed name or ID.
+function plFind(nk, q) {
+    var t = String(q || '').trim().replace(/^@/, '');
+    if (!t)
+        return null;
+    if (/^[0-9\s-]{9,11}$/.test(t)) {
+        var uid = wlUserOfId(nk, t);
+        if (uid) {
+            var c = plCard(nk, uid);
+            if (c)
+                return { userId: uid, username: c.username };
+        }
+    }
+    if (/^[0-9a-f-]{36}$/i.test(t)) {
+        var c2 = plCard(nk, t);
+        if (c2)
+            return { userId: t, username: c2.username };
+    }
+    var rows = nk.sqlQuery('SELECT id FROM users WHERE lower(username) = lower($1) AND disable_time = \'1970-01-01 00:00:00+00\' LIMIT 1', [t]);
+    if (rows.length) {
+        var c3 = plCard(nk, String(rows[0]['id']));
+        if (c3)
+            return { userId: c3.userId, username: c3.username };
+    }
+    return null;
+}
+function rpcPlayerSearch(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var q = String(rxParse(payload).q || '')
+        .trim()
+        .replace(/^@/, '')
+        .substr(0, 40);
+    var out = [];
+    var seen = {};
+    function add(id) {
+        if (seen[id] || id === userId || out.length >= 20)
+            return;
+        seen[id] = true;
+        var c = plCard(nk, id);
+        if (c)
+            out.push(c);
+    }
+    if (q.length < 2)
+        return JSON.stringify({ players: [] });
+    var digits = q.replace(/[\s-]/g, '');
+    if (/^[0-9]{9}$/.test(digits)) {
+        var byId = wlUserOfId(nk, digits);
+        if (byId)
+            add(byId);
+    }
+    var like = q.replace(/([%_\\])/g, '\\$1') + '%'; // a typed _ or % is a letter, not a wildcard
+    var rows = nk.sqlQuery("SELECT id FROM users WHERE id <> '00000000-0000-0000-0000-000000000000' AND disable_time = '1970-01-01 00:00:00+00' AND (lower(username) LIKE lower($1) OR lower(display_name) LIKE lower($1)) ORDER BY (lower(username) = lower($2)) DESC, edge_count DESC, username LIMIT 20", [like, q]);
+    for (var i = 0; i < rows.length; i++)
+        add(String(rows[i]['id']));
+    return JSON.stringify({ players: out });
+}
+// Voice between the players of a match.
+//
+// The sound itself goes phone to phone (WebRTC): our server never carries it. The server only
+//   1. passes the call setup messages between the players of the same match (op code 90), so
+//      nobody outside the match can join, and
+//   2. hands out relay settings: Cloudflare's free STUN always, and short-lived TURN passwords
+//      (for the networks that cannot connect directly) when RIVALX_CF_TURN_KEY_ID and
+//      RIVALX_CF_TURN_TOKEN are set. Cloudflare gives 1,000 GB of relay a month for free.
+var VOICE_OP = 90;
+function rxVoiceRelay(nk, dispatcher, m) {
+    var raw = nk.binaryToString(m.data);
+    if (raw.length > 16000)
+        return; // call setup is a few kilobytes
+    var body = rxParse(raw);
+    var t = String(body.t || '');
+    if (t !== 'hello' && t !== 'offer' && t !== 'answer' && t !== 'ice')
+        return;
+    body.from = m.sender.userId; // a player cannot pretend to be someone else
+    dispatcher.broadcastMessage(VOICE_OP, JSON.stringify(body), null, m.sender);
+}
+function rpcVoiceIce(ctx, logger, nk, payload) {
+    rxRequireUser(ctx);
+    var servers = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
+    var keyId = (ctx.env && ctx.env['RIVALX_CF_TURN_KEY_ID']) || '';
+    var token = (ctx.env && ctx.env['RIVALX_CF_TURN_TOKEN']) || '';
+    if (keyId && token) {
+        try {
+            var res = nk.httpRequest('https://rtc.live.cloudflare.com/v1/turn/keys/' + keyId + '/credentials/generate-ice-servers', 'post', { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, JSON.stringify({ ttl: 7200 }), 5000);
+            if (res.code >= 200 && res.code < 300) {
+                var got = JSON.parse(res.body);
+                if (got && got.iceServers) {
+                    var list = Array.isArray(got.iceServers) ? got.iceServers : [got.iceServers];
+                    if (list.length)
+                        servers = list;
+                }
+            }
+            else {
+                logger.warn('voice: TURN credentials failed: %d', res.code);
+            }
+        }
+        catch (e) {
+            logger.warn('voice: TURN credentials error');
+        }
+    }
+    return JSON.stringify({ iceServers: servers });
+}
 // Entry point. Nakama calls InitModule once when the server starts.
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
@@ -7066,6 +7263,8 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_sale_get', rpcAdminSaleGet);
     initializer.registerRpc('admin_sale_resolve', rpcAdminSaleResolve);
     initializer.registerRpc('admin_sales_settings', rpcAdminSalesSettings);
+    initializer.registerRpc('player_search', rpcPlayerSearch);
+    initializer.registerRpc('voice_ice', rpcVoiceIce);
     initializer.registerRpc('withdraw_info', rpcWithdrawInfo);
     initializer.registerRpc('withdraw_submit', rpcWithdrawSubmit);
     initializer.registerRpc('withdraw_mine', rpcWithdrawMine);

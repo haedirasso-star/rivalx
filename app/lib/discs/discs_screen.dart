@@ -51,7 +51,7 @@ class _TableGeom {
   Offset cup(bool mine) => mine ? Offset(play.right - w * 0.13, play.bottom - w * 0.16) : Offset(play.right - w * 0.13, play.top + w * 0.16);
 }
 
-/// Marboot against the computer.
+/// The dice game against the computer.
 class DiscsScreen extends StatefulWidget {
   const DiscsScreen({super.key, required this.need, required this.myName, required this.myAvatar, required this.botName});
   final int need;

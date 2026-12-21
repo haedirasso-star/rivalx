@@ -50,7 +50,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
     _load();
   }
 
-  // practice-only games (Marboot) are never played for money: a challenge starts on another game
+  // practice-only games (the dice game) are never played for money: a challenge starts on another game
   String? _playable(String? id) {
     if (id == null) return null;
     final g = AppScope.read(context).game(id);

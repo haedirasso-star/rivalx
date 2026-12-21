@@ -63,7 +63,8 @@ function pushSaveTokens(nk: nkruntime.Nakama, userId: string, tokens: string[], 
 function rpcPushRegister(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
   var token = String(rxParse(payload || '{}').token || '').trim();
-  if (!/^[A-Za-z0-9_:\-]{20,4096}$/.test(token)) throw rxError(ERR.INVALID, 'bad token');
+  // (the server regex engine allows repeats up to 1000)
+  if (token.length < 20 || token.length > 4096 || !/^[A-Za-z0-9_:\-]+$/.test(token)) throw rxError(ERR.INVALID, 'bad token');
   for (var a = 0; a < 3; a++) {
     var cur = pushTokens(nk, userId);
     var list = cur.tokens.filter(function (t) {

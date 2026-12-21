@@ -375,7 +375,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text(_resultSeat == 0 ? context.s.t('ds_you') : widget.botName, style: RxText.body(14, color: const Color(0xCCFFFFFF), weight: FontWeight.w800)),
                 const SizedBox(width: 8),
-                Text(_result!, style: RxText.display(22, color: _resultColor)),
+                Flexible(child: Text(_result!, textAlign: TextAlign.center, style: RxText.display(_result!.length > 12 ? 17 : 22, color: _resultColor))),
               ]),
             ),
           ),

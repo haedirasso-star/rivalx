@@ -78,7 +78,10 @@ jobs:
           echo "RX_HOST_USED=$RX_HOST" >> "$GITHUB_ENV"
           if [ -n "$RX_HOST" ]; then
             flutter build apk --release --build-name=0.2.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=RX_HOST=$RX_HOST --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY=$RX_KEY
+            # a small APK for modern (64-bit) phones: about a third of the size, downloads reliably
+            flutter build apk --release --split-per-abi --target-platform android-arm64 --build-name=0.2.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=RX_HOST=$RX_HOST --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY=$RX_KEY
           else
+            flutter build apk --release --split-per-abi --target-platform android-arm64 --build-name=0.2.${{ github.run_number }} --build-number=${{ github.run_number }}
             flutter build apk --release --build-name=0.2.${{ github.run_number }} --build-number=${{ github.run_number }}
           fi
       - uses: actions/upload-artifact@v4
@@ -97,5 +100,9 @@ jobs:
           "$ANDROID_HOME"/build-tools/*/aapt dump badging RivalX.apk | grep -m1 sdkVersion || true
           gh release view latest-android -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create latest-android -R "$GITHUB_REPOSITORY" --title "RivalX Android (latest build)" --notes "Built automatically from main." --prerelease
-          gh release upload latest-android RivalX.apk -R "$GITHUB_REPOSITORY" --clobber
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk RivalX-arm64.apk
+          ls -l RivalX.apk RivalX-arm64.apk
+          sha256sum RivalX.apk RivalX-arm64.apk
+          gh release upload latest-android RivalX.apk RivalX-arm64.apk -R "$GITHUB_REPOSITORY" --clobber
+          echo "::notice::Small (64-bit phones): https://github.com/$GITHUB_REPOSITORY/releases/download/latest-android/RivalX-arm64.apk"
           echo "::notice::Download: https://github.com/$GITHUB_REPOSITORY/releases/download/latest-android/RivalX.apk"

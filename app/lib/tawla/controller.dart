@@ -240,6 +240,11 @@ class OnlineTawla extends TawlaController {
     switch (d.opCode) {
       case 31:
         _names = [for (final n in (j['names'] as List? ?? const ['', ''])) '$n'];
+        // dinar games: the platform's players are marked as such
+        final bots = (j['bots'] as List?) ?? const [];
+        for (var i = 0; i < _names.length && i < bots.length; i++) {
+          if (bots[i] == true && !_names[i].startsWith('🤖')) _names[i] = '🤖 ${_names[i]}';
+        }
         _avatars = [for (final n in (j['avatars'] as List? ?? const ['', ''])) '$n'];
         _prize = (j['prize'] as num?)?.toInt() ?? 0;
         _connected = [for (final c in (j['connected'] as List? ?? const [true, true])) c == true];

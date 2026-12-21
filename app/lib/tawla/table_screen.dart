@@ -10,6 +10,7 @@ import '../core/theme.dart';
 import '../domino/controller.dart' show Emote, emoteIds, emoteGlyph;
 import '../domino/sfx.dart';
 import '../widgets/common.dart';
+import '../widgets/rematch.dart';
 import '../widgets/media.dart' show LiveDot;
 import 'board.dart';
 import 'controller.dart';
@@ -61,8 +62,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
     _emoteSub = c.emotes.listen(_onEmote);
     _clock = Timer.periodic(const Duration(milliseconds: 250), (_) => _tickClock());
     // the board is played sideways, full screen, like watching a film
-    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    GameOrientation.enter();
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeAutoRoll());
   }
 
@@ -83,8 +83,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
     _clock?.cancel();
     _bannerTimer?.cancel();
     _sfx.dispose();
-    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    GameOrientation.leave();
     super.dispose();
   }
 
@@ -641,11 +640,12 @@ class _Result extends StatelessWidget {
     final won = r.won == true;
     final refunded = r.won == null;
     final reason = r.reason == 'finished' || r.reason.isEmpty ? '' : s.t('dom_reason_${r.reason}');
+    final rematch = c is OnlineTawla && !(c.view?.spectator ?? false) ? RematchPanel(game: 'tawla', matchId: (c as OnlineTawla).matchId, stake: r.stake) : null;
     return Container(
       color: const Color(0xCC000000),
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(28),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      child: ResultLayout(
+        panel: rematch,
+        info: Column(mainAxisSize: MainAxisSize.min, children: [
         TweenAnimationBuilder<double>(
           tween: Tween(begin: 0.4, end: 1),
           duration: const Duration(milliseconds: 600),
@@ -662,8 +662,9 @@ class _Result extends StatelessWidget {
         ],
         const SizedBox(height: 26),
         if (!c.online && onPlayAgain != null) ...[RxButton(label: s.t('dom_play_again'), onPressed: onPlayAgain), const SizedBox(height: 10)],
-        RxButton(label: s.t('dom_back'), secondary: true, onPressed: () => Navigator.of(context).pop()),
+        if (rematch == null) RxButton(label: s.t('dom_back'), secondary: true, onPressed: () => Navigator.of(context).pop()),
       ]),
+      ),
     );
   }
 }

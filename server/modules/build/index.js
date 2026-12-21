@@ -3885,6 +3885,13 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
             throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
         throw rxError(ERR.ABORTED, 'challenge changed, try again');
     }
+    if (ch.matchId) {
+        // remembered so "play again" can find the challenge after the match is gone
+        try {
+            nk.storageWrite([{ collection: 'rx_match_ch', key: ch.matchId.substr(0, 120), userId: RX.SYSTEM_USER, value: { id: ch.id }, permissionRead: 0, permissionWrite: 0 }]);
+        }
+        catch (e) { }
+    }
     try {
         // tell the waiting player their opponent is here
         nk.notificationSend(ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game, stake: ch.stake, matchId: ch.matchId || '' }, 120, null, true);
@@ -4114,6 +4121,43 @@ function rpcEvidenceGet(ctx, logger, nk, payload) {
         throw rxError(ERR.INVALID, 'userId must be a player');
     var r = nk.storageRead([{ collection: EV_COLLECTION, key: ch.id + '_' + of, userId: RX.SYSTEM_USER }]);
     return JSON.stringify({ data: r.length ? r[0].value.data : '' });
+}
+// "Play again" after a match: the same rival at the amount the player picks. A person gets a
+// private invite to accept; the platform's player answers at once (same rules as quick_bot).
+function rpcChallengeRematch(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var req = rxParse(payload || '{}');
+    var key = String(req.matchId || '').substr(0, 120);
+    var link = key ? nk.storageRead([{ collection: 'rx_match_ch', key: key, userId: RX.SYSTEM_USER }]) : [];
+    if (!link.length)
+        throw rxError(ERR.NOT_FOUND, 'match not found');
+    var old = chLoad(nk, String(link[0].value['id'])).ch;
+    if (old.creatorId !== userId && old.opponentId !== userId)
+        throw rxError(ERR.PERMISSION, 'not a player in this match');
+    var other = old.creatorId === userId ? old.opponentId : old.creatorId;
+    var stake = req.stake === undefined ? old.stake : parseInt(req.stake, 10);
+    if (req.fresh === true) {
+        // a new rival: the usual search, same game and match type
+        return rpcChallengeQuick(ctx, logger, nk, JSON.stringify({ game: old.game, mode: old.mode || '', stake: stake }));
+    }
+    if (botIsBot(nk, other)) {
+        var open = JSON.parse(rpcChallengeCreate(ctx, logger, nk, JSON.stringify({ game: old.game, mode: old.mode || '', stake: stake })));
+        var botCh = chLoad(nk, open.id);
+        if (stake === 0) {
+            // free: no need to wait for a person again
+            botCh.ch.createdAt = Date.now() - BOT_WAIT_MS - 1;
+            chSave(nk, botCh.ch, botCh.version);
+        }
+        try {
+            return rpcQuickBot(ctx, logger, nk, JSON.stringify({ id: open.id, platform: stake > 0 }));
+        }
+        catch (e) {
+            // no platform player free now: the challenge stays open for anyone
+            return JSON.stringify({ matched: false, challenge: chView(chLoad(nk, open.id).ch, userId, false), botBusy: true });
+        }
+    }
+    var inv = JSON.parse(rpcChallengeCreate(ctx, logger, nk, JSON.stringify({ game: old.game, mode: old.mode || '', stake: stake, invite: other })));
+    return JSON.stringify({ matched: false, challenge: inv, invited: true });
 }
 // Accounts, profile, daily reward, wallet history and leaderboards.
 function rxAfterAuthEmail(ctx, logger, nk, data, request) {
@@ -7449,9 +7493,9 @@ function ptView(nk, userId) {
     var r = ptRead(nk, userId);
     return { need: ptExempt(nk, userId) ? 0 : r.need, total: r.total, factor: PT_FACTOR };
 }
-// Owner/admin: see or clear one player's play-through.
+// Treasurer/owner: see or clear one player's play-through.
 function rpcAdminPlaythrough(ctx, logger, nk, payload) {
-    rxRequireRole(ctx, nk, 'admin');
+    rxRequireRole(ctx, nk, 'treasurer');
     var req = rxParse(payload || '{}');
     var userId = String(req.userId || '');
     if (!userId)
@@ -8129,6 +8173,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_profit', rpcAdminProfit);
     initializer.registerRpc('admin_playthrough', rpcAdminPlaythrough);
     initializer.registerRpc('quick_bot', rpcQuickBot);
+    initializer.registerRpc('challenge_rematch', rpcChallengeRematch);
     initializer.registerRpc('bot_offer', rpcBotOffer);
     initializer.registerRpc('admin_bots', rpcAdminBots);
     initializer.registerRpc('admin_live', rpcAdminLive);

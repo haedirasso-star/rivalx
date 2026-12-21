@@ -34,7 +34,6 @@ class _GameScreenState extends State<GameScreen> {
   bool _busy = false;
   List<Map<String, dynamic>> _open = [];
   List<Map<String, dynamic>> _live = [];
-  List<Map<String, dynamic>> _top = [];
 
   @override
   void initState() {
@@ -49,20 +48,18 @@ class _GameScreenState extends State<GameScreen> {
       final app = AppScope.read(context);
       final res = await app.rpc('challenge_list', {'filter': 'open', 'game': widget.gameId});
       final live = await loadLive(app, game: widget.gameId);
-      final top = await loadTop(app, game: widget.gameId);
       if (!mounted) return;
       setState(() {
         _open = (res['challenges'] as List).cast<Map<String, dynamic>>().where((c) => c['isMine'] != true).toList();
         _live = live;
-        _top = top;
       });
     } catch (_) {}
   }
 
-  Future<void> _create(GameInfo g) async {
+  Future<void> _create(GameInfo g, {bool free = false}) async {
     final app = AppScope.read(context);
-    final stake = _stake ?? 1000;
-    if (stake < 1) {
+    final stake = free ? 0 : (_stake ?? 1000);
+    if (stake < 1 && !free) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('stake_type_hint'))));
       return;
     }
@@ -304,11 +301,6 @@ class _GameScreenState extends State<GameScreen> {
                     ),
                 ],
                 const SizedBox(height: RxSpace.xl),
-                if (!practice && _top.isNotEmpty) ...[
-                  SectionLabel(s.t('top_week')),
-                  TopPlayers(players: _top),
-                  const SizedBox(height: RxSpace.xl),
-                ],
 
                 if (steps.isNotEmpty) ...[
                   const SizedBox(height: RxSpace.xl),
@@ -400,7 +392,19 @@ class _GameScreenState extends State<GameScreen> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(s.t('warning_false'), maxLines: 2, overflow: TextOverflow.ellipsis, style: RxText.body(11, color: RxColors.muted)),
               const SizedBox(height: 8),
-              RxButton(label: _rival != null ? '${s.t('invite_send')} · ${fmtIqd(stake)}' : '${s.t('start_challenge')} · ${fmtIqd(stake)}', loading: _busy, onPressed: () => _create(g)),
+              Row(children: [
+                // free games: no dinars, a person or (after a short wait) a platform player
+                if (const ['tawla', 'domino', 'cards51'].contains(g.id)) ...[
+                  SizedBox(
+                    width: 118,
+                    child: RxButton(key: const ValueKey('play_free'), label: s.t('play_free'), secondary: true, icon: Icons.sports_esports_rounded, onPressed: _busy ? null : () => _create(g, free: true)),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: RxButton(label: _rival != null ? '${s.t('invite_send')} · ${fmtIqd(stake)}' : '${s.t('start_challenge')} · ${fmtIqd(stake)}', loading: _busy, onPressed: () => _create(g)),
+                ),
+              ]),
             ]),
           ),
         ),

@@ -318,7 +318,18 @@ void showError(BuildContext context, Object error) {
       askToSignIn(context);
       return;
     }
-    final code = RegExp(r'w_[a-z_]+').firstMatch(m)?.group(0);
+    // play-through not done yet: say how much is left
+    final pt = RegExp(r'pt_need:(\d+)').firstMatch(m);
+    if (pt != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${s.t('pt_need')} ${fmtIqd(int.parse(pt.group(1)!))}')));
+      return;
+    }
+    final bm = RegExp(r'bot_max:(\d+)').firstMatch(m);
+    if (bm != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${s.t('bot_max')} ${fmtIqd(int.parse(bm.group(1)!))}')));
+      return;
+    }
+    final code = RegExp(r'(w|bot)_[a-z_]+').firstMatch(m)?.group(0);
     if (code != null && s.t(code) != code) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t(code))));
       return;
@@ -484,4 +495,59 @@ class _VerifiedPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_VerifiedPainter old) => false;
+}
+
+/// What is still to be played before the player may withdraw or send (play-through 1.1x).
+class PlayThroughCard extends StatelessWidget {
+  const PlayThroughCard({super.key, required this.info});
+  final Map? info;
+  @override
+  Widget build(BuildContext context) {
+    final need = ((info?['need'] ?? 0) as num).toInt();
+    if (need <= 0) return const SizedBox.shrink();
+    final total = ((info?['total'] ?? need) as num).toInt();
+    final done = total <= 0 ? 0.0 : ((total - need) / total).clamp(0.0, 1.0);
+    final s = context.s;
+    return Container(
+      margin: const EdgeInsets.only(top: RxSpace.l),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: const Color(0x14F6C453), border: Border.all(color: const Color(0x66F6C453))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Icon(Icons.lock_clock_rounded, color: RxColors.gold, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(s.t('pt_need'), style: RxText.body(13, weight: FontWeight.w800))),
+          CoinAmount(need, size: 15, color: RxColors.gold),
+        ]),
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(value: done, minHeight: 7, backgroundColor: const Color(0x22FFFFFF), color: RxColors.gold),
+        ),
+        const SizedBox(height: 8),
+        Text(s.t('pt_note'), style: RxText.body(11.5, color: RxColors.muted)),
+      ]),
+    );
+  }
+}
+
+/// Every game table is played sideways, full screen. Counts open tables so that going from one
+/// game straight into the next (play again) never flips the phone back upright in between.
+class GameOrientation {
+  static int _open = 0;
+
+  static void enter() {
+    _open++;
+    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  static void leave() {
+    _open = _open > 0 ? _open - 1 : 0;
+    Future.delayed(const Duration(milliseconds: 350), () {
+      if (_open > 0) return;
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    });
+  }
 }

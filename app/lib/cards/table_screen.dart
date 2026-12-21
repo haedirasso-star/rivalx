@@ -10,6 +10,7 @@ import '../core/theme.dart';
 import '../domino/controller.dart' show Emote, emoteIds, emoteGlyph;
 import '../domino/sfx.dart';
 import '../widgets/common.dart';
+import '../widgets/rematch.dart';
 import '../widgets/media.dart' show LiveDot;
 import 'card_face.dart';
 import 'controller.dart';
@@ -61,11 +62,13 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
     _emoteSub = c.emotes.listen(_onEmote);
     _errSub = c.errors.listen(_onError);
     _clock = Timer.periodic(const Duration(milliseconds: 250), (_) => _tickClock());
+    GameOrientation.enter();
     WidgetsBinding.instance.addPostFrameCallback((_) => _onChange());
   }
 
   @override
   void dispose() {
+    GameOrientation.leave();
     c.removeListener(_onChange);
     _emoteSub?.cancel();
     _errSub?.cancel();
@@ -401,34 +404,56 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
             ),
           ),
           SafeArea(
-            child: Column(children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
-                child: Row(children: [
-                  IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxColors.bone),
-                  Text(v == null ? s.t('game_cards51') : (v.isKonkan ? s.t('cd_konkan_name') : s.t('cd_51_name')), style: RxText.display(20)),
-                  const Spacer(),
-                  GameAudioBar(matchId: c is OnlineCards ? (c as OnlineCards).matchId : null),
-                  const SizedBox(width: 6),
-                  if (v != null)
-                    _Pill(
-                      text: v.need > 1 ? '${s.t('tw_game')} ${v.gameNo} · ${v.wins[0]}-${v.wins[1]}' : '${s.t('cd_round')} ${v.roundNo}',
-                      color: RxColors.bone,
-                    ),
-                  const SizedBox(width: 6),
-                  _Pill(text: c.online ? '${s.t('prize')} ${c.prize}' : s.t('dom_practice'), color: c.online ? RxColors.flare : RxColors.win),
-                ]),
-              ),
-              if (v != null) _Strip(c: c, seat: v.other, view: v),
-              Expanded(
-                child: v == null
-                    ? Center(child: Text(s.t('dom_waiting'), style: RxText.body(15, weight: FontWeight.w700)))
-                    : Padding(padding: const EdgeInsets.fromLTRB(8, 2, 8, 4), child: _table(v)),
-              ),
-              if (v != null) _handArea(v),
-              if (v != null) _bottomBar(v),
-              const SizedBox(height: 6),
-            ]),
+            child: LayoutBuilder(builder: (context, box) {
+              final title = Text(v == null ? s.t('game_cards51') : (v.isKonkan ? s.t('cd_konkan_name') : s.t('cd_51_name')), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(box.maxWidth > box.maxHeight ? 17 : 20));
+              final pills = <Widget>[
+                if (v != null) _Pill(text: v.need > 1 ? '${s.t('tw_game')} ${v.gameNo} · ${v.wins[0]}-${v.wins[1]}' : '${s.t('cd_round')} ${v.roundNo}', color: RxColors.bone),
+                _Pill(text: c.online ? '${s.t('prize')} ${c.prize}' : s.t('dom_practice'), color: c.online ? RxColors.flare : RxColors.win),
+              ];
+              final table = v == null
+                  ? Center(child: Text(s.t('dom_waiting'), style: RxText.body(15, weight: FontWeight.w700)))
+                  : Padding(padding: const EdgeInsets.fromLTRB(8, 2, 8, 4), child: _table(v));
+              if (box.maxWidth > box.maxHeight) {
+                // sideways: the table and the hand (one row) in the middle, players and buttons on the side
+                final side = (box.maxWidth * 0.28).clamp(240.0, 310.0);
+                return Row(children: [
+                  Expanded(child: Column(children: [Expanded(child: table), if (v != null) _handArea(v, oneRow: true)])),
+                  SizedBox(
+                    width: side,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Row(children: [
+                        IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxColors.bone),
+                        Expanded(child: title),
+                        GameAudioBar(matchId: c is OnlineCards ? (c as OnlineCards).matchId : null),
+                      ]),
+                      Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Wrap(spacing: 6, runSpacing: 4, children: pills)),
+                      if (v != null) _Strip(c: c, seat: v.other, view: v),
+                      const Spacer(),
+                      if (v != null) _bottomBar(v, compact: true),
+                      const SizedBox(height: 8),
+                    ]),
+                  ),
+                ]);
+              }
+              return Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
+                  child: Row(children: [
+                    IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxColors.bone),
+                    Flexible(child: title),
+                    const Spacer(),
+                    GameAudioBar(matchId: c is OnlineCards ? (c as OnlineCards).matchId : null),
+                    const SizedBox(width: 6),
+                    ...[for (final p in pills) Padding(padding: const EdgeInsetsDirectional.only(start: 6), child: p)],
+                  ]),
+                ),
+                if (v != null) _Strip(c: c, seat: v.other, view: v),
+                Expanded(child: table),
+                if (v != null) _handArea(v),
+                if (v != null) _bottomBar(v),
+                const SizedBox(height: 6),
+              ]);
+            }),
           ),
           if (v != null && v.spectator)
             Positioned(top: MediaQuery.of(context).padding.top + 8, left: 0, right: 0, child: IgnorePointer(child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(14)), child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), Text('${context.s.t('watching')} · ${v.watchers}', style: RxText.body(12, weight: FontWeight.w800))]))))),
@@ -557,7 +582,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
     });
   }
 
-  Widget _handArea(CardView v) {
+  Widget _handArea(CardView v, {bool oneRow = false}) {
     final staged = _staged.expand((g) => g).toSet();
     final shown = [for (final id in _order) if (!staged.contains(id)) id];
     // cards that already form melds get a small mark, as a guide
@@ -590,11 +615,11 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
         ),
       LayoutBuilder(builder: (context, box) {
         final n = shown.length;
-        final perRow = math.max(1, (n / 2).ceil());
-        final w = math.min(74.0, (box.maxWidth - 16) / (1 + (perRow - 1) * 0.8));
-        final step = w * 0.8;
+        final perRow = oneRow ? math.max(1, n) : math.max(1, (n / 2).ceil());
+        final w = math.min(oneRow ? 66.0 : 74.0, (box.maxWidth - 16) / (1 + (perRow - 1) * (oneRow ? 0.62 : 0.8)));
+        final step = w * (oneRow ? 0.62 : 0.8);
         final h = w * 1.4;
-        final rowGap = h * 0.62;
+        final rowGap = oneRow ? 0.0 : h * 0.62;
         final rows = [shown.take(perRow).toList(), shown.skip(perRow).toList()];
         final children = <Widget>[];
         for (var r = 0; r < 2; r++) {
@@ -670,7 +695,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
   static const _groupColors = [Color(0xFF4ADE80), Color(0xFF60A5FA), Color(0xFFF59E0B), Color(0xFFE879F9), Color(0xFF22D3EE)];
 
   /// My picture, reactions, sort, and the one big action button for the moment.
-  Widget _bottomBar(CardView v) {
+  Widget _bottomBar(CardView v, {bool compact = false}) {
     final s = context.s;
     final sel = _selOrdered;
     String label;
@@ -725,6 +750,44 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
     final me = v.seat;
     final d = c.deadline;
     final progress = v.myTurn && d != null ? (d.difference(DateTime.now()).inMilliseconds / c.turnTotal.inMilliseconds).clamp(0.0, 1.0) : 0.0;
+    final avatar = SizedBox(
+      width: 54,
+      height: 54,
+      child: Stack(alignment: Alignment.center, children: [
+        if (v.myTurn)
+          SizedBox(
+            width: 54,
+            height: 54,
+            child: d == null
+                ? const CircularProgressIndicator(strokeWidth: 3, color: RxColors.gold)
+                : CircularProgressIndicator(value: progress, strokeWidth: 3.5, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxColors.gold),
+          ),
+        Avatar(name: c.names[me], avatar: c.avatars[me], size: 44, ring: Colors.transparent),
+      ]),
+    );
+    if (compact) {
+      // sideways side panel: me and my buttons, then the big action button under them
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            avatar,
+            const SizedBox(width: 6),
+            _RoundBtn(child: const Icon(Icons.add_reaction_outlined, size: 20, color: RxColors.bone), onTap: _pickEmote),
+            const SizedBox(width: 6),
+            _RoundBtn(child: const Icon(Icons.auto_awesome_motion_rounded, size: 20, color: RxColors.bone), onTap: _arrange),
+            if (_staged.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              _RoundBtn(child: const Icon(Icons.close_rounded, size: 20, color: RxColors.bone), onTap: () => setState(_staged.clear)),
+            ],
+            const Spacer(),
+            _ScoreBox(score: v.scores[0]),
+          ]),
+          const SizedBox(height: 8),
+          _GoldButton(label: label, onTap: action, hot: hot),
+        ]),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 2, 14, 0),
       child: Row(children: [
@@ -1279,11 +1342,12 @@ class _Result extends StatelessWidget {
     final won = r.won == true;
     final refunded = r.won == null;
     final reason = r.reason == 'finished' || r.reason.isEmpty ? '' : s.t('dom_reason_${r.reason}');
+    final rematch = c is OnlineCards && !(c.view?.spectator ?? false) ? RematchPanel(game: 'cards51', matchId: (c as OnlineCards).matchId, stake: r.stake) : null;
     return Container(
       color: const Color(0xCC000000),
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(28),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      child: ResultLayout(
+        panel: rematch,
+        info: Column(mainAxisSize: MainAxisSize.min, children: [
         TweenAnimationBuilder<double>(
           tween: Tween(begin: 0.4, end: 1),
           duration: const Duration(milliseconds: 600),
@@ -1302,8 +1366,9 @@ class _Result extends StatelessWidget {
         ],
         const SizedBox(height: 26),
         if (!c.online && onPlayAgain != null) ...[RxButton(label: s.t('dom_play_again'), onPressed: onPlayAgain), const SizedBox(height: 10)],
-        RxButton(label: s.t('dom_back'), secondary: true, onPressed: () => Navigator.of(context).pop()),
+        if (rematch == null) RxButton(label: s.t('dom_back'), secondary: true, onPressed: () => Navigator.of(context).pop()),
       ]),
+      ),
     );
   }
 }

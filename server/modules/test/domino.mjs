@@ -128,4 +128,13 @@ sa.close();
 sb.close();
 
 // Nobody shows up for the second player: the one who came wins after the join window.
+// play again: the same rival gets a private invite at the amount picked
+const again = await rpc(A, 'challenge_rematch', { matchId: chA.matchId, stake: 50 });
+assert.strictEqual(again.invited, true);
+assert.strictEqual(again.challenge.stake, 50);
+assert.strictEqual(again.challenge.invite.username, 'db_' + tag);
+assert.match((await call(B, 'challenge_rematch', { matchId: 'nope' })).body.message, /match not found/);
+await rpc(A, 'challenge_cancel', { id: again.challenge.id });
+ok('play again sends the same rival an invite at the new amount');
+
 passed('domino checks');

@@ -89,9 +89,9 @@ function ptView(nk: nkruntime.Nakama, userId: string): { [k: string]: any } {
   return { need: ptExempt(nk, userId) ? 0 : r.need, total: r.total, factor: PT_FACTOR };
 }
 
-// Owner/admin: see or clear one player's play-through.
+// Treasurer/owner: see or clear one player's play-through.
 function rpcAdminPlaythrough(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
-  rxRequireRole(ctx, nk, 'admin');
+  rxRequireRole(ctx, nk, 'treasurer');
   var req = rxParse(payload || '{}');
   var userId = String(req.userId || '');
   if (!userId) throw rxError(ERR.INVALID, 'userId required');

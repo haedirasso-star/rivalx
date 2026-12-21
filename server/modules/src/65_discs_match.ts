@@ -4,8 +4,8 @@ function dsRand(nk: nkruntime.Nakama): (n: number) => number {
   };
 }
 
-// Server-authoritative dice game (النرد) between two players, free games only. The server throws
-// the dice, runs the turn clock and handles disconnects, then settles the (free) challenge.
+// Server-authoritative dice game (النرد) between two players, free or for dinars. The server throws
+// the dice, runs the turn clock and handles disconnects, then settles the challenge.
 
 var DSL = {
   TICK_RATE: 5,

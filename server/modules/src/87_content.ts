@@ -98,10 +98,10 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
       ],
     },
     {
-      id: 'discs3', name_ar: 'النرد', name_en: 'Dice', type: 'realtime', enabled: true, practice_only: true,
+      id: 'discs3', name_ar: 'النرد', name_en: 'Dice', type: 'realtime', enabled: true,
       icon: CT_IMG + 'discs3/icon.png', poster: CT_IMG + 'discs3/poster.jpg', banner: CT_IMG + 'discs3/background.jpg',
       modes: [ctMode('single', 'جولة واحدة', 'One round', 2), ctMode('bo3_2', 'أفضل من 3', 'Best of 3', 2)],
-      stakes: [50],
+      stakes: [50, 100, 250, 500, 1000],
       description_ar: 'لعبة زار عراقية على طاولة خشب طويلة بينك وبين خصمك: ثلاثة أقراص في الوسط، ترمي الزار من الكوب وكل رمية قد تسحب لك قرصاً أو تعطيه لخصمك. من يجمع الأقراص الثلاثة يربح.',
       description_en: 'An Iraqi dice game across a long wooden table: three discs in the middle, you throw the dice from the cup and every throw can pull a disc to you or give one away. Hold all three to win.',
       steps_ar: [
@@ -186,7 +186,7 @@ function ctCheckChallenge(nk: nkruntime.Nakama, gameId: string, modeId: string, 
     var g = games[i];
     if (g.id !== gameId) continue;
     if (!g.enabled) break;
-    // pure-luck games (the dice game) are played online for free only, never for dinars
+    // practice-only games are never challenges (the dice game is played for dinars too, person vs person)
     if (g.practice_only && (stake !== 0 || rxIndexOf(CT_ENGINES, g.id) === -1)) throw rxError(ERR.INVALID, 'free_only');
     if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1)) break;
     // the game's amounts are suggestions; the player types any whole amount unless the game fixes them
@@ -231,6 +231,11 @@ function ctLoad(nk: nkruntime.Nakama): { value: { [k: string]: any }; version: s
         have = true;
         // the game became playable inside the app: take the new definition, keep on/off
         if (games[h].type !== 'realtime' && def.type === 'realtime') games[h] = rxMergeOn(def, games[h].enabled !== false);
+        // the dice game was free only when it was saved: it is played for dinars now
+        if (def.id === 'discs3' && games[h].practice_only) {
+          delete games[h].practice_only;
+          if (!games[h].stakes || games[h].stakes.length < 2) games[h].stakes = def.stakes;
+        }
       }
       if (!have) {
         if (def.type === 'realtime') games.unshift(def);

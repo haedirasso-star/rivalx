@@ -80,6 +80,12 @@ assert.match((await call(A, 'quick_bot', { id: q.challenge.id })).body.message, 
 const big = await rpc(A, 'challenge_quick', { game: 'tawla', mode: 'single', stake: 500 });
 assert.match((await call(A, 'quick_bot', { id: big.challenge.id, platform: true })).body.message, /bot_max:300/);
 await rpc(A, 'challenge_cancel', { id: big.challenge.id });
+// the dice game is pure luck: the platform's players never play it for dinars
+const dice = await rpc(A, 'challenge_quick', { game: 'discs3', mode: 'single', stake: 100 });
+assert.match((await call(A, 'quick_bot', { id: dice.challenge.id, platform: true })).body.message, /bot_game/);
+const offer = await rpc(A, 'bot_offer', {});
+assert(offer.games.includes('discs3') && !offer.moneyGames.includes('discs3'), 'dice: platform players for free games only');
+await rpc(A, 'challenge_cancel', { id: dice.challenge.id });
 const bankBefore = await rpc(T, 'bank_status');
 const mb = await rpc(A, 'quick_bot', { id: q.challenge.id, platform: true });
 assert.strictEqual(mb.matched, true);

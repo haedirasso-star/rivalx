@@ -11,8 +11,8 @@ class GameInfo {
   /// Played inside RivalX against the computer or a real player (the server referees).
   bool get inApp => raw['type'] == 'realtime' && (id == 'domino' || id == 'tawla' || id == 'cards51' || id == 'discs3');
 
-  /// Only for fun against the computer: no UT challenge (a game of pure luck).
-  bool get practiceOnly => raw['practice_only'] == true || id == 'discs3';
+  /// Only for fun against the computer: no challenge.
+  bool get practiceOnly => raw['practice_only'] == true;
 
   /// Promo video (mp4) and the photo gallery set in the control panel.
   String get video => raw['video'] as String? ?? '';
@@ -79,7 +79,7 @@ Map<String, dynamic> _builtin(String id, String ar, String en) => {
     };
 
 final builtinGames = [
-  GameInfo({..._builtin('discs3', 'النرد', 'Dice'), 'type': 'realtime', 'practice_only': true, 'modes': [
+  GameInfo({..._builtin('discs3', 'النرد', 'Dice'), 'type': 'realtime', 'modes': [
     {'id': 'single', 'name_ar': 'جولة واحدة', 'name_en': 'One round', 'players': 2},
     {'id': 'bo3_2', 'name_ar': 'أفضل من 3', 'name_en': 'Best of 3', 'players': 2},
   ]}),

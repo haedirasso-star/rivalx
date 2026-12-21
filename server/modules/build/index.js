@@ -1933,7 +1933,7 @@ function cdView(st, seat) {
 // three discs pulled between two players; each throw of two dice can win or lose discs.
 //   3-3, 5-5, 6-6 +2 · 5-6 +1 · 1-1, 2-2, 4-4 -2 · 1-2 -1 · else nothing.
 // A throw that wins discs gives a free throw. Holding all three wins the round.
-// Played online for free only (pure luck: never for dinars).
+// Played online for free or for dinars, person vs person (the platform's players only play it free).
 function dsDiscsFor(a, b) {
     var lo = Math.min(a, b), hi = Math.max(a, b);
     if (lo === hi && (lo === 3 || lo === 5 || lo === 6))
@@ -3518,8 +3518,8 @@ function dsRand(nk) {
         return rxRandomInt(nk, 0, n - 1);
     };
 }
-// Server-authoritative dice game (النرد) between two players, free games only. The server throws
-// the dice, runs the turn clock and handles disconnects, then settles the (free) challenge.
+// Server-authoritative dice game (النرد) between two players, free or for dinars. The server throws
+// the dice, runs the turn clock and handles disconnects, then settles the challenge.
 var DSL = {
     TICK_RATE: 5,
     JOIN_TIMEOUT_MS: 60000,
@@ -6392,10 +6392,10 @@ var CONTENT_DEFAULT = {
             ],
         },
         {
-            id: 'discs3', name_ar: 'النرد', name_en: 'Dice', type: 'realtime', enabled: true, practice_only: true,
+            id: 'discs3', name_ar: 'النرد', name_en: 'Dice', type: 'realtime', enabled: true,
             icon: CT_IMG + 'discs3/icon.png', poster: CT_IMG + 'discs3/poster.jpg', banner: CT_IMG + 'discs3/background.jpg',
             modes: [ctMode('single', 'جولة واحدة', 'One round', 2), ctMode('bo3_2', 'أفضل من 3', 'Best of 3', 2)],
-            stakes: [50],
+            stakes: [50, 100, 250, 500, 1000],
             description_ar: 'لعبة زار عراقية على طاولة خشب طويلة بينك وبين خصمك: ثلاثة أقراص في الوسط، ترمي الزار من الكوب وكل رمية قد تسحب لك قرصاً أو تعطيه لخصمك. من يجمع الأقراص الثلاثة يربح.',
             description_en: 'An Iraqi dice game across a long wooden table: three discs in the middle, you throw the dice from the cup and every throw can pull a disc to you or give one away. Hold all three to win.',
             steps_ar: [
@@ -6463,7 +6463,7 @@ function ctCheckChallenge(nk, gameId, modeId, stake) {
             continue;
         if (!g.enabled)
             break;
-        // pure-luck games (the dice game) are played online for free only, never for dinars
+        // practice-only games are never challenges (the dice game is played for dinars too, person vs person)
         if (g.practice_only && (stake !== 0 || rxIndexOf(CT_ENGINES, g.id) === -1))
             throw rxError(ERR.INVALID, 'free_only');
         if (g.type !== 'challenge' && !(g.type === 'realtime' && rxIndexOf(CT_ENGINES, g.id) !== -1))
@@ -6522,6 +6522,12 @@ function ctLoad(nk) {
                 // the game became playable inside the app: take the new definition, keep on/off
                 if (games[h].type !== 'realtime' && def.type === 'realtime')
                     games[h] = rxMergeOn(def, games[h].enabled !== false);
+                // the dice game was free only when it was saved: it is played for dinars now
+                if (def.id === 'discs3' && games[h].practice_only) {
+                    delete games[h].practice_only;
+                    if (!games[h].stakes || games[h].stakes.length < 2)
+                        games[h].stakes = def.stakes;
+                }
             }
             if (!have) {
                 if (def.type === 'realtime')
@@ -8111,6 +8117,15 @@ function rpcAdminPlaythrough(ctx, logger, nk, payload) {
 var BOT_COLLECTION = 'rx_bots';
 var BOT_PREFIX = 'rxbot_';
 var BOT_GAMES = ['tawla', 'domino', 'cards51', 'discs3'];
+// pure luck: the platform's players never play these for dinars (only free)
+var BOT_FREE_ONLY = ['discs3'];
+function botMoneyGames() {
+    var out = [];
+    for (var i = 0; i < BOT_GAMES.length; i++)
+        if (rxIndexOf(BOT_FREE_ONLY, BOT_GAMES[i]) === -1)
+            out.push(BOT_GAMES[i]);
+    return out;
+}
 var BOT_WAIT_MS = 15000; // how long a player waits for a person before a bot may come
 var BOT_NAMES = [
     'حيدر_البصري', 'علي_الكربلائي', 'مصطفى_بغداد', 'أبو_زينب', 'سجاد_النجفي', 'حسين_الحلي', 'محمد_الموصلي', 'كرار_الكوت',
@@ -8491,6 +8506,8 @@ function rpcQuickBot(ctx, logger, nk, payload) {
     if (ch.stake === 0 && !cfg.free)
         throw rxError(ERR.FAILED_PRECONDITION, 'bot_off');
     if (ch.stake > 0) {
+        if (rxIndexOf(BOT_FREE_ONLY, ch.game) !== -1)
+            throw rxError(ERR.FAILED_PRECONDITION, 'bot_game');
         if (!cfg.money)
             throw rxError(ERR.FAILED_PRECONDITION, 'bot_off');
         if (req.platform !== true)
@@ -8534,7 +8551,7 @@ function rpcQuickBot(ctx, logger, nk, payload) {
 function rpcBotOffer(ctx, logger, nk, payload) {
     rxRequireUser(ctx);
     var cfg = botConfig(nk);
-    return JSON.stringify({ free: cfg.enabled && cfg.free, money: cfg.enabled && cfg.money, maxStake: cfg.maxStake, waitMs: BOT_WAIT_MS, games: BOT_GAMES });
+    return JSON.stringify({ free: cfg.enabled && cfg.free, money: cfg.enabled && cfg.money, maxStake: cfg.maxStake, waitMs: BOT_WAIT_MS, games: BOT_GAMES, moneyGames: botMoneyGames() });
 }
 // Owner: settings, the bots and today's results; take their dinars back to the reserve.
 function rpcAdminBots(ctx, logger, nk, payload) {

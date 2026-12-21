@@ -440,7 +440,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
                     Text(s.t('dom_reason_${_over!['reason']}'), textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted)),
                   ],
                 ]),
-                panel: RematchPanel(game: 'discs3', matchId: widget.online!.matchId, stake: 0, freeOnly: true),
+                panel: RematchPanel(game: 'discs3', matchId: widget.online!.matchId, stake: (_over!['stake'] as num? ?? 0).toInt()),
               ),
             ),
           ),

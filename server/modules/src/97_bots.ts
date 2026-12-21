@@ -11,6 +11,14 @@
 var BOT_COLLECTION = 'rx_bots';
 var BOT_PREFIX = 'rxbot_';
 var BOT_GAMES = ['tawla', 'domino', 'cards51', 'discs3'];
+// pure luck: the platform's players never play these for dinars (only free)
+var BOT_FREE_ONLY = ['discs3'];
+
+function botMoneyGames(): string[] {
+  var out: string[] = [];
+  for (var i = 0; i < BOT_GAMES.length; i++) if (rxIndexOf(BOT_FREE_ONLY, BOT_GAMES[i]) === -1) out.push(BOT_GAMES[i]);
+  return out;
+}
 var BOT_WAIT_MS = 15000; // how long a player waits for a person before a bot may come
 
 var BOT_NAMES = [
@@ -369,6 +377,7 @@ function rpcQuickBot(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrun
   if (!cfg.enabled) throw rxError(ERR.FAILED_PRECONDITION, 'bot_off');
   if (ch.stake === 0 && !cfg.free) throw rxError(ERR.FAILED_PRECONDITION, 'bot_off');
   if (ch.stake > 0) {
+    if (rxIndexOf(BOT_FREE_ONLY, ch.game) !== -1) throw rxError(ERR.FAILED_PRECONDITION, 'bot_game');
     if (!cfg.money) throw rxError(ERR.FAILED_PRECONDITION, 'bot_off');
     if (req.platform !== true) throw rxError(ERR.FAILED_PRECONDITION, 'bot_choose');
     if (ch.stake > cfg.maxStake) throw rxError(ERR.FAILED_PRECONDITION, 'bot_max:' + cfg.maxStake);
@@ -405,7 +414,7 @@ function rpcQuickBot(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrun
 function rpcBotOffer(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   rxRequireUser(ctx);
   var cfg = botConfig(nk);
-  return JSON.stringify({ free: cfg.enabled && cfg.free, money: cfg.enabled && cfg.money, maxStake: cfg.maxStake, waitMs: BOT_WAIT_MS, games: BOT_GAMES });
+  return JSON.stringify({ free: cfg.enabled && cfg.free, money: cfg.enabled && cfg.money, maxStake: cfg.maxStake, waitMs: BOT_WAIT_MS, games: BOT_GAMES, moneyGames: botMoneyGames() });
 }
 
 // Owner: settings, the bots and today's results; take their dinars back to the reserve.

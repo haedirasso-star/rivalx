@@ -2,7 +2,7 @@
 // three discs pulled between two players; each throw of two dice can win or lose discs.
 //   3-3, 5-5, 6-6 +2 · 5-6 +1 · 1-1, 2-2, 4-4 -2 · 1-2 -1 · else nothing.
 // A throw that wins discs gives a free throw. Holding all three wins the round.
-// Played online for free only (pure luck: never for dinars).
+// Played online for free or for dinars, person vs person (the platform's players only play it free).
 
 interface DiscsState {
   need: number;

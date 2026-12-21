@@ -88,7 +88,11 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
   }
 
   int get _waitMs => ((_offer?['waitMs'] ?? 15000) as num).toInt();
-  bool get _gameHasBots => ((_offer?['games'] ?? const []) as List).contains(widget.game);
+  // dinar games: only the games the platform's players play for dinars (never the dice game)
+  bool get _gameHasBots {
+    final list = (widget.stake > 0 ? (_offer?['moneyGames'] ?? _offer?['games']) : _offer?['games']) as List? ?? const [];
+    return list.contains(widget.game);
+  }
 
   /// Free game: after the wait, a platform player comes by itself. Dinar game: only when the
   /// player taps "play the platform".

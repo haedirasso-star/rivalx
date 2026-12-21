@@ -98,7 +98,7 @@ var CONTENT_DEFAULT: { [k: string]: any } = {
       ],
     },
     {
-      id: 'discs3', name_ar: 'مربوط', name_en: 'Marboot', type: 'realtime', enabled: true, practice_only: true,
+      id: 'discs3', name_ar: 'النرد', name_en: 'Dice', type: 'realtime', enabled: true, practice_only: true,
       icon: CT_IMG + 'discs3/icon.png', poster: CT_IMG + 'discs3/poster.jpg', banner: CT_IMG + 'discs3/background.jpg',
       modes: [ctMode('single', 'جولة واحدة', 'One round', 2), ctMode('bo3_2', 'أفضل من 3', 'Best of 3', 2)],
       stakes: [50],

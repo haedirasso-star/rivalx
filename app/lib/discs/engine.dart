@@ -1,4 +1,4 @@
-// Marboot (مربوط): a dice game for two across a long wooden table. Three discs start in the
+// The dice game (لعبة النرد, once called Marboot): a dice game for two across a long wooden table. Three discs start in the
 // middle; they show a single score pulled between the two players. Turns alternate, one throw
 // of two dice each:
 //   3-3, 5-5, 6-6   the thrower wins 2 discs

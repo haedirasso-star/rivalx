@@ -15,6 +15,8 @@ class Strings {
 
   static const _all = <String, Map<String, String>>{
     'ar': {
+      'ds_rule_free': 'أي رمية تربح أقراصاً (3-3، 5-5، 6-6، 5-6) تعطيك رمية مجانية. غيرها ينتقل الدور للخصم.',
+      'mb_free_throw': 'رمية مجانية! ارمِ مرة أخرى',
       'sp_open_section': 'مواعيد المباريات والتشكيلات والترتيب وتنبيهات الأهداف',
       'sp_no_table': 'لا يوجد جدول ترتيب لهذه البطولة',
       'sp_pts': 'نقاط',
@@ -262,7 +264,7 @@ class Strings {
       'dispute_help_sub': 'افتح التحدي واضغط "نزاع" مع صورة النتيجة ليحكم الفريق',
       'mb_plus': 'زائد',
       'mb_minus': 'ناقص',
-      'mb_tap_cup': 'اضغط على الكوب لترمي الزار',
+      'mb_tap_cup': 'اضغط على يدك لترمي الزار',
       'balance_word': 'الرصيد',
       'cd_draw_btn': "اسحب ورقة",
       'cd_wait_turn': "دور خصمك",
@@ -672,6 +674,9 @@ class Strings {
       'r_correction': 'تصحيح',
     },
     'en': {
+      'ds_rule_free': 'A throw that wins discs (3-3, 5-5, 6-6, 5-6) gives you a free throw. Anything else passes the turn.',
+      'mb_tap_cup': 'Tap your hand to throw',
+      'mb_free_throw': 'Free throw! Throw again',
       'sp_open_section': 'Fixtures, line-ups, tables and goal alerts',
       'sp_no_table': 'No table for this competition',
       'sp_pts': 'Pts',

@@ -6,6 +6,8 @@
 //   1-1, 2-2, 4-4   the thrower loses 2 (the opponent wins 2)
 //   1-2             the thrower loses 1 (the opponent wins 1)
 //   anything else   nothing happens
+// A throw that wins discs (3-3, 5-5, 6-6, 5-6) earns a free throw: the same player throws
+// again. Any other throw passes the turn to the opponent.
 // Whoever pulls all three discs to their side wins the round. A match is one round or best of
 // three.
 
@@ -43,6 +45,7 @@ class DiscsEngine {
   int roundWinner = -1;
   int winner = -1;
   int moves = 0;
+  bool extra = false; // the last throw won discs: the same player throws again
 
   /// Where each disc is: -1 the middle, 0 or 1 a player's side. Discs 0.. go to seat 0 first,
   /// discs ..2 to seat 1 first, so each disc slides the short way.
@@ -62,6 +65,7 @@ class DiscsEngine {
   String roll(int p) {
     if (phase != 'roll') return 'not_now';
     if (turn != p) return 'not_your_turn';
+    extra = false;
     final a = _rnd.nextInt(6) + 1, b = _rnd.nextInt(6) + 1;
     dice = [a, b];
     lastSeat = p;
@@ -84,7 +88,8 @@ class DiscsEngine {
         phase = 'round_over';
       }
     } else {
-      turn = 1 - p;
+      extra = g > 0;
+      turn = extra ? p : 1 - p;
     }
     return '';
   }

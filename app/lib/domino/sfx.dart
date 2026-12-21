@@ -22,8 +22,15 @@ class DominoSfx {
     }
   }
 
+  int _clack = 0;
+
   void play(String name, {double volume = 1}) {
     if (!enabled || _players.isEmpty) return;
+    // three slightly different knocks, so a bouncing pair of dice never sounds like a loop
+    if (name == 'tw_clack') {
+      _clack = (_clack + 1) % 3;
+      if (_clack > 0) name = 'tw_clack${_clack + 1}';
+    }
     final p = _players[_next];
     _next = (_next + 1) % _players.length;
     final v = (volume * DominoSfx.volume).clamp(0.0, 1.0);

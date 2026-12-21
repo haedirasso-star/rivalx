@@ -12,6 +12,7 @@ import '../domino/sfx.dart';
 import '../tawla/board.dart' show DieFace;
 import '../widgets/common.dart';
 import '../widgets/dice3d.dart';
+import '../widgets/dice_hand.dart';
 import 'engine.dart';
 
 Future<void> openDiscsPractice(BuildContext context, {required int level, required int need}) async {
@@ -73,7 +74,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   int _resultSeat = 0;
   Color _resultColor = RxColors.bone;
   Timer? _botTimer;
-  late final AnimationController _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+  late final AnimationController _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 950));
   late final AnimationController _idle = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat(reverse: true);
 
   @override
@@ -121,7 +122,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
       _shaker = p;
     });
     if (p == 0) HapticFeedback.mediumImpact();
-    _sfx.play('tw_cup');
+    _sfx.play('tw_shake');
     await _shake.forward(from: 0);
     if (!mounted) return;
     _e.roll(p);
@@ -170,6 +171,16 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     if (_e.phase == 'round_over' || _e.phase == 'match_over') {
       _sfx.play(_e.roundWinner == 0 ? 'win' : 'lose');
       HapticFeedback.heavyImpact();
+    } else if (_e.extra) {
+      // a winning throw: the same player throws again
+      setState(() {
+        _resultSeat = p;
+        _result = s.t('mb_free_throw');
+        _resultColor = const Color(0xFFF5C451);
+      });
+      HapticFeedback.mediumImpact();
+      await Future.delayed(const Duration(milliseconds: 700));
+      if (!mounted) return;
     }
     _busy = false;
     setState(() {});
@@ -203,6 +214,8 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
             const _RuleRow(pairs: [[1, 1], [2, 2], [4, 4]], text: '−2', color: Color(0xFFFF6B5A)),
             const _RuleRow(pairs: [[1, 2]], text: '−1', color: Color(0xFFFF6B5A)),
             const SizedBox(height: 8),
+            Text(s.t('ds_rule_free'), style: RxText.body(13.5, color: const Color(0xFFF5C451), weight: FontWeight.w800)),
+            const SizedBox(height: 6),
             Text(s.t('ds_rule_win'), style: RxText.body(14, weight: FontWeight.w700)),
           ]),
         ),
@@ -327,22 +340,11 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
             animation: Listenable.merge([_shake, _idle]),
             builder: (_, __) {
               final shaking = _shaker == seat && _shake.isAnimating;
-              final t = _shake.value;
-              final wob = shaking ? math.sin(t * math.pi * 2 * 11) * 0.32 * (0.6 + 0.4 * math.sin(t * math.pi)) : 0.0;
-              final hop = shaking ? -math.sin(t * math.pi * 2 * 11).abs() * cw * 0.08 : 0.0;
-              final tip = _tipped == seat ? (mine ? -1.25 : 1.25) : 0.0;
               final glow = mine && myTurn ? 0.35 + _idle.value * 0.65 : 0.0;
-              return Transform.translate(
-                offset: Offset(0, hop),
-                child: Transform.rotate(
-                  angle: wob + tip,
-                  alignment: Alignment.bottomCenter,
-                  child: SizedBox(
-                    width: cw,
-                    height: cw * 1.3,
-                    child: CustomPaint(painter: _CupPainter(glow: glow, flip: !mine)),
-                  ),
-                ),
+              return SizedBox(
+                width: cw,
+                height: cw * 1.3,
+                child: DiceHand(shake: shaking ? _shake.value : 0, open: _tipped == seat, flip: !mine, glow: glow),
               );
             },
           ),
@@ -535,69 +537,6 @@ class _TablePainter extends CustomPainter {
   bool shouldRepaint(_TablePainter old) => old.g.w != g.w || old.g.h != g.h;
 }
 
-/// A translucent plastic dice cup, seen from above and a little in front.
-class _CupPainter extends CustomPainter {
-  _CupPainter({required this.glow, required this.flip});
-  final double glow;
-  final bool flip;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    if (flip) {
-      canvas.translate(0, h);
-      canvas.scale(1, -1);
-    }
-    final topY = h * 0.18, botY = h * 0.94;
-    final topW = w * 0.98, botW = w * 0.74;
-    final body = Path()
-      ..moveTo((w - topW) / 2, topY)
-      ..lineTo((w + topW) / 2, topY)
-      ..lineTo((w + botW) / 2, botY)
-      ..quadraticBezierTo(w / 2, botY + h * 0.07, (w - botW) / 2, botY)
-      ..close();
-    canvas.drawOval(Rect.fromCenter(center: Offset(w * 0.56, botY + h * 0.03), width: botW * 1.2, height: h * 0.14), Paint()
-      ..color = const Color(0x88000000)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
-    if (glow > 0) {
-      canvas.drawPath(body, Paint()
-        ..color = RxColors.gold.withAlpha((glow * 150).round())
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12));
-    }
-    canvas.drawPath(
-      body,
-      Paint()..shader = const LinearGradient(colors: [Color(0xE6A3121E), Color(0xF2D8323E), Color(0xE6A3121E), Color(0xF27E0B15)], stops: [0, 0.35, 0.7, 1]).createShader(Offset.zero & size),
-    );
-    for (var k = 1; k < 6; k++) {
-      final t = k / 6;
-      final x1 = (w - topW) / 2 + topW * t, x2 = (w - botW) / 2 + botW * t;
-      canvas.drawLine(Offset(x1, topY + h * 0.06), Offset(x2, botY - h * 0.03), Paint()
-        ..strokeWidth = 1
-        ..color = const Color(0x33FFFFFF));
-    }
-    canvas.drawPath(
-      Path()
-        ..moveTo((w - topW) / 2 + topW * 0.16, topY + h * 0.05)
-        ..lineTo((w - topW) / 2 + topW * 0.26, topY + h * 0.05)
-        ..lineTo((w - botW) / 2 + botW * 0.26, botY - h * 0.06)
-        ..lineTo((w - botW) / 2 + botW * 0.18, botY - h * 0.06)
-        ..close(),
-      Paint()..color = const Color(0x55FFFFFF),
-    );
-    final mouth = Rect.fromCenter(center: Offset(w / 2, topY), width: topW, height: h * 0.2);
-    canvas.drawOval(mouth, Paint()..shader = const RadialGradient(colors: [Color(0xFF2A0306), Color(0xFF5A0A12)]).createShader(mouth));
-    canvas.drawOval(mouth, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.035
-      ..color = const Color(0xFFE0505C));
-    canvas.drawArc(mouth.deflate(1), math.pi * 1.1, math.pi * 0.5, false, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.02
-      ..color = const Color(0x99FFFFFF));
-  }
-
-  @override
-  bool shouldRepaint(_CupPainter old) => old.glow != glow || old.flip != flip;
-}
 
 /// A disc like a tawla checker: ivory with turned rings and a gold rim.
 class _Disc extends StatelessWidget {

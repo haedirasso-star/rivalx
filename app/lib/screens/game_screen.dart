@@ -410,11 +410,10 @@ class _GameScreenState extends State<GameScreen> {
 }
 
 class _Pick extends StatelessWidget {
-  const _Pick({required this.label, required this.active, required this.onTap, this.sub, this.mono = false});
+  const _Pick({required this.label, required this.active, required this.onTap, this.sub});
   final String label;
   final String? sub;
   final bool active;
-  final bool mono;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
@@ -433,7 +432,7 @@ class _Pick extends StatelessWidget {
           border: Border.all(color: active ? RxColors.bone : RxColors.line),
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(label, style: mono ? RxText.mono(15, color: color) : RxText.body(14, color: color, weight: FontWeight.w700)),
+          Text(label, style: RxText.body(14, color: color, weight: FontWeight.w700)),
           if (sub != null) Text(sub!, style: RxText.body(11, color: active ? fade(RxColors.ink, 0.6) : RxColors.muted)),
         ]),
       ),

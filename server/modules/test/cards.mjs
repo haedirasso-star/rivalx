@@ -119,7 +119,7 @@ const t0 = Date.now();
 while (!over && Date.now() - t0 < 420000) await new Promise((r) => setTimeout(r, 250));
 assert(over, 'match finished');
 assert.strictEqual(over.reason, 'finished');
-assert.strictEqual(over.prize, 180);
+assert.strictEqual(over.prize, 190);
 assert(!peeked, 'a hand is never sent to the other player during play');
 assert(errs.length <= 1, 'only the cheating action may be rejected: ' + errs.join(','));
 if (errs.length) assert(/not_your_turn|not_now/.test(errs[0]), 'the out-of-turn draw was refused: ' + errs[0]);
@@ -128,12 +128,12 @@ ok(`a full Konkan match to 101 over the network (${actions} actions, ${over.game
 const winner = over.winnerSeat === 0 ? A : B;
 const loser = winner === A ? B : A;
 await new Promise((r) => setTimeout(r, 300));
-assert.strictEqual((await rpc(winner, 'profile_get')).coins, 580);
+assert.strictEqual((await rpc(winner, 'profile_get')).coins, 590);
 assert.strictEqual((await rpc(loser, 'profile_get')).coins, 400);
 const bankAfter = await rpc(T, 'bank_status');
 assert.strictEqual(bankAfter.balanced, true);
-assert.strictEqual(bankAfter.feesTotal - bankBefore.feesTotal, 20);
-ok('the winner got 180 UT, the fee went to the reserve; the bank still balances');
+assert.strictEqual(bankAfter.feesTotal - bankBefore.feesTotal, 10);
+ok('the winner got 190, the fee went to the profits; the bank still balances');
 sa.close();
 sb.close();
 

@@ -10,7 +10,7 @@ import 'common.dart';
 
 /// The entry, typed by hand: any whole amount of dinars, with a few quick picks and the prize.
 class StakeField extends StatefulWidget {
-  const StakeField({super.key, required this.value, required this.onChanged, this.fee = 10});
+  const StakeField({super.key, required this.value, required this.onChanged, this.fee = 5});
   final int value;
   final ValueChanged<int> onChanged;
   final int fee;

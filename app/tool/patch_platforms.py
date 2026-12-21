@@ -44,13 +44,35 @@ if man.exists():
                 )
                 g.write_text(t)
             break
-    # WebRTC needs Android 7+ (API 24)
+    # Android 6+ (API 23, what WebRTC needs). Release builds are signed with one fixed key from
+    # android/key.properties (written by the build workflow), so a new build installs over the
+    # old one instead of "App not installed".
     for name in ("app/build.gradle.kts", "app/build.gradle"):
         g = ROOT / "android" / name
         if g.exists():
             t = g.read_text()
-            t = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", t)
-            t = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 24", t)
+            t = re.sub(r"minSdk\s*=\s*(flutter\.minSdkVersion|\d+)", "minSdk = 23", t)
+            t = re.sub(r"minSdkVersion\s+(flutter\.minSdkVersion|\d+)", "minSdkVersion 23", t)
+            if name.endswith(".kts") and "rxRelease" not in t:
+                t = "import java.util.Properties\nimport java.io.FileInputStream\n" + t
+                t = t.replace("android {", """val rxKeys = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) load(FileInputStream(f))
+}
+
+android {
+    signingConfigs {
+        create("rxRelease") {
+            if (rxKeys.getProperty("storeFile") != null) {
+                storeFile = file(rxKeys.getProperty("storeFile"))
+                storePassword = rxKeys.getProperty("storePassword")
+                keyAlias = rxKeys.getProperty("keyAlias")
+                keyPassword = rxKeys.getProperty("keyPassword")
+            }
+        }
+    }""", 1)
+                t = t.replace('signingConfig = signingConfigs.getByName("debug")',
+                              'signingConfig = if (rxKeys.getProperty("storeFile") != null) signingConfigs.getByName("rxRelease") else signingConfigs.getByName("debug")')
             g.write_text(t)
             break
     print("Android: manifest + icons")

@@ -106,7 +106,7 @@ const t0 = Date.now();
 while (!over && Date.now() - t0 < 90000) await new Promise((r) => setTimeout(r, 200));
 assert(over, 'match finished');
 assert.strictEqual(over.reason, 'finished');
-assert.strictEqual(over.prize, 180);
+assert.strictEqual(over.prize, 190);
 assert.strictEqual(errs.length, 1, 'only the cheating move was rejected: ' + errs.join(','));
 assert(/not_your_turn|not_in_hand/.test(errs[0]), 'the cheating move was refused: ' + errs[0]);
 assert.strictEqual(sawOtherHand, false, 'the other hand is never sent during play');
@@ -115,15 +115,15 @@ ok(`a full round played over the network (${moves} turns); cheating move refused
 const winner = over.winnerSeat === 0 ? A : B; // seat 0 = challenge creator (A)
 const loser = winner === A ? B : A;
 await new Promise((r) => setTimeout(r, 300));
-assert.strictEqual((await rpc(winner, 'profile_get')).coins, 580);
+assert.strictEqual((await rpc(winner, 'profile_get')).coins, 590);
 assert.strictEqual((await rpc(loser, 'profile_get')).coins, 400);
 const ch = await rpc(A, 'challenge_get', { id: chA.id });
 assert.strictEqual(ch.status, 'resolved');
 assert.strictEqual(ch.winnerId, winner.userId);
 const bankAfter = await rpc(T, 'bank_status');
 assert.strictEqual(bankAfter.balanced, true);
-assert.strictEqual(bankAfter.feesTotal - bankBefore.feesTotal, 20);
-ok('the winner got 180 UT from escrow, the 20 UT fee went to the reserve; the bank still balances');
+assert.strictEqual(bankAfter.feesTotal - bankBefore.feesTotal, 10);
+ok('the winner got 190 from escrow, the 10 fee went to the profits; the bank still balances');
 sa.close();
 sb.close();
 

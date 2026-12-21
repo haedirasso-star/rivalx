@@ -9,7 +9,7 @@ const req = (p) => p + '-' + tag + '-' + Math.random().toString(36).slice(2, 7);
 
 async function balanced(label) {
   const b = await rpc(O, 'bank_status');
-  assert.strictEqual(b.balanced, true, `${label}: supply ${b.supply} != reserve ${b.reserve} + escrow ${b.escrow} + players ${b.circulating}`);
+  assert.strictEqual(b.balanced, true, `${label}: ${JSON.stringify(b)}`);
   return b;
 }
 
@@ -45,9 +45,9 @@ await rpc(P, 'challenge_report', { id: ch.id, winner: 'me' });
 const fees0 = (await rpc(O, 'bank_status')).feesTotal;
 await rpc(Q, 'challenge_report', { id: ch.id, winner: 'opponent' });
 b = await balanced('after settle');
-assert.strictEqual(b.feesTotal, fees0 + 20);
-assert.strictEqual((await rpc(P, 'profile_get')).coins, 300 - 100 + 180);
-ok('challenge: stakes held in escrow, winner gets 180, the 20 fee returns to the reserve; still balanced');
+assert.strictEqual(b.feesTotal, fees0 + 10);
+assert.strictEqual((await rpc(P, 'profile_get')).coins, 300 - 100 + 190);
+ok('challenge: stakes held in escrow, winner gets 190, the 10 fee goes to the profits; still balanced');
 
 const big = await call(O, 'treasury_grant', { userId: P.userId, amount: 100000, kind: 'gift', note: 'too much?', requestId: req('big') });
 const st = await rpc(O, 'bank_status');
@@ -187,4 +187,16 @@ for (const k of ['mint', 'gift', 'distributor_gift', 'ban', 'unban', 'staff', 'c
 ok('every action is in the audit log: mint, gifts, streamer gifts, bans, staff, content');
 
 await balanced('end');
+// the commission sits in the owner's profits wallet, apart from the budget; taking it out
+// leaves the supply, and the equation still holds
+const pr = await rpc(O, 'admin_profit', {});
+assert(pr.profit >= 10 && pr.today >= 10 && pr.feePercent === 5, JSON.stringify(pr));
+const s0 = (await rpc(O, 'bank_status')).supply;
+const pr2 = await rpc(O, 'admin_profit', { take: 5, note: 'test' });
+assert.strictEqual(pr2.profit, pr.profit - 5);
+assert.strictEqual(pr2.supply, s0 - 5);
+assert.strictEqual(pr2.balanced, true);
+assert.notStrictEqual((await call(P, 'admin_profit', {})).status, 200, 'only the owner sees the profits');
+ok('5% commission goes to the profits wallet; the owner sees today and takes it out; still balanced');
+
 passed('bank and control-panel checks');

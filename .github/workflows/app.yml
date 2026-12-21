@@ -32,6 +32,31 @@ jobs:
           if [ ! -d android ]; then flutter create . --org app.rivalx --project-name rivalx --platforms android,ios; fi
           rm -f test/widget_test.dart
           python3 tool/patch_platforms.py
+      - name: Signing key (one fixed key, so updates install over the old app)
+        # Uses the ANDROID_KEYSTORE secret (base64 of a .jks) when set; otherwise a key kept in the
+        # Actions cache, made once.
+        id: key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p ~/.rxkey
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > ~/.rxkey/rivalx.jks; echo "source=secret" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/cache@v4
+        if: steps.key.outputs.source != 'secret'
+        with:
+          path: ~/.rxkey
+          key: rivalx-signing-key-v1
+      - name: Write key.properties
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'rivalx-release' }}
+        run: |
+          if [ ! -s ~/.rxkey/rivalx.jks ]; then
+            keytool -genkeypair -v -keystore ~/.rxkey/rivalx.jks -alias rivalx -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=RivalX, O=RivalX, C=IQ"
+          fi
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=rivalx\nkeyPassword=%s\n' "$HOME/.rxkey/rivalx.jks" "$KS_PASS" "$KS_PASS" > android/key.properties
+          keytool -list -v -keystore ~/.rxkey/rivalx.jks -storepass "$KS_PASS" | grep -m1 SHA256 || true
       - run: flutter pub get
       - name: Static analysis
         run: flutter analyze --no-fatal-infos
@@ -67,6 +92,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk RivalX.apk
+          # check: signed with our key, and the lowest Android it installs on
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs RivalX.apk | grep -m1 "SHA-256" || true
+          "$ANDROID_HOME"/build-tools/*/aapt dump badging RivalX.apk | grep -m1 sdkVersion || true
           gh release view latest-android -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create latest-android -R "$GITHUB_REPOSITORY" --title "RivalX Android (latest build)" --notes "Built automatically from main." --prerelease
           gh release upload latest-android RivalX.apk -R "$GITHUB_REPOSITORY" --clobber

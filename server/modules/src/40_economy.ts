@@ -8,12 +8,19 @@
 // RESERVE and ESCROW are keys of the system account's wallet; players hold "coins" in their own.
 // Every movement is one atomic multi-wallet update with a ledger entry on each side, so at any moment:
 //
-//   supply = reserve + escrow + payout + (sum of every player's balance)
+//   supply = reserve + escrow + payout + profit + (sum of every player's balance)
+//
+// The budget is real money: the owner mints what they hold (supply), sells it to players
+// (reserve -> player, real dinars received) and pays withdrawals (player -> reserve, real
+// dinars sent). Games only move stakes between players through escrow; the commission of
+// every pot goes to PROFIT, the owner's own money. Taking profit out removes it from the
+// supply, so what remains always equals the real money behind the app.
 //
 // bankStatus() checks that equation; the dashboard shows it.
 
 var BANK_RESERVE = 'reserve';
 var BANK_ESCROW = 'escrow';
+var BANK_PROFIT = 'profit'; // the platform's commissions: the owner's own money, kept apart from the budget
 var BANK_PAYOUT = 'payout'; // dinars held for withdrawal requests that wait for a treasurer
 
 interface BankMove {
@@ -23,7 +30,7 @@ interface BankMove {
 }
 
 function bankKey(endpoint: string): { userId: string; key: string } {
-  if (endpoint === BANK_RESERVE || endpoint === BANK_ESCROW || endpoint === BANK_PAYOUT) return { userId: RX.SYSTEM_USER, key: endpoint };
+  if (endpoint === BANK_RESERVE || endpoint === BANK_ESCROW || endpoint === BANK_PAYOUT || endpoint === BANK_PROFIT) return { userId: RX.SYSTEM_USER, key: endpoint };
   return { userId: endpoint, key: RX.CURRENCY };
 }
 
@@ -155,14 +162,17 @@ function bankStatus(nk: nkruntime.Nakama): { [k: string]: any } {
   var reserve = w[BANK_RESERVE] || 0;
   var escrow = w[BANK_ESCROW] || 0;
   var payout = w[BANK_PAYOUT] || 0;
+  var profit = w[BANK_PROFIT] || 0;
   return {
     supply: supply,
     reserve: reserve,
     escrow: escrow,
     circulating: circulating,
     payout: payout, // waiting withdrawals
-    balanced: supply === reserve + escrow + payout + circulating,
-    difference: supply - (reserve + escrow + payout + circulating),
+    profit: profit, // the owner's commissions not taken out yet
+    profitTakenTotal: w['profitTakenTotal'] || 0,
+    balanced: supply === reserve + escrow + payout + profit + circulating,
+    difference: supply - (reserve + escrow + payout + profit + circulating),
     paidOutTotal: w['paidOutTotal'] || 0, // dinars paid out to players
     feesTotal: w['feesTotal'] || 0,
     grantedTotal: w['grantedTotal'] || 0,
@@ -230,7 +240,7 @@ function rxSettle(
       nk,
       [
         { from: BANK_ESCROW, to: winnerId, amount: prize },
-        { from: BANK_ESCROW, to: BANK_RESERVE, amount: pot - prize },
+        { from: BANK_ESCROW, to: BANK_PROFIT, amount: pot - prize },
       ],
       { reason: 'prize', ref: ref, game: game },
       { feesTotal: pot - prize },

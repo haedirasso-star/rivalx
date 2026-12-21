@@ -43,7 +43,7 @@ var CT_MATCH_EN = 'When an opponent accepts, their entry is locked too and a cha
 
 var CONTENT_DEFAULT: { [k: string]: any } = {
   currency: { code: 'IQD', name_ar: 'دينار', name_en: 'IQD' },
-  feePercent: 10,
+  feePercent: 5,
   // Player pictures: drawn characters only (no personal photos).
   avatars: CT_AVATARS.map(function (id) {
     return { id: id, image: CT_BASE + 'avatars/' + id + '.png' };

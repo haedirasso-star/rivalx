@@ -137,7 +137,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     final waited = DateTime.now().difference(_since);
     final mm = waited.inMinutes.toString().padLeft(2, '0');
     final ss = (waited.inSeconds % 60).toString().padLeft(2, '0');
-    final prize = widget.stake * 2 - (widget.stake * 2 * 10 ~/ 100);
+    final prize = widget.stake * 2 - (widget.stake * 2 * 5 ~/ 100);
 
     return PopScope(
       canPop: false,

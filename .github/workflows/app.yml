@@ -77,9 +77,9 @@ jobs:
           echo "Building for server: ${RX_HOST:-(local development)}"
           echo "RX_HOST_USED=$RX_HOST" >> "$GITHUB_ENV"
           if [ -n "$RX_HOST" ]; then
-            flutter build apk --release --dart-define=RX_HOST=$RX_HOST --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY=$RX_KEY
+            flutter build apk --release --build-name=0.2.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=RX_HOST=$RX_HOST --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY=$RX_KEY
           else
-            flutter build apk --release
+            flutter build apk --release --build-name=0.2.${{ github.run_number }} --build-number=${{ github.run_number }}
           fi
       - uses: actions/upload-artifact@v4
         with:

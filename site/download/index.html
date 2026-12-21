@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تحميل RivalX</title>
+<meta name="description" content="حمّل تطبيق RivalX للأندرويد: تحديات الطاولي والدومينو والورق والنرد">
+<style>
+  @font-face { font-family: Anton; src: url(Anton-Regular.ttf); }
+  :root { --bg: #0b0d12; --card: #151821; --line: #262b38; --text: #f3efe6; --muted: #9aa3b5; --flare: #ff5a1f; --gold: #f6c453; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(120% 80% at 50% 0%, #2a1408 0%, var(--bg) 55%); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .wrap { width: 100%; max-width: 460px; text-align: center; }
+  .logo { font-family: Anton, Impact, sans-serif; font-size: 64px; letter-spacing: 2px; line-height: 1; }
+  .logo b { color: var(--flare); font-weight: 400; }
+  .tag { color: var(--muted); margin: 10px 0 28px; font-size: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 22px; }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 18px; border-radius: 16px; border: 0;
+    background: linear-gradient(180deg, #ff7a3d, var(--flare)); color: #fff; font-size: 20px; font-weight: 800; text-decoration: none;
+    box-shadow: 0 10px 30px rgba(255, 90, 31, .35); }
+  .btn:active { transform: scale(.98); }
+  .meta { margin-top: 12px; color: var(--muted); font-size: 13px; min-height: 18px; }
+  .games { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin: 18px 0 4px; }
+  .games span { background: #1d2130; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+  h2 { font-size: 16px; margin: 26px 0 10px; text-align: right; }
+  ol { text-align: right; margin: 0; padding-inline-start: 20px; color: #d9d4c9; line-height: 1.9; font-size: 14.5px; }
+  .note { margin-top: 16px; background: rgba(246, 196, 83, .08); border: 1px solid rgba(246, 196, 83, .35); border-radius: 14px; padding: 12px;
+    color: var(--gold); font-size: 13.5px; text-align: right; line-height: 1.7; }
+  .foot { margin-top: 22px; color: #6b7385; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="logo">RIVAL<b>X</b></div>
+  <div class="tag">تحدَّ أصدقاءك والعب أونلاين</div>
+  <div class="card">
+    <!-- always the newest build: GitHub keeps the file at this fixed address -->
+    <a class="btn" id="dl" href="https://github.com/haedirasso-star/rivalx/releases/download/latest-android/RivalX.apk">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+      تحميل للأندرويد
+    </a>
+    <div class="meta" id="meta">أندرويد 6 أو أحدث</div>
+    <div class="games"><span>الطاولي</span><span>الدومينو</span><span>الورق</span><span>النرد</span><span>كرة القدم</span></div>
+    <h2>طريقة التثبيت</h2>
+    <ol>
+      <li>اضغط «تحميل للأندرويد» وانتظر انتهاء التحميل.</li>
+      <li>افتح الملف <b>RivalX.apk</b> من الإشعارات أو من مجلد التنزيلات.</li>
+      <li>إذا طلب الهاتف، اسمح بالتثبيت من هذا المصدر ثم ارجع واضغط «تثبيت».</li>
+    </ol>
+    <div class="note">إذا كانت عندك نسخة قديمة وظهرت رسالة «التطبيق غير مثبّت» أو «الحزمة غير متوفرة»: احذف النسخة القديمة مرة واحدة ثم ثبّت الجديدة. بعدها كل التحديثات تنزل فوقها.</div>
+  </div>
+  <div class="foot">RivalX</div>
+</div>
+<script>
+  // size and date of the newest build, from the public release
+  fetch('https://api.github.com/repos/haedirasso-star/rivalx/releases/tags/latest-android')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => {
+      const a = r && (r.assets || []).find((x) => x.name === 'RivalX.apk');
+      if (!a) return;
+      const mb = (a.size / 1048576).toFixed(0);
+      const d = new Date(a.updated_at).toLocaleDateString('ar-IQ', { year: 'numeric', month: 'long', day: 'numeric' });
+      document.getElementById('meta').textContent = `${mb} ميگابايت · آخر تحديث ${d} · أندرويد 6 أو أحدث`;
+    })
+    .catch(() => {});
+</script>
+</body>
+</html>

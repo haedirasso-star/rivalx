@@ -33,7 +33,7 @@ interface BotConfig {
 }
 
 function botDefaults(): BotConfig {
-  return { enabled: false, free: true, money: false, maxStake: 5000, dailyLossPerBot: 50000, dailyLossTotal: 300000, liquidity: 500000, level: 3, count: 12 };
+  return { enabled: true, free: true, money: false, maxStake: 5000, dailyLossPerBot: 50000, dailyLossTotal: 300000, liquidity: 500000, level: 3, count: 12 };
 }
 
 function botConfig(nk: nkruntime.Nakama): BotConfig {

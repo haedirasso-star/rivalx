@@ -49,16 +49,21 @@ const T = await treasurer();
 const A = await player(`ba_${tag}@rivalx.test`, 'ba_' + tag);
 await fund(T, A, 1000);
 
-// off by default
+// on by default for free games only (so a lone player still gets a game); the owner can switch off
+let cfg = await rpc(T, 'admin_bots', {});
+assert.strictEqual(cfg.config.enabled, true);
+assert.strictEqual(cfg.config.free, true);
+assert.strictEqual(cfg.config.money, false);
+await rpc(T, 'admin_bots', { set: { enabled: false } });
 const free = await rpc(A, 'challenge_quick', { game: 'domino', mode: 'round_1', stake: 0 });
 assert.strictEqual(free.matched, false);
 assert.strictEqual((await rpc(A, 'profile_get')).coins, 1000, 'a free game takes no dinars');
 assert.match((await call(A, 'quick_bot', { id: free.challenge.id })).body.message, /bot_off/);
-let cfg = await rpc(T, 'admin_bots', { set: { enabled: true, free: true, money: false, maxStake: 300, liquidity: 2000, count: 4 } });
-assert.strictEqual(cfg.bots.length, 4);
+cfg = await rpc(T, 'admin_bots', { set: { enabled: true, free: true, money: false, maxStake: 300, liquidity: 2000, count: 4 } });
+assert(cfg.bots.length >= 4);
 assert(cfg.bots.every((b) => /_/.test(b.name)), 'Iraqi names');
 assert.match((await call(A, 'quick_bot', { id: free.challenge.id })).body.message, /bot_wait/);
-ok('off by default; turned on by the owner; a free game waits for a person first');
+ok('on by default for free games; the owner can switch it off; a free game waits for a person first');
 
 await sleep(15500);
 const fb = await rpc(A, 'quick_bot', { id: free.challenge.id });

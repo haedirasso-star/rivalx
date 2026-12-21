@@ -7,7 +7,7 @@ var RX = {
     CURRENCY: 'coins',
     WELCOME_COINS: 0, // coins come only from the treasury (no free coins)
     DAILY_COINS: 0,
-    RAKE_PERCENT: 10, // platform fee burned from every pot (keeps the coin supply healthy)
+    RAKE_PERCENT: 5, // the platform's commission on every pot; it goes to the owner's profits wallet
     ALLOWED_STAKES: [0, 50, 100, 250, 500, 1000], // suggested amounts shown as buttons
     STAKE_MIN: 1, // a player may enter any whole amount in this range
     STAKE_MAX: 10000000, // dinars; the player types any amount
@@ -1939,14 +1939,21 @@ function cdView(st, seat) {
 // RESERVE and ESCROW are keys of the system account's wallet; players hold "coins" in their own.
 // Every movement is one atomic multi-wallet update with a ledger entry on each side, so at any moment:
 //
-//   supply = reserve + escrow + payout + (sum of every player's balance)
+//   supply = reserve + escrow + payout + profit + (sum of every player's balance)
+//
+// The budget is real money: the owner mints what they hold (supply), sells it to players
+// (reserve -> player, real dinars received) and pays withdrawals (player -> reserve, real
+// dinars sent). Games only move stakes between players through escrow; the commission of
+// every pot goes to PROFIT, the owner's own money. Taking profit out removes it from the
+// supply, so what remains always equals the real money behind the app.
 //
 // bankStatus() checks that equation; the dashboard shows it.
 var BANK_RESERVE = 'reserve';
 var BANK_ESCROW = 'escrow';
+var BANK_PROFIT = 'profit'; // the platform's commissions: the owner's own money, kept apart from the budget
 var BANK_PAYOUT = 'payout'; // dinars held for withdrawal requests that wait for a treasurer
 function bankKey(endpoint) {
-    if (endpoint === BANK_RESERVE || endpoint === BANK_ESCROW || endpoint === BANK_PAYOUT)
+    if (endpoint === BANK_RESERVE || endpoint === BANK_ESCROW || endpoint === BANK_PAYOUT || endpoint === BANK_PROFIT)
         return { userId: RX.SYSTEM_USER, key: endpoint };
     return { userId: endpoint, key: RX.CURRENCY };
 }
@@ -2088,14 +2095,17 @@ function bankStatus(nk) {
     var reserve = w[BANK_RESERVE] || 0;
     var escrow = w[BANK_ESCROW] || 0;
     var payout = w[BANK_PAYOUT] || 0;
+    var profit = w[BANK_PROFIT] || 0;
     return {
         supply: supply,
         reserve: reserve,
         escrow: escrow,
         circulating: circulating,
         payout: payout, // waiting withdrawals
-        balanced: supply === reserve + escrow + payout + circulating,
-        difference: supply - (reserve + escrow + payout + circulating),
+        profit: profit, // the owner's commissions not taken out yet
+        profitTakenTotal: w['profitTakenTotal'] || 0,
+        balanced: supply === reserve + escrow + payout + profit + circulating,
+        difference: supply - (reserve + escrow + payout + profit + circulating),
         paidOutTotal: w['paidOutTotal'] || 0, // dinars paid out to players
         feesTotal: w['feesTotal'] || 0,
         grantedTotal: w['grantedTotal'] || 0,
@@ -2150,7 +2160,7 @@ function rxSettle(nk, logger, ref, game, stake, players, winnerId, extra) {
     if (stake > 0) {
         bankMove(nk, [
             { from: BANK_ESCROW, to: winnerId, amount: prize },
-            { from: BANK_ESCROW, to: BANK_RESERVE, amount: pot - prize },
+            { from: BANK_ESCROW, to: BANK_PROFIT, amount: pot - prize },
         ], { reason: 'prize', ref: ref, game: game }, { feesTotal: pot - prize }, bankWithRef(nk, ref, 0, pot, extra));
     }
     for (var i = 0; i < players.length; i++) {
@@ -5628,7 +5638,7 @@ var CT_MATCH_AR = 'عندما يقبل خصم التحدي يُحجز مبلغه
 var CT_MATCH_EN = 'When an opponent accepts, their entry is locked too and a chat opens between you.';
 var CONTENT_DEFAULT = {
     currency: { code: 'IQD', name_ar: 'دينار', name_en: 'IQD' },
-    feePercent: 10,
+    feePercent: 5,
     // Player pictures: drawn characters only (no personal photos).
     avatars: CT_AVATARS.map(function (id) {
         return { id: id, image: CT_BASE + 'avatars/' + id + '.png' };
@@ -7222,6 +7232,52 @@ function rpcVoiceIce(ctx, logger, nk, payload) {
     }
     return JSON.stringify({ iceServers: servers });
 }
+// The owner's profits: every commission lands in the PROFIT bucket of the system wallet, apart
+// from the budget (the reserve) and the players' money. The owner sees what came in today and
+// each of the last days, and records taking it out: what is taken leaves the supply, because
+// that money is no longer behind the app.
+function rpcAdminProfit(ctx, logger, nk, payload) {
+    var by = rxRequireRole(ctx, nk, 'owner');
+    var req = rxParse(payload);
+    if (req.take) {
+        var amount = Math.floor(Number(req.take));
+        if (!(amount > 0))
+            throw rxError(ERR.INVALID, 'amount');
+        var have = bankStatus(nk).profit;
+        if (amount > have)
+            throw rxError(ERR.FAILED_PRECONDITION, 'the profits wallet holds only ' + have);
+        var note = String(req.note || '').replace(/[\u0000-\u001f<>]/g, '').substr(0, 200);
+        // profit and supply go down together: the equation stays exact
+        bankMove(nk, [], { reason: 'profit_taken', note: note, by: ctx.username || by }, { profit: -amount, supply: -amount, profitTakenTotal: amount });
+        adAudit(nk, ctx, 'profit_taken', { amount: amount, note: note });
+    }
+    var b = bankStatus(nk);
+    var days = nk.sqlQuery("SELECT to_char(date_trunc('day', create_time AT TIME ZONE 'Asia/Baghdad'), 'YYYY-MM-DD') AS d, " +
+        "COALESCE(SUM((changeset->>'profit')::bigint), 0) AS s, COUNT(*) AS n FROM wallet_ledger " +
+        "WHERE user_id = $1 AND changeset->>'profit' IS NOT NULL AND (changeset->>'profit')::bigint > 0 AND create_time > now() - interval '14 days' " +
+        'GROUP BY 1 ORDER BY 1 DESC', [RX.SYSTEM_USER]);
+    var today = new Date(Date.now() + 3 * 3600 * 1000).toISOString().substr(0, 10);
+    var list = [];
+    var todayAmount = 0;
+    for (var i = 0; i < days.length; i++) {
+        var row = { day: String(days[i]['d']), amount: Number(days[i]['s']) || 0, matches: Number(days[i]['n']) || 0 };
+        list.push(row);
+        if (row.day === today)
+            todayAmount = row.amount;
+    }
+    return JSON.stringify({
+        profit: b.profit, // in the profits wallet now
+        today: todayAmount,
+        days: list,
+        feesTotal: b.feesTotal,
+        takenTotal: b.profitTakenTotal,
+        feePercent: RX.RAKE_PERCENT,
+        budget: b.reserve, // the budget not sold yet
+        inPlayers: b.circulating,
+        supply: b.supply,
+        balanced: b.balanced,
+    });
+}
 // Entry point. Nakama calls InitModule once when the server starts.
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
@@ -7265,6 +7321,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_sales_settings', rpcAdminSalesSettings);
     initializer.registerRpc('player_search', rpcPlayerSearch);
     initializer.registerRpc('voice_ice', rpcVoiceIce);
+    initializer.registerRpc('admin_profit', rpcAdminProfit);
     initializer.registerRpc('withdraw_info', rpcWithdrawInfo);
     initializer.registerRpc('withdraw_submit', rpcWithdrawSubmit);
     initializer.registerRpc('withdraw_mine', rpcWithdrawMine);

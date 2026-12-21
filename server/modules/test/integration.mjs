@@ -147,7 +147,7 @@ assert(ja.match && jb.match, 'join accepted: ' + JSON.stringify(ja) + JSON.strin
 const t0 = Date.now();
 while (!gameOver && Date.now() - t0 < 120000) await new Promise((r) => setTimeout(r, 200));
 assert(gameOver, 'game finished in time (actions: ' + actions + ')');
-assert.strictEqual(gameOver.prize, 180);
+assert.strictEqual(gameOver.prize, 190);
 assert.strictEqual(errors, 0, 'no rejected actions from honest clients');
 ok(`a full game finished after ${actions} actions; winner prize ${gameOver.prize}`);
 
@@ -157,7 +157,7 @@ const pw = await rpc(winner, 'profile_get');
 const pl = await rpc(loser, 'profile_get');
 const startW = 500;
 const startL = 500;
-assert.strictEqual(pw.coins, startW - STAKE + 180);
+assert.strictEqual(pw.coins, startW - STAKE + 190);
 assert.strictEqual(pl.coins, startL - STAKE);
 assert.strictEqual(pw.ratings.ludo.rating, 1020);
 assert.strictEqual(pl.ratings.ludo.rating, 980);
@@ -201,7 +201,7 @@ await rpc(C, 'challenge_report', { id: ch1.id, winner: 'opponent' });
 const res1 = await rpc(D, 'challenge_report', { id: ch1.id, winner: 'me' });
 assert.strictEqual(res1.status, 'resolved');
 assert.strictEqual(res1.resolvedBy, 'agreement');
-assert.strictEqual((await rpc(D, 'profile_get')).coins, 500 - 100 + 180);
+assert.strictEqual((await rpc(D, 'profile_get')).coins, 500 - 100 + 190);
 ok('both reports agree: paid instantly (D now 580 coins)');
 
 const ch2 = await rpc(C, 'challenge_create', { game: 'cs2', stake: 50 });

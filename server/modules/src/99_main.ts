@@ -130,6 +130,15 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
     matchTerminate: tawlaMatchTerminate,
     matchSignal: tawlaMatchSignal,
   });
+  initializer.registerMatch('discs3', {
+    matchInit: discsMatchInit,
+    matchJoinAttempt: discsMatchJoinAttempt,
+    matchJoin: discsMatchJoin,
+    matchLeave: discsMatchLeave,
+    matchLoop: discsMatchLoop,
+    matchTerminate: discsMatchTerminate,
+    matchSignal: discsMatchSignal,
+  });
   initializer.registerMatch('cards51', {
     matchInit: cardsMatchInit,
     matchJoinAttempt: cardsMatchJoinAttempt,

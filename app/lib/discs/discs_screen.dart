@@ -13,7 +13,24 @@ import '../tawla/board.dart' show DieFace;
 import '../widgets/common.dart';
 import '../widgets/dice3d.dart';
 import '../widgets/dice_pair.dart';
+import '../widgets/rematch.dart';
 import 'engine.dart';
+import 'online.dart';
+
+/// A dice game against a person (or the platform's player), played on the server.
+Future<void> openDiscsMatch(BuildContext context, String matchId, {bool replace = false}) async {
+  final app = AppScope.read(context);
+  final link = OnlineDiscs(app: app, matchId: matchId);
+  link.connect();
+  final route = MaterialPageRoute<void>(builder: (_) => DiscsScreen(need: 1, myName: app.username, myAvatar: app.avatar, botName: '', online: link));
+  if (replace) {
+    await Navigator.of(context).pushReplacement(route);
+  } else {
+    await Navigator.of(context).push(route);
+  }
+  Future.delayed(const Duration(seconds: 2), link.dispose);
+  await app.refreshProfile();
+}
 
 Future<void> openDiscsPractice(BuildContext context, {required int level, required int need}) async {
   final app = AppScope.read(context);
@@ -53,9 +70,12 @@ class _TableGeom {
 
 /// The dice game against the computer.
 class DiscsScreen extends StatefulWidget {
-  const DiscsScreen({super.key, required this.need, required this.myName, required this.myAvatar, required this.botName});
+  const DiscsScreen({super.key, required this.need, required this.myName, required this.myAvatar, required this.botName, this.online});
   final int need;
   final String myName, myAvatar, botName;
+
+  /// Set for a game on the server: throws come from the server, the other seat is a person.
+  final OnlineDiscs? online;
   @override
   State<DiscsScreen> createState() => _DiscsScreenState();
 }
@@ -77,16 +97,91 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   late final AnimationController _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 950));
   late final AnimationController _idle = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat(reverse: true);
 
+  // online: the server's views, played one after another so every throw is seen
+  final List<Map<String, dynamic>> _queue = [];
+  StreamSubscription? _vSub, _oSub;
+  int _seat = 0; // my seat on the server (the table always shows me at the bottom, as seat 0)
+  int _need = 1;
+  int _seenMoves = -1;
+  String _rivalName = '';
+  String _rivalAvatar = '';
+  bool _started = false;
+  Map<String, dynamic>? _over;
+  bool _waitingThrow = false;
+
+  bool get _online => widget.online != null;
+
   @override
   void initState() {
     super.initState();
+    _need = widget.need;
     _e = DiscsEngine(widget.need, _rnd);
     GameOrientation.enter();
-    _scheduleBot();
+    if (_online) {
+      _vSub = widget.online!.views.stream.listen((v) {
+        _queue.add(v);
+        _pump();
+      });
+      _oSub = widget.online!.over.stream.listen((o) {
+        _over = o;
+        if (mounted) setState(() {});
+      });
+    } else {
+      _scheduleBot();
+    }
+  }
+
+  /// A server view in the table's own terms (me = seat 0).
+  int _flip(int s) => s < 0 ? s : (_seat == 0 ? s : 1 - s);
+
+  void _apply(Map<String, dynamic> v) {
+    _seat = (v['seat'] as num?)?.toInt() ?? 0;
+    _need = (v['need'] as num?)?.toInt() ?? 1;
+    final names = (v['names'] as List?) ?? const ['', ''];
+    final avatars = (v['avatars'] as List?) ?? const ['', ''];
+    _rivalName = '${names.length > 1 ? names[1 - _seat] : ''}';
+    _rivalAvatar = '${avatars.length > 1 ? avatars[1 - _seat] : ''}';
+    _started = v['started'] == true;
+    if (!_started) return;
+    final sign = _seat == 0 ? 1 : -1;
+    final w = [for (final x in (v['wins'] as List? ?? const [0, 0])) (x as num).toInt()];
+    _e
+      ..score = ((v['score'] as num?)?.toInt() ?? 0) * sign
+      ..turn = _flip((v['turn'] as num?)?.toInt() ?? 0)
+      ..phase = (v['phase'] ?? 'roll') as String
+      ..dice = [for (final x in (v['dice'] as List? ?? const [])) (x as num).toInt()]
+      ..lastSeat = _flip((v['lastSeat'] as num?)?.toInt() ?? -1)
+      ..lastGain = (v['lastGain'] as num?)?.toInt() ?? 0
+      ..wins = _seat == 0 ? w : [w[1], w[0]]
+      ..roundNo = (v['roundNo'] as num?)?.toInt() ?? 1
+      ..roundWinner = _flip((v['roundWinner'] as num?)?.toInt() ?? -1)
+      ..winner = _flip((v['winner'] as num?)?.toInt() ?? -1)
+      ..moves = (v['moves'] as num?)?.toInt() ?? 0
+      ..extra = v['extra'] == true;
+    _e.moved = [for (var k = 0; k < 3; k++) if (_shown[k] != _e.owner[k]) k];
+  }
+
+  Future<void> _pump() async {
+    if (_busy || _queue.isEmpty || !mounted) return;
+    final v = _queue.removeAt(0);
+    final moves = (v['moves'] as num?)?.toInt() ?? 0;
+    final threw = v['started'] == true && moves > _seenMoves && _seenMoves >= 0 && ((v['lastSeat'] as num?)?.toInt() ?? -1) >= 0 && (v['dice'] as List? ?? const []).isNotEmpty;
+    final first = _seenMoves < 0;
+    if (moves >= _seenMoves) _seenMoves = moves;
+    if (threw && !first) {
+      await _throw(_flip((v['lastSeat'] as num).toInt()), server: v);
+    } else {
+      _apply(v);
+      setState(() => _shown = List.of(_e.owner));
+    }
+    _pump();
   }
 
   @override
   void dispose() {
+    _vSub?.cancel();
+    _oSub?.cancel();
+    widget.online?.leave();
     GameOrientation.leave();
     _botTimer?.cancel();
     _shake.dispose();
@@ -106,7 +201,26 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     _scheduleBot();
   }
 
+  /// My throw online: the cup shakes while the server throws.
+  Future<void> _tapThrow() async {
+    if (!_online) return _throw(0);
+    if (_busy || _waitingThrow || _e.phase != 'roll' || _e.turn != 0) return;
+    _waitingThrow = true;
+    HapticFeedback.mediumImpact();
+    setState(() => _shaker = 0);
+    _sfx.play('tw_shake');
+    widget.online!.roll();
+    await _shake.forward(from: 0);
+    // the result arrives as a view and is played by _pump
+    if (_waitingThrow && mounted) {
+      Future.delayed(const Duration(seconds: 4), () {
+        if (_waitingThrow && mounted) setState(() => _waitingThrow = false);
+      });
+    }
+  }
+
   void _scheduleBot() {
+    if (_online) return;
     _botTimer?.cancel();
     if (_e.phase == 'roll' && _e.turn == 1) {
       _botTimer = Timer(Duration(milliseconds: 800 + _rnd.nextInt(600)), () => _throw(1));
@@ -114,8 +228,8 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   }
 
   /// Shake the cup, tip it, and the dice roll across the table.
-  Future<void> _throw(int p) async {
-    if (_busy || _e.phase != 'roll' || _e.turn != p) return;
+  Future<void> _throw(int p, {Map<String, dynamic>? server}) async {
+    if (server == null && (_busy || _e.phase != 'roll' || _e.turn != p)) return;
     _busy = true;
     setState(() {
       _result = null;
@@ -123,11 +237,18 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
       _tipped = -1;
       _shaker = p;
     });
-    if (p == 0) HapticFeedback.mediumImpact();
-    _sfx.play('tw_shake');
-    await _shake.forward(from: 0);
+    if (p == 0 && !_waitingThrow) HapticFeedback.mediumImpact();
+    if (!_waitingThrow) {
+      _sfx.play('tw_shake');
+      await _shake.forward(from: 0);
+    }
+    _waitingThrow = false;
     if (!mounted) return;
-    _e.roll(p);
+    if (server != null) {
+      _apply(server); // the server threw these dice
+    } else {
+      _e.roll(p);
+    }
     final g = _TableGeom(_size);
     final cup = g.cup(p == 0);
     final aim = Offset(g.play.center.dx - g.w * 0.04, p == 0 ? g.play.top + g.play.height * 0.58 : g.play.top + g.play.height * 0.42);
@@ -228,7 +349,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    final myTurn = _e.phase == 'roll' && _e.turn == 0 && !_busy;
+    final myTurn = _e.phase == 'roll' && _e.turn == 0 && !_busy && !_waitingThrow && (!_online || _started);
     return Scaffold(
       backgroundColor: const Color(0xFF0B0806),
       body: Stack(children: [
@@ -245,7 +366,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
               Expanded(child: Text(s.t('game_discs3'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(18))),
               const GameAudioBar(),
               const SizedBox(width: 8),
-              if (widget.need > 1) Directionality(textDirection: TextDirection.ltr, child: Text('${_e.wins[0]} - ${_e.wins[1]}', style: RxText.score(16))),
+              if (_need > 1) Directionality(textDirection: TextDirection.ltr, child: Text('${_e.wins[0]} - ${_e.wins[1]}', style: RxText.score(16))),
               const SizedBox(width: 10),
               GestureDetector(
                 onTap: _rules,
@@ -257,7 +378,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
                 ),
               ),
             ]);
-            final bot = _Player(name: widget.botName, avatar: 'robot', discs: _shown.where((o) => o == 1).length, active: _e.phase == 'roll' && _e.turn == 1 || _shaker == 1);
+            final bot = _Player(name: _online ? _rivalName : widget.botName, avatar: _online ? _rivalAvatar : 'robot', discs: _shown.where((o) => o == 1).length, active: _e.phase == 'roll' && _e.turn == 1 || _shaker == 1);
             final me = _Player(name: widget.myName, avatar: widget.myAvatar, discs: _shown.where((o) => o == 0).length, active: myTurn || _shaker == 0, me: true);
             final table = LayoutBuilder(builder: (context, box) {
               // a long table: about 1 : 1.7
@@ -285,9 +406,45 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
             ]);
           }),
         ),
+        if (_online && !_started)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                  decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(16)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: RxColors.gold)),
+                    const SizedBox(width: 12),
+                    Text(s.t('dom_waiting'), style: RxText.body(15, weight: FontWeight.w700)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        // online the server starts the next round by itself after a few seconds
         if (!_busy && _e.phase == 'round_over')
-          Positioned.fill(child: _Overlay(won: _e.roundWinner == 0, title: _e.roundWinner == 0 ? s.t('cd_round_won') : s.t('cd_round_lost'), wins: _e.wins, button: s.t('cd_next_round'), onTap: _nextRound)),
-        if (!_busy && _e.phase == 'match_over')
+          Positioned.fill(child: _Overlay(won: _e.roundWinner == 0, title: _e.roundWinner == 0 ? s.t('cd_round_won') : s.t('cd_round_lost'), wins: _e.wins, button: _online ? null : s.t('cd_next_round'), onTap: _online ? null : _nextRound)),
+        if (_online && !_busy && _over != null && _e.phase != 'round_over')
+          Positioned.fill(
+            child: Container(
+              color: const Color(0xCC000000),
+              child: ResultLayout(
+                info: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(
+                    (_over!['winnerSeat'] as num? ?? -1).toInt() < 0 ? s.t('dom_refunded') : ((_over!['winnerSeat'] as num).toInt() == _seat ? s.t('dom_you_win') : s.t('dom_you_lose')),
+                    style: RxText.display(40, color: (_over!['winnerSeat'] as num? ?? -1).toInt() == _seat ? RxColors.gold : RxColors.bone),
+                  ),
+                  if ((_over!['reason'] ?? 'finished') != 'finished') ...[
+                    const SizedBox(height: 8),
+                    Text(s.t('dom_reason_${_over!['reason']}'), textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted)),
+                  ],
+                ]),
+                panel: RematchPanel(game: 'discs3', matchId: widget.online!.matchId, stake: 0, freeOnly: true),
+              ),
+            ),
+          ),
+        if (!_online && !_busy && _e.phase == 'match_over')
           Positioned.fill(
             child: _Overlay(
               won: _e.winner == 0,
@@ -342,7 +499,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
         top: c.dy - cw * 0.65,
         child: GestureDetector(
           key: mine ? const ValueKey('my_cup') : null,
-          onTap: mine && myTurn ? () => _throw(0) : null,
+          onTap: mine && myTurn ? _tapThrow : null,
           child: AnimatedBuilder(
             animation: Listenable.merge([_shake, _idle]),
             builder: (_, __) {
@@ -638,8 +795,9 @@ class _RuleRow extends StatelessWidget {
 class _Overlay extends StatelessWidget {
   const _Overlay({required this.won, required this.title, required this.button, required this.onTap, this.wins, this.onBack});
   final bool won;
-  final String title, button;
-  final VoidCallback onTap;
+  final String title;
+  final String? button; // none online: the server starts the next round
+  final VoidCallback? onTap;
   final VoidCallback? onBack;
   final List<int>? wins;
   @override
@@ -661,8 +819,7 @@ class _Overlay extends StatelessWidget {
           const SizedBox(height: 10),
           Directionality(textDirection: TextDirection.ltr, child: Text('${wins![0]} — ${wins![1]}', style: RxText.score(26))),
         ],
-        const SizedBox(height: 24),
-        RxButton(label: button, onPressed: onTap),
+        if (button != null) ...[const SizedBox(height: 24), RxButton(label: button!, onPressed: onTap)],
         if (onBack != null) ...[const SizedBox(height: 10), RxButton(label: s.t('dom_back'), secondary: true, onPressed: onBack)],
       ]),
     );

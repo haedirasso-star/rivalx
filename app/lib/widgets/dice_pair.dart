@@ -63,7 +63,7 @@ class _DiePainter extends CustomPainter {
     c.drawRRect(r, Paint()..color = const Color(0x22000000)..style = PaintingStyle.stroke..strokeWidth = z.width * 0.02);
     final pip = Paint()..color = n == 1 ? const Color(0xFFC62828) : const Color(0xFF1B1B1B);
     final q = z.width / 4, rr = z.width * (n == 1 ? 0.12 : 0.085);
-    final spots = <List<int>>{
+    final spots = <int, List<List<int>>>{
       1: [[2, 2]],
       2: [[1, 1], [3, 3]],
       3: [[1, 1], [2, 2], [3, 3]],

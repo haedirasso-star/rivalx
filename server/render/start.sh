@@ -7,12 +7,16 @@ DATA="${NAKAMA_DATA:-/nakama/data}"
 
 # Neon adds channel_binding=require, which the server's driver does not need; drop it.
 DB=$(printf '%s' "$DATABASE_URL" | sed -e 's/&channel_binding=[^&]*//' -e 's/?channel_binding=[^&]*&/?/' -e 's/?channel_binding=[^&]*$//')
+# the server takes user:pass@host/db (no scheme); Render and Neon give postgres(ql)://...
+DB=$(printf '%s' "$DB" | sed -e 's#^postgres://##' -e 's#^postgresql://##')
 
 "$NAKAMA" migrate up --database.address "$DB"
 exec "$NAKAMA" --config "$DATA/rivalx.yml" \
   --data_dir "$DATA" \
   --database.address "$DB" \
   --socket.port "${PORT:-7350}" \
+  --runtime.js_min_count "${JS_MIN:-4}" \
+  --runtime.js_max_count "${JS_MAX:-24}" \
   --socket.server_key "${SERVER_KEY:?SERVER_KEY missing}" \
   --runtime.http_key "${HTTP_KEY:?HTTP_KEY missing}" \
   --session.encryption_key "${SESSION_KEY:?SESSION_KEY missing}" \

@@ -1,5 +1,14 @@
-# Render Blueprint: free game server for testing RivalX.
-# Render dashboard > New > Blueprint > pick this repository. It asks only for DATABASE_URL (from Neon).
+# Render Blueprint: free game server for one month of testing RivalX (no card needed).
+# Render dashboard > New > Blueprint > pick this repository. Everything else is filled in here:
+# the server, its free Postgres database (Render keeps a free database 30 days), and the keys.
+# The keep-alive workflow (.github/workflows/keepalive.yml) stops the free server from sleeping.
+databases:
+  - name: rivalx-db
+    plan: free
+    region: frankfurt
+    databaseName: nakama
+    user: nakama
+
 services:
   - type: web
     name: rivalx-server
@@ -16,7 +25,9 @@ services:
         - render.yaml
     envVars:
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: rivalx-db
+          property: connectionString
       - key: PORT
         value: "7350"
       - key: SERVER_KEY
@@ -41,12 +52,13 @@ services:
         value: ""
       - key: RIVALX_CONTENT
         value: ""
+      # the owner activates the dashboard once with the setup code (only its SHA-256 is here)
       - key: RIVALX_SETUP_HASH
-        sync: false
+        value: 7da92583f67993eefaaa8a9e82225ffe9d62bb6ba3433e07e96f095a24c43b54
       - key: RIVALX_OWNER_EMAIL
-        sync: false
+        value: haedirasso@gmail.com
       - key: TURNSTILE_SECRET
-        sync: false
+        value: ""
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM

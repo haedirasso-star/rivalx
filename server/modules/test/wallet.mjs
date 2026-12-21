@@ -75,8 +75,12 @@ assert.match(JSON.stringify((await call(A, 'wallet_transfer', { to: ib.walletId,
 await rpc(A, 'wallet_transfer', { to: ib.walletId, amount: 400, pin: '2580', requestId: rid() });
 assert.strictEqual((await rpc(A, 'wallet_info')).sentToday, 700);
 
-// B cannot send more than it holds
+// B received 700: it must be played 1.1x before B can send it on
 await rpc(B, 'wallet_pin_set', { pin: '4826' });
+assert.strictEqual((await rpc(B, 'wallet_info')).playThrough.need, 770);
+assert.match(JSON.stringify((await call(B, 'wallet_transfer', { to: ia.walletId, amount: 10, pin: '4826', requestId: rid() })).body), /pt_need:770/);
+await rpc(T, 'admin_playthrough', { userId: B.userId, reset: true });
+// B cannot send more than it holds
 assert.match(JSON.stringify((await call(B, 'wallet_transfer', { to: ia.walletId, amount: 701, pin: '4826', requestId: rid() })).body), /w_over_max|w_not_enough/);
 
 // freezing stops a wallet both ways

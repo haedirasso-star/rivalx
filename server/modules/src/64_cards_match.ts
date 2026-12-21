@@ -33,6 +33,9 @@ interface CardMatchState {
   endTicks: number;
   result: { [k: string]: any } | null;
   watchers?: { [userId: string]: nkruntime.Presence };
+  bots?: boolean[]; // seats played by the platform's players
+  botAt?: number; // when the bot in turn acts next
+  botPlan?: { moves: any[] };
 }
 
 function cdRandFn(nk: nkruntime.Nakama): (n: number) => number {
@@ -76,6 +79,8 @@ function cardsMatchInit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     state.names.push(name);
     state.avatars.push(avatar);
   }
+  state.bots = botFlags(nk, players);
+  botPreJoin(state);
   var label = JSON.stringify({ game: 'cards51', challenge: state.challengeId });
   return { state: state, tickRate: CDL.TICK_RATE, label: label };
 }
@@ -130,7 +135,7 @@ function cardsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     if (now - state.createdAt > CDL.JOIN_TIMEOUT_MS) {
       var present: string[] = [];
       for (var j = 0; j < state.players.length; j++) if (state.joined[state.players[j]]) present.push(state.players[j]);
-      if (present.length === 1) cdFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
+      if (present.length === 1 && !botOnlyPresent(state, present)) cdFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
       else cdFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
       return { state: state };
     }
@@ -179,6 +184,16 @@ function cardsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     state.timeouts[seat] = 0;
     changed = true;
   }
+  // the platform's player in turn: draws, thinks, then plays its turn
+  if (eng.phase === 'draw' || eng.phase === 'play') {
+    var bs = eng.turn;
+    if (botDue(nk, state, bs, now, eng.phase === 'draw' ? 'move' : 'think')) {
+      cdBotStep(eng, bs, cdRandFn(nk), botConfig(nk).level);
+      state.timeouts[bs] = 0;
+      state.deadline = now + CDL.TURN_MS;
+      changed = true;
+    }
+  }
   if ((eng.phase === 'draw' || eng.phase === 'play') && now > state.deadline) {
     var who = eng.turn;
     state.timeouts[who]++;
@@ -218,6 +233,8 @@ function cdBroadcast(dispatcher: nkruntime.MatchDispatcher, state: CardMatchStat
     waitingFor: [] as string[],
     deadlineIn: Math.max(0, state.deadline - Date.now()),
     turnMs: CDL.TURN_MS,
+    // dinar games show the platform's players as such
+    bots: state.stake > 0 && state.bots ? state.bots : [false, false],
     connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
   };
   for (var s = 0; s < state.players.length; s++) {
@@ -283,6 +300,7 @@ function cardsMatchTerminate(ctx: nkruntime.Context, logger: nkruntime.Logger, n
 }
 
 function cardsMatchSignal(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: CardMatchState, data: string) {
+  if (data === 'admin_view') return { state: state, data: alSignalView(state, state.engine ? cdView(state.engine, 0) : null, 'cards51') };
   return { state: state, data: '' };
 }
 

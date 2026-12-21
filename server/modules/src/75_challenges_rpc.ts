@@ -31,6 +31,9 @@ function chSettleAtomic(nk: nkruntime.Nakama, logger: nkruntime.Logger, ch: Chal
   try {
     if (winnerId) rxSettle(nk, logger, 'ch:' + ch.id, ch.game, ch.stake, [ch.creatorId, ch.opponentId], winnerId, [chWrite(ch, version)]);
     else rxRefundAll(nk, 'ch:' + ch.id, ch.stake, [ch.creatorId, ch.opponentId], refundReason, [chWrite(ch, version)]);
+    // a played match counts toward each player's play-through; the platform's players are freed
+    if (winnerId) ptPlayed(nk, logger, [ch.creatorId, ch.opponentId], ch.stake);
+    botAfterSettle(nk, logger, ch, winnerId);
   } catch (e) {
     var cur = nk.storageRead([{ collection: CH_COLLECTION, key: ch.id, userId: RX.SYSTEM_USER }]);
     if (cur.length && cur[0].version !== version) throw rxError(ERR.ABORTED, 'challenge changed, try again');
@@ -297,10 +300,11 @@ function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   var game = String(req.game || '');
   var stake = parseInt(req.stake, 10);
   rxRequireVerified(nk, userId);
-  if (!rxStakeAllowed(stake) || stake < RX.STAKE_MIN) throw rxError(ERR.INVALID, 'stake not allowed');
+  if (!rxStakeAllowed(stake)) throw rxError(ERR.INVALID, 'stake not allowed');
   var picked = ctCheckChallenge(nk, game, String(req.mode || ''), stake);
   var mode = picked.mode ? String(picked.mode.id) : '';
   var exactOnly = req.exact === true;
+  var far: Challenge[] = []; // any other dinar amount: real people come first, at the lower amount
   var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
   var exact: Challenge[] = [];
   var near: Challenge[] = [];
@@ -313,8 +317,14 @@ function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
       continue;
     }
     if (c.stake === stake) exact.push(c);
+    else if (stake === 0 || c.stake === 0) continue; // free games never meet dinar games
     else if (!exactOnly && chNearStake(c.stake, stake)) near.push(c);
+    else if (!exactOnly) far.push(c);
   }
+  far.sort(function (a, b) {
+    var d = Math.abs(a.stake - stake) - Math.abs(b.stake - stake);
+    return d !== 0 ? d : a.createdAt - b.createdAt;
+  });
   exact.sort(function (a, b) {
     return a.createdAt - b.createdAt;
   });
@@ -322,7 +332,7 @@ function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
     var d = Math.abs(a.stake - stake) - Math.abs(b.stake - stake);
     return d !== 0 ? d : a.createdAt - b.createdAt;
   });
-  var candidates = exact.concat(near);
+  var candidates = exact.concat(near).concat(far);
   for (var w = 0; w < candidates.length; w++) {
     var cand = candidates[w];
     var agreed = Math.min(cand.stake, stake);

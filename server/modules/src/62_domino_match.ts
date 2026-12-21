@@ -33,6 +33,9 @@ interface DominoMatchState {
   endTicks: number;
   result: { [k: string]: any } | null;
   watchers?: { [userId: string]: nkruntime.Presence };
+  bots?: boolean[]; // seats played by the platform's players
+  botAt?: number; // when the bot in turn acts next
+  botPlan?: { moves: any[] };
 }
 
 function domRand(nk: nkruntime.Nakama): (n: number) => number {
@@ -76,6 +79,8 @@ function dominoMatchInit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     state.names.push(name);
     state.avatars.push(avatar);
   }
+  state.bots = botFlags(nk, players);
+  botPreJoin(state);
   var label = JSON.stringify({ game: 'domino', challenge: state.challengeId });
   return { state: state, tickRate: DOM.TICK_RATE, label: label };
 }
@@ -130,7 +135,7 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     if (now - state.createdAt > DOM.JOIN_TIMEOUT_MS) {
       var present: string[] = [];
       for (var j = 0; j < state.players.length; j++) if (state.joined[state.players[j]]) present.push(state.players[j]);
-      if (present.length === 1) domFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
+      if (present.length === 1 && !botOnlyPresent(state, present)) domFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
       else domFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
       return { state: state };
     }
@@ -180,6 +185,15 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     changed = true;
     if (eng.last && eng.last.kind === 'play') state.deadline = now + DOM.TURN_MS;
   }
+  if (eng.phase === 'play' && !domCanPass(eng, eng.turn)) {
+    // the platform's player in turn: thinks, then plays (or draws)
+    var bs = eng.turn;
+    if (botDue(nk, state, bs, now, domLegal(eng, bs).length ? 'think' : 'move') && domBotAct(eng, bs, botConfig(nk).level, domRand(nk))) {
+      state.timeouts[bs] = 0;
+      state.deadline = now + DOM.TURN_MS;
+      changed = true;
+    }
+  }
   if (eng.phase === 'play') {
     // nothing to play and nothing to draw: pass after a short beat so both see it
     if (domCanPass(eng, eng.turn) && now >= state.deadline - DOM.TURN_MS + DOM.AUTO_PASS_MS) {
@@ -226,6 +240,8 @@ function domBroadcast(dispatcher: nkruntime.MatchDispatcher, state: DominoMatchS
     waitingFor: [] as string[],
     deadlineIn: Math.max(0, state.deadline - Date.now()),
     turnMs: DOM.TURN_MS,
+    // dinar games show the platform's players as such
+    bots: state.stake > 0 && state.bots ? state.bots : [false, false],
     connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
   };
   for (var s = 0; s < state.players.length; s++) {
@@ -291,5 +307,6 @@ function dominoMatchTerminate(ctx: nkruntime.Context, logger: nkruntime.Logger, 
 }
 
 function dominoMatchSignal(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DominoMatchState, data: string) {
+  if (data === 'admin_view') return { state: state, data: alSignalView(state, state.engine ? domView(state.engine, 0) : null, 'domino') };
   return { state: state, data: '' };
 }

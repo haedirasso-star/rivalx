@@ -86,6 +86,9 @@ jobs:
       - name: Withdrawals (hold, pay once, reject, limits, signatures)
         working-directory: server/modules
         run: node test/withdraw.mjs
+      - name: Platform players (bots) - limits, a full game, dashboard view
+        working-directory: server/modules
+        run: node test/bots.mjs
       - name: Integrity check (tampering with balances or the audit log is detected)
         working-directory: server/modules
         env:

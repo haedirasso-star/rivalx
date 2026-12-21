@@ -162,17 +162,24 @@ assert.match((await call(QC, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1',
 const qc = await rpc(QC, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 44 });
 assert.strictEqual(qc.matched, false);
 assert.strictEqual((await rpc(QC, 'profile_get')).coins, 256);
-const far = await rpc(QD, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 90, exact: false });
-assert.strictEqual(far.matched, false, '90 is not close to 44');
-await rpc(QD, 'challenge_cancel', { id: far.challenge.id });
+// real people first: 90 meets the 44 waiting (no closer amount), at 44; QD pays only 44
+const far = await rpc(QD, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 90 });
+assert.strictEqual(far.matched, true, 'any two people are paired');
+assert.strictEqual(far.stake, 44);
+assert.strictEqual((await rpc(QC, 'profile_get')).coins, 256);
+assert.strictEqual((await rpc(QD, 'profile_get')).coins, 256);
+// close amounts: 40 and 44 meet at 40 and the creator gets the 4 back
+const QE = await player(`qe_${tag}@rivalx.test`, 'qe_' + tag);
+await fund(O, QE, 300);
+const qe = await rpc(QE, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 44 });
+assert.strictEqual(qe.matched, false);
 const qd = await rpc(QD, 'challenge_quick', { game: 'cs2', mode: 'duel_1v1', stake: 40 });
 assert.strictEqual(qd.matched, true);
 assert.strictEqual(qd.stake, 40);
-assert.strictEqual((await rpc(QC, 'profile_get')).coins, 260, 'the creator got the 4 UT difference back');
-assert.strictEqual((await rpc(QD, 'profile_get')).coins, 260);
-assert.strictEqual((await rpc(QC, 'challenge_get', { id: qc.challenge.id })).stake, 40);
-await balanced('after close-stake pairing');
-ok('any whole amount 1-1000; 44 and 40 were paired at 40 and the 4 UT came back; 44 and 90 were not');
+assert.strictEqual((await rpc(QE, 'profile_get')).coins, 260, 'the creator got the 4 difference back');
+assert.strictEqual((await rpc(QE, 'challenge_get', { id: qe.challenge.id })).stake, 40);
+await balanced('after pairing different amounts');
+ok('any amount pairs with the person waiting, at the lower amount (90 met 44; 40 met 44 and 4 came back)');
 
 // Drawn avatars only
 await rpc(QA, 'profile_update', { avatar: 'fox' });

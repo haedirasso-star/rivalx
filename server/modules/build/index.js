@@ -7738,7 +7738,7 @@ var BOT_NAMES = [
     'تقي_الحرية', 'مرتضى_الشعب', 'علاوي_الجادرية', 'سلام_أبو_الخصيب', 'ليث_ديالى', 'قاسم_واسط', 'فراس_تكريت', 'وسام_زاخو',
 ];
 function botDefaults() {
-    return { enabled: false, free: true, money: false, maxStake: 5000, dailyLossPerBot: 50000, dailyLossTotal: 300000, liquidity: 500000, level: 3, count: 12 };
+    return { enabled: true, free: true, money: false, maxStake: 5000, dailyLossPerBot: 50000, dailyLossTotal: 300000, liquidity: 500000, level: 3, count: 12 };
 }
 function botConfig(nk) {
     var objs = nk.storageRead([{ collection: BOT_COLLECTION, key: 'config', userId: RX.SYSTEM_USER }]);

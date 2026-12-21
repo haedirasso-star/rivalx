@@ -84,7 +84,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     _poll = Timer.periodic(const Duration(seconds: 3), (_) => _check());
     AppScope.read(context).rpc('bot_offer', {}).then((o) {
       if (mounted) setState(() => _offer = o);
-    }).catchError((_) => <String, dynamic>{});
+    }).catchError((_) => null);
   }
 
   int get _waitMs => ((_offer?['waitMs'] ?? 15000) as num).toInt();

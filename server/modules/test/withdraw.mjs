@@ -76,6 +76,7 @@ const R = await player(`pr_${tag}@rivalx.test`, 'pr_' + tag);
 await fund(T, Q, 10000, true);
 await fund(T, R, 10000);
 await rpc(Q, 'wallet_pin_set', { pin: '2580' });
+await rpc(T, 'admin_wallet_policy', { set: { p2p: true, perTransferMax: 100000, dailyMax: 1000000, minAccountDays: 0 } });
 let qi = await rpc(Q, 'withdraw_info', {});
 assert.strictEqual(qi.playThrough.need, 11000);
 assert.match(JSON.stringify((await call(Q, 'withdraw_submit', { ...base, amount: 5000 })).body), /pt_need:11000/);

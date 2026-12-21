@@ -415,7 +415,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                   : Padding(padding: const EdgeInsets.fromLTRB(8, 2, 8, 4), child: _table(v));
               if (box.maxWidth > box.maxHeight) {
                 // sideways: the table and the hand (one row) in the middle, players and buttons on the side
-                final side = (box.maxWidth * 0.28).clamp(240.0, 310.0);
+                final side = (box.maxWidth * 0.31).clamp(270.0, 320.0);
                 return Row(children: [
                   Expanded(child: Column(children: [Expanded(child: table), if (v != null) _handArea(v, oneRow: true)])),
                   SizedBox(

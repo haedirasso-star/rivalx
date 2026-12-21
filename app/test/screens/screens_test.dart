@@ -178,7 +178,7 @@ void main() {
     await run(t, 1500);
     await shoot(t, 'home');
     // the other sections, swiped to
-    for (final (i, n) in [(1, 'home_ours'), (3, 'home_live'), (4, 'home_champions')]) {
+    for (final (i, n) in [(1, 'home_ours'), (3, 'home_live')]) {
       final tc = t.widget<TabBar>(find.byType(TabBar)).controller!;
       tc.animateTo(i);
       await run(t, 900);

@@ -7979,7 +7979,7 @@ function rpcAdminBots(ctx, logger, nk, payload) {
             var bal = rxBalance(nk, list[r].id);
             var busy = botStats(nk).value['busy'][list[r].id];
             if (bal > 0 && !(busy && busy > Date.now())) {
-                bankMove(nk, [{ from: list[r].id, to: BANK_RESERVE, amount: bal }], { reason: 'bot_return', bot: list[r].id }, { botFloat: -bal });
+                bankMove(nk, [{ from: list[r].id, to: BANK_RESERVE, amount: bal }], { reason: 'bot_return', bot: list[r].id }, { botReturned: bal }); // counters only grow (a bot that won returns more than it got)
             }
         }
     }

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../widgets/game_audio.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../domino/controller.dart' show Emote, emoteIds, emoteGlyph;
@@ -407,6 +408,8 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                   IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxColors.bone),
                   Text(v == null ? s.t('game_cards51') : (v.isKonkan ? s.t('cd_konkan_name') : s.t('cd_51_name')), style: RxText.display(20)),
                   const Spacer(),
+                  GameAudioBar(matchId: c is OnlineCards ? (c as OnlineCards).matchId : null),
+                  const SizedBox(width: 6),
                   if (v != null)
                     _Pill(
                       text: v.need > 1 ? '${s.t('tw_game')} ${v.gameNo} · ${v.wins[0]}-${v.wins[1]}' : '${s.t('cd_round')} ${v.roundNo}',

@@ -7,6 +7,10 @@ import 'package:audioplayers/audioplayers.dart';
 class DominoSfx {
   /// Tests have no sound device; they switch this off before building a table.
   static bool silent = false;
+
+  /// Game sounds volume for every table (0 = muted), set from the volume button in a game and
+  /// remembered on the phone.
+  static double volume = 0.8;
   final List<AudioPlayer> _players = silent ? <AudioPlayer>[] : List.generate(4, (_) => AudioPlayer());
   int _next = 0;
   bool enabled = !silent;
@@ -22,7 +26,9 @@ class DominoSfx {
     if (!enabled || _players.isEmpty) return;
     final p = _players[_next];
     _next = (_next + 1) % _players.length;
-    unawaited(p.play(AssetSource(name.startsWith('tw_') || name.startsWith('cd_') ? 'audio/$name.wav' : 'audio/dom_$name.wav'), volume: volume).catchError((_) {}));
+    final v = (volume * DominoSfx.volume).clamp(0.0, 1.0);
+    if (v <= 0.01) return;
+    unawaited(p.play(AssetSource(name.startsWith('tw_') || name.startsWith('cd_') ? 'audio/$name.wav' : 'audio/dom_$name.wav'), volume: v).catchError((_) {}));
   }
 
   void dispose() {

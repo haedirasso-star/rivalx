@@ -45,6 +45,8 @@ services:
         --runtime.env "RIVALX_OWNER_EMAIL=${RIVALX_OWNER_EMAIL:-}"
         --runtime.env "RIVALX_DEV=${RIVALX_DEV:-0}"
         --runtime.env "RIVALX_LEDGER_KEY=${RIVALX_LEDGER_KEY:-}"
+        --runtime.env "RIVALX_CF_TURN_KEY_ID=${RIVALX_CF_TURN_KEY_ID:-}"
+        --runtime.env "RIVALX_CF_TURN_TOKEN=${RIVALX_CF_TURN_TOKEN:-}"
         --runtime.env "TURNSTILE_SECRET=${TURNSTILE_SECRET:-}"
         --runtime.env "RESEND_API_KEY=${RESEND_API_KEY:-}"
         --runtime.env "EMAIL_FROM=${EMAIL_FROM:-}"

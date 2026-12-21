@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../widgets/game_audio.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
@@ -230,6 +231,8 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
                 IconButton(onPressed: () => Navigator.of(context).pop(), icon: const BackButtonIcon(), color: RxColors.bone),
                 Text(s.t('game_discs3'), style: RxText.display(20)),
                 const Spacer(),
+                const GameAudioBar(),
+                const SizedBox(width: 8),
                 if (widget.need > 1)
                   Directionality(textDirection: TextDirection.ltr, child: Text('${_e.wins[0]} - ${_e.wins[1]}', style: RxText.score(16))),
                 const SizedBox(width: 10),

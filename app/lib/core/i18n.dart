@@ -15,6 +15,14 @@ class Strings {
 
   static const _all = <String, Map<String, String>>{
     'ar': {
+      'ga_hear_off': 'كتمت صوت خصمك',
+      'ga_hear_on': 'تسمع خصمك',
+      'ga_no_mic': 'اسمح للتطبيق باستخدام المايك من إعدادات الهاتف',
+      'ga_mic_off': 'المايك مطفأ',
+      'ga_mic_on': 'المايك يعمل: خصمك يسمعك',
+      'ga_loudspeaker_sub': 'أطفئه لتسمع خصمك من سماعة الأذن',
+      'ga_loudspeaker': 'مكبّر الصوت',
+      'ga_sound': 'صوت اللعبة',
       'invite_sent': 'أُرسل التحدي إلى',
       'invite_send': 'أرسل التحدي',
       'private_hint': 'مباراة خاصة: لا يراها ولا يقبلها إلا هذا اللاعب، على المبلغ الذي تكتبه.',
@@ -636,6 +644,14 @@ class Strings {
       'r_correction': 'تصحيح',
     },
     'en': {
+      'ga_hear_off': 'Rival muted',
+      'ga_hear_on': 'You hear your rival',
+      'ga_no_mic': 'Allow the microphone in the phone settings',
+      'ga_mic_off': 'Mic off',
+      'ga_mic_on': 'Mic on: your rival hears you',
+      'ga_loudspeaker_sub': 'Turn off to hear your rival on the ear piece',
+      'ga_loudspeaker': 'Loudspeaker',
+      'ga_sound': 'Game sound',
       'invite_sent': 'Challenge sent to',
       'invite_send': 'Send challenge',
       'private_hint': 'A private match: only this player sees and accepts it, on the amount you type.',

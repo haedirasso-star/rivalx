@@ -2593,6 +2593,10 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         var seat = rxIndexOf(state.players, m.sender.userId);
         if (seat === -1)
             continue;
+        if (m.opCode === VOICE_OP) {
+            rxVoiceRelay(nk, dispatcher, m);
+            continue;
+        }
         if (m.opCode === DOP.EMOTE) {
             var em = rxParse(nk.binaryToString(m.data));
             var id = String(em.id || '');
@@ -2875,6 +2879,10 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         var seat = rxIndexOf(state.players, m.sender.userId);
         if (seat === -1)
             continue;
+        if (m.opCode === VOICE_OP) {
+            rxVoiceRelay(nk, dispatcher, m);
+            continue;
+        }
         if (m.opCode === TOP.EMOTE) {
             var em = rxParse(nk.binaryToString(m.data));
             var id = String(em.id || '');
@@ -3163,6 +3171,10 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         var seat = rxIndexOf(state.players, m.sender.userId);
         if (seat === -1)
             continue;
+        if (m.opCode === VOICE_OP) {
+            rxVoiceRelay(nk, dispatcher, m);
+            continue;
+        }
         if (m.opCode === COP.EMOTE) {
             var em = rxParse(nk.binaryToString(m.data));
             var id = String(em.id || '');
@@ -7164,6 +7176,52 @@ function rpcPlayerSearch(ctx, logger, nk, payload) {
         add(String(rows[i]['id']));
     return JSON.stringify({ players: out });
 }
+// Voice between the players of a match.
+//
+// The sound itself goes phone to phone (WebRTC): our server never carries it. The server only
+//   1. passes the call setup messages between the players of the same match (op code 90), so
+//      nobody outside the match can join, and
+//   2. hands out relay settings: Cloudflare's free STUN always, and short-lived TURN passwords
+//      (for the networks that cannot connect directly) when RIVALX_CF_TURN_KEY_ID and
+//      RIVALX_CF_TURN_TOKEN are set. Cloudflare gives 1,000 GB of relay a month for free.
+var VOICE_OP = 90;
+function rxVoiceRelay(nk, dispatcher, m) {
+    var raw = nk.binaryToString(m.data);
+    if (raw.length > 16000)
+        return; // call setup is a few kilobytes
+    var body = rxParse(raw);
+    var t = String(body.t || '');
+    if (t !== 'hello' && t !== 'offer' && t !== 'answer' && t !== 'ice')
+        return;
+    body.from = m.sender.userId; // a player cannot pretend to be someone else
+    dispatcher.broadcastMessage(VOICE_OP, JSON.stringify(body), null, m.sender);
+}
+function rpcVoiceIce(ctx, logger, nk, payload) {
+    rxRequireUser(ctx);
+    var servers = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
+    var keyId = (ctx.env && ctx.env['RIVALX_CF_TURN_KEY_ID']) || '';
+    var token = (ctx.env && ctx.env['RIVALX_CF_TURN_TOKEN']) || '';
+    if (keyId && token) {
+        try {
+            var res = nk.httpRequest('https://rtc.live.cloudflare.com/v1/turn/keys/' + keyId + '/credentials/generate-ice-servers', 'post', { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, JSON.stringify({ ttl: 7200 }), 5000);
+            if (res.code >= 200 && res.code < 300) {
+                var got = JSON.parse(res.body);
+                if (got && got.iceServers) {
+                    var list = Array.isArray(got.iceServers) ? got.iceServers : [got.iceServers];
+                    if (list.length)
+                        servers = list;
+                }
+            }
+            else {
+                logger.warn('voice: TURN credentials failed: %d', res.code);
+            }
+        }
+        catch (e) {
+            logger.warn('voice: TURN credentials error');
+        }
+    }
+    return JSON.stringify({ iceServers: servers });
+}
 // Entry point. Nakama calls InitModule once when the server starts.
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
@@ -7206,6 +7264,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_sale_resolve', rpcAdminSaleResolve);
     initializer.registerRpc('admin_sales_settings', rpcAdminSalesSettings);
     initializer.registerRpc('player_search', rpcPlayerSearch);
+    initializer.registerRpc('voice_ice', rpcVoiceIce);
     initializer.registerRpc('withdraw_info', rpcWithdrawInfo);
     initializer.registerRpc('withdraw_submit', rpcWithdrawSubmit);
     initializer.registerRpc('withdraw_mine', rpcWithdrawMine);

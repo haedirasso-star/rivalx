@@ -139,9 +139,9 @@ test('tiers', () => {
   assert.strictEqual(S.eloTier(1500), 'platinum');
   assert.strictEqual(S.eloTier(2100), 'legend');
 });
-test('prize is the pot minus 10%', () => {
-  assert.strictEqual(S.rxPrize(100, 2), 180);
-  assert.strictEqual(S.rxPrize(50, 4), 180);
+test('prize is the pot minus 5%', () => {
+  assert.strictEqual(S.rxPrize(100, 2), 190);
+  assert.strictEqual(S.rxPrize(50, 4), 190);
   assert.strictEqual(S.rxPrize(0, 2), 0);
 });
 

@@ -27,7 +27,7 @@ const _down = Color(0xFFDC2626);
 const _live = Color(0xFFE11D48);
 
 TextStyle _b(double size, {Color color = _text, FontWeight weight = FontWeight.w500}) => RxText.body(size, color: color, weight: weight);
-TextStyle _d(double size, {Color color = _text, FontWeight weight = FontWeight.w800}) => RxText.display(size, color: color, weight: weight);
+TextStyle _disp(double size, {Color color = _text, FontWeight weight = FontWeight.w800}) => RxText.display(size, color: color, weight: weight);
 TextStyle _s(double size, {Color color = _text}) => RxText.score(size, color: color);
 TextStyle _m(double size, {Color color = _text, FontWeight weight = FontWeight.w700}) => RxText.mono(size, color: color, weight: weight);
 
@@ -51,7 +51,7 @@ void soonBetting(BuildContext context) {
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       icon: const Icon(Icons.sports_soccer_rounded, color: _blue, size: 40),
-      title: Text(ctx.s.t('bet_soon_title'), textAlign: TextAlign.center, style: _d(19)),
+      title: Text(ctx.s.t('bet_soon_title'), textAlign: TextAlign.center, style: _disp(19)),
       content: Text(ctx.s.t('bet_soon'), textAlign: TextAlign.center, style: _b(14.5, color: _muted)),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.s.t('ok'), style: _b(15, color: _blue, weight: FontWeight.w800)))],
     ),
@@ -277,7 +277,7 @@ class _SportsScreenState extends State<SportsScreen> {
     if (_d == null) {
       return Scaffold(
         backgroundColor: _bg,
-        appBar: AppBar(backgroundColor: Colors.transparent, title: Text(s.t('sp_title'), style: _d(20))),
+        appBar: AppBar(backgroundColor: Colors.transparent, title: Text(s.t('sp_title'), style: _disp(20))),
         body: Center(
           child: _failed
               ? Column(mainAxisSize: MainAxisSize.min, children: [
@@ -319,7 +319,7 @@ class _SportsScreenState extends State<SportsScreen> {
         surfaceTintColor: Colors.transparent,
         foregroundColor: _text,
         titleSpacing: 4,
-        title: Text(s.t('sp_title'), style: _d(19)),
+        title: Text(s.t('sp_title'), style: _disp(19)),
         actions: const [BalancePill(), SizedBox(width: 12)],
       ),
       body: RefreshIndicator(
@@ -358,7 +358,7 @@ class _SportsScreenState extends State<SportsScreen> {
           if (liveNow.isNotEmpty && pick != today) ...[
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: RxSpace.l),
-              child: Row(children: [const LiveDot(size: 7), const SizedBox(width: 6), Text(s.t('live_now'), style: _d(17))]),
+              child: Row(children: [const LiveDot(size: 7), const SizedBox(width: 6), Text(s.t('live_now'), style: _disp(17))]),
             ),
             for (final m in liveNow) MatchRow(m: m, league: _league(m.league), std: _table0(m.league), onTap: () => _open(m)),
             const SizedBox(height: RxSpace.l),
@@ -374,7 +374,7 @@ class _SportsScreenState extends State<SportsScreen> {
           if (starred.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(RxSpace.l, 4, RxSpace.l, 6),
-              child: Row(children: [const Icon(Icons.star_rounded, size: 18, color: Color(0xFFF59E0B)), const SizedBox(width: 6), Text(s.t('sp_starred'), style: _d(16))]),
+              child: Row(children: [const Icon(Icons.star_rounded, size: 18, color: Color(0xFFF59E0B)), const SizedBox(width: 6), Text(s.t('sp_starred'), style: _disp(16))]),
             ),
             for (final m in starred) MatchRow(m: m, league: _league(m.league), std: _table0(m.league), onTap: () => _open(m)),
           ],
@@ -410,7 +410,7 @@ class _LeagueHead extends StatelessWidget {
       child: Row(children: [
         if ('${league['logo'] ?? ''}'.isNotEmpty) Image.network(SportsData.url('${league['logo']}'), width: 22, height: 22, errorBuilder: (_, __, ___) => const SizedBox(width: 22)),
         const SizedBox(width: 8),
-        Expanded(child: Text('${league['ar'] ?? ''}', style: _d(16))),
+        Expanded(child: Text('${league['ar'] ?? ''}', style: _disp(16))),
         TextButton(onPressed: onTable, child: Text(context.s.t('sp_table'), style: _b(13, color: _blue, weight: FontWeight.w800))),
       ]),
     );
@@ -550,7 +550,7 @@ class MatchRow extends StatelessWidget {
                   if (showScore)
                     Directionality(textDirection: TextDirection.ltr, child: Text('${m.scoreH} : ${m.scoreA}', style: _s(26, color: live ? _live : _text)))
                   else
-                    Text('VS', style: _d(22, color: _muted.withAlpha(150))),
+                    Text('VS', style: _disp(22, color: _muted.withAlpha(150))),
                   if (!showScore) Padding(padding: const EdgeInsets.only(top: 2), child: Text('${m.time.day}/${m.time.month}', style: _b(11.5, color: _muted))),
                 ]),
               ),
@@ -665,7 +665,7 @@ class _MatchCenterState extends State<MatchCenter> {
                   if (live || m.isDone)
                     Directionality(textDirection: TextDirection.ltr, child: Text(score, style: _s(34, color: Colors.white)))
                   else
-                    Text('VS', style: _d(30, color: Colors.white70)),
+                    Text('VS', style: _disp(30, color: Colors.white70)),
                   const SizedBox(height: 4),
                   if (live)
                     Row(children: [const LiveDot(size: 6), const SizedBox(width: 5), Text(m.halftime ? s.t('sp_ht') : (m.clock.isEmpty ? s.t('live_now') : m.clock), style: _b(12.5, color: Colors.white, weight: FontWeight.w800))])
@@ -1081,7 +1081,7 @@ class StandingsTable extends StatelessWidget {
     Widget cell(String t, {double w = 28, bool bold = false}) => SizedBox(width: w, child: Text(t, textAlign: TextAlign.center, style: bold ? _m(13, color: _text) : _m(12, color: _muted)));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final g in groups) ...[
-        if (groups.length > 1) Padding(padding: const EdgeInsets.only(top: 10, bottom: 6), child: Text('${g['name'] ?? ''}', style: _d(15))),
+        if (groups.length > 1) Padding(padding: const EdgeInsets.only(top: 10, bottom: 6), child: Text('${g['name'] ?? ''}', style: _disp(15))),
         _Card(
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
           child: Column(children: [
@@ -1208,7 +1208,7 @@ class _SportsStripState extends State<SportsStrip> {
           child: Row(children: [
             const Text('⚽', style: TextStyle(fontSize: 18)),
             const SizedBox(width: 6),
-            Expanded(child: Text(s.t('sp_title'), style: _d(18))),
+            Expanded(child: Text(s.t('sp_title'), style: _disp(18))),
             TextButton(
               key: const ValueKey('sports_all'),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SportsScreen())),

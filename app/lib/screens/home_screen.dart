@@ -8,6 +8,7 @@ import '../core/app_state.dart';
 import '../core/games.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../sports/sports_screen.dart';
 import '../widgets/totv_live.dart';
 import '../widgets/common.dart';
 import '../widgets/guest_gate.dart';
@@ -277,6 +278,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
           // TOTV Live: appears and hides by itself (online settings + the channel's own switch)
           const TotvLiveCard(),
+
+          // football: live and today's matches, line-ups, tables, goal alerts
+          const SportsStrip(),
 
           // live now
           Reveal(

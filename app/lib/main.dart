@@ -6,6 +6,10 @@ import 'core/app_state.dart';
 import 'core/i18n.dart';
 import 'core/theme.dart';
 import 'screens/splash_screen.dart';
+import 'sports/sports_screen.dart';
+
+/// Lets goal alerts show a banner on whatever page is open.
+final rxMessenger = GlobalKey<ScaffoldMessengerState>();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,6 +20,7 @@ void main() {
     systemNavigationBarColor: RxColors.ink,
   ));
   final state = AppState();
+  GoalAlerts.init(rxMessenger);
   runApp(AppScope(state: state, child: const RivalXApp()));
 }
 
@@ -28,6 +33,7 @@ class RivalXApp extends StatelessWidget {
     return MaterialApp(
       title: 'RivalX',
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: rxMessenger,
       theme: buildTheme(),
       locale: Locale(app.lang),
       supportedLocales: const [Locale('ar'), Locale('en')],

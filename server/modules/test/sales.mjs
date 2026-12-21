@@ -37,14 +37,14 @@ await rpc(T, 'admin_sale_resolve', { id: pord.id, approve: false, note: 'test cl
 
 const info = await rpc(T, 'sales_info', {});
 const ids = info.methods.map((m) => m.id);
-assert(ids.includes('zaincash') && ids.includes('asiacell'), 'enabled methods are listed');
+assert(ids.includes('zaincash') && ids.includes('fib'), 'enabled methods are listed');
+assert(!ids.includes('asiacell'), 'top-up cards are not a deposit method any more');
 assert(!ids.includes('old') && !ids.includes('superqi'), 'off or without a number: hidden');
 
 // checks on the order
 const ref = 'ZC' + Date.now();
 assert.match((await call(T, 'purchase_submit', { method: 'zaincash', iqd: 1000, ref, photo: jpg })).body.message, /minimum/);
 assert.match((await call(T, 'purchase_submit', { method: 'zaincash', iqd: 25000, ref })).body.message, /photo/);
-assert.match((await call(T, 'purchase_submit', { method: 'asiacell', iqd: 25000, ref: '12ab' })).body.message, /card number/);
 
 const before = (await rpc(T, 'profile_get')).coins;
 const o = await rpc(T, 'purchase_submit', { method: 'zaincash', iqd: 25000, ref, photo: jpg, phone: '07701234567', payer: 'Abbas' });
@@ -67,13 +67,13 @@ assert.strictEqual((await rpc(T, 'profile_get')).coins, before + 25000);
 assert.match((await call(T, 'admin_sale_resolve', { id: o.id, approve: true })).body.message, /already/);
 assert.strictEqual((await rpc(T, 'profile_get')).coins, before + 25000);
 
-// reject: the card number can be sent again
-const card = String(Date.now()).padEnd(14, '7');
-const o2 = await rpc(T, 'purchase_submit', { method: 'asiacell', iqd: 10000, ref: card });
+// reject: the same transfer number can be sent again
+const card = 'FB' + Date.now();
+const o2 = await rpc(T, 'purchase_submit', { method: 'fib', iqd: 10000, ref: card, photo: jpg });
 assert.match((await call(T, 'admin_sale_resolve', { id: o2.id, approve: false })).body.message, /why/);
 const no = await rpc(T, 'admin_sale_resolve', { id: o2.id, approve: false, note: 'card already used' });
 assert.strictEqual(no.status, 'rejected');
-const o3 = await rpc(T, 'purchase_submit', { method: 'asiacell', iqd: 10000, ref: card });
+const o3 = await rpc(T, 'purchase_submit', { method: 'fib', iqd: 10000, ref: card, photo: jpg });
 await rpc(T, 'admin_sale_resolve', { id: o3.id, approve: false, note: 'test cleanup' });
 
 const mine = await rpc(T, 'purchase_mine', {});

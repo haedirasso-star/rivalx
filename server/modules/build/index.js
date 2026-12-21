@@ -6225,15 +6225,15 @@ var SL_ORDERS = 'rx_orders';
 var SL_REFS = 'rx_pay_refs';
 var SL_MAX_PENDING = 5;
 var SL_IMG_MAX = 320000;
+var SL_ALLOWED = ['zaincash', 'superqi', 'fib'];
 var SL_DEFAULT = {
     rate: 1000,
     minIqd: 10000,
     maxIqd: 5000000,
     methods: [
         { id: 'zaincash', label: 'زين كاش', kind: 'transfer', number: '', name: '', note: '', enabled: true },
-        { id: 'fib', label: 'FIB المصرف الأول', kind: 'transfer', number: '', name: '', note: '', enabled: true },
         { id: 'superqi', label: 'سوبر كي', kind: 'transfer', number: '', name: '', note: '', enabled: true },
-        { id: 'asiacell', label: 'رصيد آسيا سيل', kind: 'card', number: '', name: '', note: 'كارت شحن آسيا سيل', enabled: true },
+        { id: 'fib', label: 'FIB المصرف الأول', kind: 'transfer', number: '', name: '', note: '', enabled: true },
     ],
 };
 function slSettings(nk) {
@@ -6246,8 +6246,24 @@ function slSettings(nk) {
     catch (e) { }
     var methods = [];
     var given = (v['methods'] || SL_DEFAULT.methods);
-    for (var i = 0; i < given.length && i < 12; i++)
-        methods.push(slCleanMethod(given[i]));
+    // deposits use the same three wallets as withdrawals: Zain Cash, SuperQi, FIB (no top-up cards)
+    for (var i = 0; i < given.length && i < 12; i++) {
+        var cm = slCleanMethod(given[i]);
+        if (SL_ALLOWED.indexOf(cm.id) === -1 || cm.kind === 'card')
+            continue;
+        methods.push(cm);
+    }
+    for (var d = 0; d < SL_DEFAULT.methods.length; d++) {
+        var seen = false;
+        for (var k = 0; k < methods.length; k++)
+            if (methods[k].id === SL_DEFAULT.methods[d].id)
+                seen = true;
+        if (!seen)
+            methods.push(SL_DEFAULT.methods[d]);
+    }
+    methods.sort(function (a, b) {
+        return SL_ALLOWED.indexOf(a.id) - SL_ALLOWED.indexOf(b.id);
+    });
     return {
         rate: v['rate'] > 0 ? Math.floor(v['rate']) : SL_DEFAULT.rate,
         minIqd: v['minIqd'] > 0 ? Math.floor(v['minIqd']) : SL_DEFAULT.minIqd,
@@ -6538,8 +6554,24 @@ function rpcAdminSalesSettings(ctx, logger, nk, payload) {
         var s = req.set;
         var methods = [];
         var given = (s.methods || []);
-        for (var i = 0; i < given.length && i < 12; i++)
-            methods.push(slCleanMethod(given[i]));
+        // deposits use the same three wallets as withdrawals: Zain Cash, SuperQi, FIB (no top-up cards)
+        for (var i = 0; i < given.length && i < 12; i++) {
+            var cm = slCleanMethod(given[i]);
+            if (SL_ALLOWED.indexOf(cm.id) === -1 || cm.kind === 'card')
+                continue;
+            methods.push(cm);
+        }
+        for (var d = 0; d < SL_DEFAULT.methods.length; d++) {
+            var seen = false;
+            for (var k = 0; k < methods.length; k++)
+                if (methods[k].id === SL_DEFAULT.methods[d].id)
+                    seen = true;
+            if (!seen)
+                methods.push(SL_DEFAULT.methods[d]);
+        }
+        methods.sort(function (a, b) {
+            return SL_ALLOWED.indexOf(a.id) - SL_ALLOWED.indexOf(b.id);
+        });
         var next = {
             rate: Math.max(1, Math.min(1000000, Math.floor(Number(s.rate) || 0))),
             minIqd: Math.max(1000, Math.floor(Number(s.minIqd) || 0)),

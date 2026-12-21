@@ -292,7 +292,7 @@ function rpcAdminSaleResolve(ctx: nkruntime.Context, logger: nkruntime.Logger, n
     nk.storageDelete([{ collection: SL_REFS, key: o['refKey'], userId: RX.SYSTEM_USER }]);
     adAudit(nk, ctx, 'purchase_reject', { userId: o['by'], username: o['byName'], amount: 0, note: o['id'] + ' · ' + note });
     try {
-      nk.notificationSend(o['by'], 'order', { id: o['id'], status: 'rejected', note: note }, 101, null, true);
+      rxNotify(nk, o['by'], 'order', { id: o['id'], status: 'rejected', note: note }, 101, null, true);
     } catch (e) {}
     return JSON.stringify(slView(o, false));
   }
@@ -322,7 +322,7 @@ function rpcAdminSaleResolve(ctx: nkruntime.Context, logger: nkruntime.Logger, n
   nk.storageWrite([{ collection: SL_ORDERS, key: f.key, userId: RX.SYSTEM_USER, value: o, permissionRead: 0, permissionWrite: 0 }]);
   adAudit(nk, ctx, 'purchase_approve', { userId: o['by'], username: o['byName'], amount: coins, note: o['id'] + ' · ' + o['iqd'] + ' IQD · ' + o['methodLabel'] });
   try {
-    nk.notificationSend(o['by'], 'coins', { amount: coins, kind: 'purchase', note: o['id'] }, RX.NOTIFY_COINS_RECEIVED, null, true);
+    rxNotify(nk, o['by'], 'coins', { amount: coins, kind: 'purchase', note: o['id'] }, RX.NOTIFY_COINS_RECEIVED, null, true);
   } catch (e) {}
   return JSON.stringify(slView(o, false));
 }

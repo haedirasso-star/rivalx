@@ -216,7 +216,7 @@ function wlMove(nk: nkruntime.Nakama, fromId: string, toId: string, amount: numb
     { collection: WL_TX_LOG, key: logKey, userId: RX.SYSTEM_USER, value: receipt, permissionRead: 0, permissionWrite: 0 },
   ]);
   try {
-    nk.notificationSend(toId, 'coins', { amount: amount, kind: kind, note: note, from: from.username, tx: txId }, RX.NOTIFY_COINS_RECEIVED, null, true);
+    rxNotify(nk, toId, 'coins', { amount: amount, kind: kind, note: note, from: from.username, tx: txId }, RX.NOTIFY_COINS_RECEIVED, null, true);
   } catch (e) {}
   return receipt;
 }

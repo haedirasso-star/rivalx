@@ -312,7 +312,7 @@ function rpcAdminWithdrawResolve(ctx: nkruntime.Context, logger: nkruntime.Logge
     adAudit(nk, ctx, 'withdraw_reject', { userId: o['by'], username: o['byName'], amount: 0, note: o['id'] + ' · ' + note });
   }
   try {
-    nk.notificationSend(o['by'], 'withdraw', { id: o['id'], status: o['status'], amount: amount, note: note, payRef: payRef }, 102, null, true);
+    rxNotify(nk, o['by'], 'withdraw', { id: o['id'], status: o['status'], amount: amount, note: note, payRef: payRef }, 102, null, true);
   } catch (e) {}
   return JSON.stringify(wdView(o, true));
 }

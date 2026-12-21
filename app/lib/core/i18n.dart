@@ -15,6 +15,10 @@ class Strings {
 
   static const _all = <String, Map<String, String>>{
     'ar': {
+      'google_email_taken': 'هذا الإيميل عنده حساب بكلمة سر. ادخل بالإيميل وكلمة السر',
+      'google_failed': 'تعذّر الدخول بحساب Google، حاول مرة ثانية',
+      'or': 'أو',
+      'google_continue': 'المتابعة بحساب Google',
       'bot_game': 'هذه اللعبة بلا لاعبي منصة',
       'bot_choose': 'اختر اللعب ضد لاعب المنصة',
       'bot_wait': 'ننتظر لاعباً حقيقياً أولاً',
@@ -717,6 +721,10 @@ class Strings {
       'r_correction': 'تصحيح',
     },
     'en': {
+      'google_email_taken': 'This email already has a password account. Sign in with email and password',
+      'google_failed': 'Google sign-in failed, try again',
+      'or': 'or',
+      'google_continue': 'Continue with Google',
       'bot_game': 'No platform players for this game',
       'bot_choose': 'Choose to play the platform',
       'bot_wait': 'Looking for a real player first',

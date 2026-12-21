@@ -181,7 +181,7 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   }
   if (inviteId) {
     try {
-      nk.notificationSend(inviteId, 'challenge', { id: id, game: game, stake: stake, from: ch.creatorName, invite: true }, 110, userId, true);
+      rxNotify(nk, inviteId, 'challenge', { id: id, game: game, stake: stake, from: ch.creatorName, invite: true }, 110, userId, true);
     } catch (e) {}
   }
   return JSON.stringify(chView(ch, userId, false));
@@ -270,7 +270,7 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   }
   try {
     // tell the waiting player their opponent is here
-    nk.notificationSend(ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game, stake: ch.stake, matchId: ch.matchId || '' }, 120, null, true);
+    rxNotify(nk, ch.creatorId, 'opponent_found', { id: ch.id, opponent: ch.opponentName, game: ch.game, stake: ch.stake, matchId: ch.matchId || '' }, 120, null, true);
   } catch (e) {}
   return JSON.stringify(chView(ch, userId, false));
 }

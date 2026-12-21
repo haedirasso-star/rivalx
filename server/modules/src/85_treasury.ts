@@ -203,7 +203,7 @@ function rpcTreasuryGrant(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
   ]);
   if (amount > 0) {
     try {
-      nk.notificationSend(target.userId, 'coins', { amount: amount, kind: kind, note: note }, RX.NOTIFY_COINS_RECEIVED, null, true);
+      rxNotify(nk, target.userId, 'coins', { amount: amount, kind: kind, note: note }, RX.NOTIFY_COINS_RECEIVED, null, true);
     } catch (e) {}
   }
   logger.info('treasury %s %s %d -> %s (%s) req=%s', by, kind, amount, target.userId, note, requestId);

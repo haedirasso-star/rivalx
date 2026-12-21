@@ -63,7 +63,7 @@ function rpcPlayerSearch(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     var byId = wlUserOfId(nk, digits);
     if (byId) add(byId);
   }
-  var like = q.replace(/[%_\\]/g, '') + '%';
+  var like = q.replace(/([%_\\])/g, '\\$1') + '%'; // a typed _ or % is a letter, not a wildcard
   var rows = nk.sqlQuery(
     "SELECT id FROM users WHERE id <> '00000000-0000-0000-0000-000000000000' AND disable_time = '1970-01-01 00:00:00+00' AND (lower(username) LIKE lower($1) OR lower(display_name) LIKE lower($1)) ORDER BY (lower(username) = lower($2)) DESC, edge_count DESC, username LIMIT 20",
     [like, q]

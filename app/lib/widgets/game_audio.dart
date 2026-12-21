@@ -13,7 +13,10 @@ import '../domino/sfx.dart';
 ///   and the game sounds volume (with mute).
 /// Practice games against the computer show only the volume button.
 class GameAudioBar extends StatefulWidget {
-  const GameAudioBar({super.key, this.matchId});
+  const GameAudioBar({super.key, this.matchId, this.vertical = false});
+
+  /// Stacked in a column (narrow side panels, e.g. tawla in landscape).
+  final bool vertical;
 
   /// The online match (voice goes through it); null for practice.
   final String? matchId;
@@ -27,10 +30,12 @@ class _GameAudioBarState extends State<GameAudioBar> {
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((p) {
-      final v = p.getDouble('game_volume');
-      if (v != null && mounted) setState(() => DominoSfx.volume = v);
-    });
+    if (!DominoSfx.silent) {
+      SharedPreferences.getInstance().then((p) {
+        final v = p.getDouble('game_volume');
+        if (v != null && mounted) setState(() => DominoSfx.volume = v);
+      }).catchError((_) {});
+    }
     final id = widget.matchId;
     if (id != null && id.isNotEmpty && !DominoSfx.silent) {
       final app = AppScope.read(context);
@@ -105,7 +110,7 @@ class _GameAudioBarState extends State<GameAudioBar> {
     final s = context.s;
     final v = _voice;
     final talking = v != null && v.connected.isNotEmpty;
-    return Row(mainAxisSize: MainAxisSize.min, children: [
+    return Flex(direction: widget.vertical ? Axis.vertical : Axis.horizontal, mainAxisSize: MainAxisSize.min, children: [
       if (v != null) ...[
         _RoundBtn(
           key: const ValueKey('ga_mic'),
@@ -120,7 +125,7 @@ class _GameAudioBarState extends State<GameAudioBar> {
                   v.setMic(!v.micOn);
                 },
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 6, height: 6),
         _RoundBtn(
           key: const ValueKey('ga_hear'),
           icon: v.hearOn ? Icons.headset_rounded : Icons.headset_off_rounded,
@@ -131,7 +136,7 @@ class _GameAudioBarState extends State<GameAudioBar> {
             v.setHear(!v.hearOn);
           },
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 6, height: 6),
       ],
       _RoundBtn(
         key: const ValueKey('ga_volume'),

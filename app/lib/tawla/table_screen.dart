@@ -353,10 +353,12 @@ class _Side extends StatelessWidget {
           Row(children: [
             _RoundIcon(icon: Icons.arrow_back_rounded, onTap: onBack),
             const Spacer(),
-            GameAudioBar(matchId: c is OnlineTawla ? (c as OnlineTawla).matchId : null),
-            const SizedBox(width: 6),
             _Pill(text: c.online ? '${s.t('prize')} ${c.prize}' : s.t('dom_practice'), color: c.online ? RxColors.gold : RxColors.win),
-          ])
+          ]),
+        if (!me) ...[
+          const SizedBox(height: 6),
+          Align(alignment: AlignmentDirectional.centerStart, child: GameAudioBar(matchId: c is OnlineTawla ? (c as OnlineTawla).matchId : null)),
+        ]
         else
           const SizedBox(height: 8),
         const Spacer(),

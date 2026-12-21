@@ -427,7 +427,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                         GameAudioBar(matchId: c is OnlineCards ? (c as OnlineCards).matchId : null),
                       ]),
                       Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Wrap(spacing: 6, runSpacing: 4, children: pills)),
-                      if (v != null) _Strip(c: c, seat: v.other, view: v),
+                      if (v != null) _Strip(c: c, seat: v.other, view: v, compact: true),
                       const Spacer(),
                       if (v != null) _bottomBar(v, compact: true),
                       const SizedBox(height: 8),
@@ -1095,10 +1095,11 @@ class _FeltPainter extends CustomPainter {
 }
 
 class _Strip extends StatelessWidget {
-  const _Strip({required this.c, required this.seat, required this.view});
+  const _Strip({required this.c, required this.seat, required this.view, this.compact = false});
   final CardsController c;
   final int seat;
   final CardView view;
+  final bool compact; // side panel: no face-down fan
   @override
   Widget build(BuildContext context) {
     final s = context.s;
@@ -1138,7 +1139,7 @@ class _Strip extends StatelessWidget {
             Text(status, style: RxText.body(12, color: active ? RxColors.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
           ]),
         ),
-        if (!me)
+        if (!me && !compact)
           Directionality(
             textDirection: TextDirection.ltr,
             child: _Fan(ids: List.filled(math.min(v.oppCount, 8), 0), width: 20, step: 6, faceDown: true),

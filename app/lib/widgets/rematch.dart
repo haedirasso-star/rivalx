@@ -114,7 +114,11 @@ class _RematchPanelState extends State<RematchPanel> {
                 decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0x26FFFFFF))),
                 child: _stake == 0
                     ? Text(s.t('free_game'), style: RxText.display(18, color: RxColors.win))
-                    : Directionality(textDirection: TextDirection.ltr, child: Text('${fmtIqd(_stake)} ${s.t('iqd_short')}', style: RxText.score(22, color: RxColors.gold))),
+                    : Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.ltr, children: [
+                        Text(fmtIqd(_stake), style: RxText.score(22, color: RxColors.gold)),
+                        const SizedBox(width: 6),
+                        Text(s.t('iqd_short'), style: RxText.body(14, color: RxColors.gold, weight: FontWeight.w800)),
+                      ]),
               ),
             ),
           ),

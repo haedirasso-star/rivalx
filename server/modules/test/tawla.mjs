@@ -142,7 +142,7 @@ ok(`a full game played over the network (${moves} actions); the out-of-turn move
 const winner = over.winnerSeat === 0 ? A : B; // seat 0 = challenge creator (A)
 const loser = winner === A ? B : A;
 await new Promise((r) => setTimeout(r, 300));
-assert.strictEqual((await rpc(winner, 'profile_get')).coins, 580);
+assert.strictEqual((await rpc(winner, 'profile_get')).coins, 590);
 assert.strictEqual((await rpc(loser, 'profile_get')).coins, 400);
 const ch = await rpc(A, 'challenge_get', { id: chA.id });
 assert.strictEqual(ch.status, 'resolved');

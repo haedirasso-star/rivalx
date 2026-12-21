@@ -202,7 +202,7 @@ const res1 = await rpc(D, 'challenge_report', { id: ch1.id, winner: 'me' });
 assert.strictEqual(res1.status, 'resolved');
 assert.strictEqual(res1.resolvedBy, 'agreement');
 assert.strictEqual((await rpc(D, 'profile_get')).coins, 500 - 100 + 190);
-ok('both reports agree: paid instantly (D now 580 coins)');
+ok('both reports agree: paid instantly (D now 590 coins)');
 
 const ch2 = await rpc(C, 'challenge_create', { game: 'cs2', stake: 50 });
 await rpc(D, 'challenge_accept', { id: ch2.id });

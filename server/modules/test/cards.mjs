@@ -128,7 +128,7 @@ ok(`a full Konkan match to 101 over the network (${actions} actions, ${over.game
 const winner = over.winnerSeat === 0 ? A : B;
 const loser = winner === A ? B : A;
 await new Promise((r) => setTimeout(r, 300));
-assert.strictEqual((await rpc(winner, 'profile_get')).coins, 580);
+assert.strictEqual((await rpc(winner, 'profile_get')).coins, 590);
 assert.strictEqual((await rpc(loser, 'profile_get')).coins, 400);
 const bankAfter = await rpc(T, 'bank_status');
 assert.strictEqual(bankAfter.balanced, true);

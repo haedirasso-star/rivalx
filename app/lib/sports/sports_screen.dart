@@ -773,7 +773,8 @@ class _MatchHeader extends StatelessWidget {
         top: top + 44,
         bottom: 48,
         child: OverflowBox(
-          maxHeight: 200,
+          minHeight: 0,
+          maxHeight: 400,
           child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             side(m.home),
             SizedBox(

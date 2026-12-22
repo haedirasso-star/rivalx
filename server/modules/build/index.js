@@ -6653,6 +6653,11 @@ var ST_OWNER_EMAIL = 'haedirasso@gmail.com';
 function stPasswordOk(p) {
     return p.length >= 8 && p.length <= 64 && !/\s/.test(p);
 }
+// The owner's email: the server setting RIVALX_OWNER_EMAIL, and always the built-in one.
+function stIsOwnerEmail(ctx, email) {
+    var env = String((ctx.env && ctx.env['RIVALX_OWNER_EMAIL']) || '').replace(/\s/g, '').toLowerCase();
+    return email === ST_OWNER_EMAIL || (!!env && email === env);
+}
 function stEmail(raw) {
     var e = String(raw || '').replace(/\s/g, '').toLowerCase();
     if (!axEmailOk(e))
@@ -6743,11 +6748,10 @@ function stGoogle(ctx, logger, nk, email, token) {
         throw rxError(ERR.PERMISSION, 'google_failed');
     if (String(info['email_verified']) !== 'true' || String(info['email'] || '').toLowerCase() !== email)
         throw rxError(ERR.PERMISSION, 'google_failed');
-    var owner = String((ctx.env && ctx.env['RIVALX_OWNER_EMAIL']) || ST_OWNER_EMAIL).replace(/\s/g, '').toLowerCase();
     var rec = stRead(nk, email);
-    var isOwner = email === owner;
+    var isOwner = stIsOwnerEmail(ctx, email);
     if (!isOwner && (!rec || rec.value.disabled || !(rec.value.roles || []).length))
-        throw rxError(ERR.PERMISSION, 'not staff');
+        throw rxError(ERR.PERMISSION, 'not staff: ' + email);
     var v = rec ? rec.value : {};
     v.email = email;
     v.name = v.name || (isOwner ? 'Owner' : '');
@@ -6769,8 +6773,7 @@ function stGoogle(ctx, logger, nk, email, token) {
 // The owner's one-time recovery code. Returns true when it was used (the owner then has the new password).
 function stRecover(ctx, logger, nk, email, code, password) {
     var want = String((ctx.env && ctx.env['RIVALX_RECOVERY_HASH']) || ST_RECOVERY_HASH).toLowerCase();
-    var owner = String((ctx.env && ctx.env['RIVALX_OWNER_EMAIL']) || ST_OWNER_EMAIL).replace(/\s/g, '').toLowerCase();
-    if (!want || email !== owner)
+    if (!want || !stIsOwnerEmail(ctx, email))
         return false;
     var h = nk.sha256Hash(String(code).replace(/[\s-]/g, '').toUpperCase());
     if (h !== want)

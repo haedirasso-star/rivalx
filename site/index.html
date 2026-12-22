@@ -248,7 +248,7 @@ const strong = (p) => p.length >= 8 && !/\s/.test(p);
 function authError(m) {
   if (m.includes('weak_password')) return 'كلمة المرور قصيرة: 8 أحرف أو أكثر بدون مسافات';
   if (m.includes('google_failed')) return 'تعذّر الدخول بـ Google لهذا البريد';
-  if (m.includes('not staff')) return 'هذا الحساب ليس من فريق الإدارة';
+  if (m.includes('not staff')) return 'هذا الحساب ليس من فريق الإدارة: ' + (m.split('not staff:')[1] || '').trim();
   if (m.includes('wrong code')) return 'الرمز غير صحيح أو انتهت صلاحيته';
   if (m.includes('wrong email or password')) return 'البريد أو كلمة المرور غير صحيحة';
   if (m.includes('too many attempts')) return 'محاولات خاطئة كثيرة. انتظر 15 دقيقة';

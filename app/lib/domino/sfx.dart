@@ -23,6 +23,7 @@ class DominoSfx {
   }
 
   int _clack = 0;
+  int _felt = 0;
 
   void play(String name, {double volume = 1}) {
     if (!enabled || _players.isEmpty) return;
@@ -31,11 +32,16 @@ class DominoSfx {
       _clack = (_clack + 1) % 3;
       if (_clack > 0) name = 'tw_clack${_clack + 1}';
     }
+    // real recordings of dice landing and rolling on felt (7 takes, never the same twice in a row)
+    if (name == 'ds_felt') {
+      _felt = (_felt + 1 + DateTime.now().microsecond % 5) % 7;
+      name = 'ds_felt${_felt + 1}';
+    }
     final p = _players[_next];
     _next = (_next + 1) % _players.length;
     final v = (volume * DominoSfx.volume).clamp(0.0, 1.0);
     if (v <= 0.01) return;
-    unawaited(p.play(AssetSource(name.startsWith('tw_') || name.startsWith('cd_') ? 'audio/$name.wav' : 'audio/dom_$name.wav'), volume: v).catchError((_) {}));
+    unawaited(p.play(AssetSource(name.startsWith('tw_') || name.startsWith('cd_') || name.startsWith('ds_') ? 'audio/$name.wav' : 'audio/dom_$name.wav'), volume: v).catchError((_) {}));
   }
 
   void dispose() {

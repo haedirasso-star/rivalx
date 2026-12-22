@@ -85,7 +85,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     super.initState();
     _need = widget.need;
     _e = DiscsEngine(widget.need, _rnd);
-    GameOrientation.enter();
+    GameOrientation.enter(portrait: true);
     if (_online) {
       _vSub = widget.online!.views.stream.listen((v) {
         _queue.add(v);
@@ -428,7 +428,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
       owners: _shown,
       plan: _plan,
       onImpact: () {
-        _sfx.play('tw_clack', volume: 0.9);
+        _sfx.play('ds_felt');
         HapticFeedback.selectionClick();
       },
       result: _result,

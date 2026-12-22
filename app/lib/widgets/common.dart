@@ -536,9 +536,10 @@ class PlayThroughCard extends StatelessWidget {
 class GameOrientation {
   static int _open = 0;
 
-  static void enter() {
+  /// Full screen for a game: sideways, or upright with [portrait] (the dice game).
+  static void enter({bool portrait = false}) {
     _open++;
-    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    SystemChrome.setPreferredOrientations(portrait ? [DeviceOrientation.portraitUp] : [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 

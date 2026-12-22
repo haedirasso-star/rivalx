@@ -3,21 +3,23 @@ import 'package:flutter/services.dart';
 
 import '../core/theme.dart';
 
-/// Each game has its own colours: the ground of its page, and its main button.
+/// Each game keeps its own button colour; pages and cards are black (or white) like the app.
 class GameLook {
-  const GameLook(this.ground, this.card, this.accent, this.ink);
-  final Color ground, card, accent, ink;
+  const GameLook(this.accent, this.ink);
+  final Color accent, ink;
+  Color get ground => RxColors.ink;
+  Color get card => RxColors.surface;
 
   static const _all = {
-    'domino': GameLook(Color(0xFF0B2B5C), Color(0xFF0F3A78), Color(0xFFFFC24A), Color(0xFF2A1700)),
-    'discs3': GameLook(Color(0xFF2B180D), Color(0xFF4A2A17), Color(0xFFF1D9A6), Color(0xFF2B1A08)),
-    'tawla': GameLook(Color(0xFF40200F), Color(0xFF5A3018), Color(0xFFF3D9AE), Color(0xFF33190A)),
-    'cards51': GameLook(Color(0xFF0C2C42), Color(0xFF12405E), Color(0xFFFFC24A), Color(0xFF2A1700)),
-    'pubgm': GameLook(Color(0xFF2C1E15), Color(0xFF4A3322), Color(0xFFFFB13B), Color(0xFF2A1700)),
-    'cs2': GameLook(Color(0xFF5E2D03), Color(0xFF7A3D06), Color(0xFFFFB347), Color(0xFF2A1500)),
-    'efootball': GameLook(Color(0xFF230B4A), Color(0xFF3A1470), Color(0xFF3CE0E6), Color(0xFF07262B)),
+    'domino': GameLook(Color(0xFFFFC24A), Color(0xFF2A1700)),
+    'discs3': GameLook(Color(0xFFF1D9A6), Color(0xFF2B1A08)),
+    'tawla': GameLook(Color(0xFFF3D9AE), Color(0xFF33190A)),
+    'cards51': GameLook(Color(0xFFFFC24A), Color(0xFF2A1700)),
+    'pubgm': GameLook(Color(0xFFFFB13B), Color(0xFF2A1700)),
+    'cs2': GameLook(Color(0xFFFFB347), Color(0xFF2A1500)),
+    'efootball': GameLook(Color(0xFF3CE0E6), Color(0xFF07262B)),
   };
-  static const _other = GameLook(RxColors.ink, RxColors.surface, RxColors.flare, Colors.white);
+  static const _other = GameLook(RxColors.flare, Colors.white);
   static GameLook of(String id) => _all[id] ?? _other;
 }
 
@@ -55,7 +57,7 @@ class _TapState extends State<Tap> {
 
 /// A plain solid button in any colour (each game uses its own).
 class SolidButton extends StatelessWidget {
-  const SolidButton({super.key, required this.label, required this.onTap, this.color = RxColors.flare, this.ink = Colors.white, this.height = 56, this.loading = false, this.outlined = false, this.fontSize = 17});
+  const SolidButton({super.key, required this.label, required this.onTap, this.color = RxColors.flare, this.ink = Colors.white, this.height = 50, this.loading = false, this.outlined = false, this.fontSize = 17});
   final String label;
   final VoidCallback? onTap;
   final Color color, ink;
@@ -72,9 +74,9 @@ class SolidButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: outlined ? const Color(0x1AFFFFFF) : color,
-              borderRadius: BorderRadius.circular(height * 0.33),
-              border: outlined ? Border.all(color: const Color(0x55FFFFFF), width: 1.4) : null,
+              color: outlined ? RxColors.tint(0x1A) : color,
+              borderRadius: BorderRadius.circular(14),
+              border: outlined ? Border.all(color: RxColors.tint(0x55), width: 1.4) : null,
             ),
             child: loading
                 ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: outlined ? RxColors.bone : ink))
@@ -95,12 +97,12 @@ class PickChip extends StatelessWidget {
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          height: 46,
-          padding: EdgeInsets.symmetric(horizontal: expand ? 4 : 16),
+          height: 42,
+          padding: EdgeInsets.symmetric(horizontal: expand ? 4 : 15),
           decoration: BoxDecoration(
-            color: active ? RxColors.bone : const Color(0x17FFFFFF),
+            color: active ? RxColors.bone : RxColors.tint(0x17),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: active ? RxColors.bone : const Color(0x3DFFFFFF), width: 1.4),
+            border: Border.all(color: active ? RxColors.bone : RxColors.tint(0x3D), width: 1.4),
           ),
           child: Center(
             widthFactor: expand ? null : 1,

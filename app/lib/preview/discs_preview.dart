@@ -129,16 +129,16 @@ class _GameState extends State<_Game> {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: const Color(0xFF2A2118),
-              border: Border.all(color: active ? RxColors.gold : const Color(0x33FFFFFF), width: 2),
-              boxShadow: active ? [BoxShadow(color: RxColors.gold.withAlpha(150), blurRadius: 16)] : null,
+              border: Border.all(color: active ? RxDark.gold : const Color(0x33FFFFFF), width: 2),
+              boxShadow: active ? [BoxShadow(color: RxDark.gold.withAlpha(150), blurRadius: 16)] : null,
             ),
-            child: Icon(me ? Icons.person : Icons.smart_toy_outlined, color: RxColors.bone),
+            child: Icon(me ? Icons.person : Icons.smart_toy_outlined, color: RxDark.bone),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(name, style: RxText.body(15, weight: FontWeight.w800)),
-              Text(active ? (me ? 'دورك: ارمِ الزار' : 'يفكّر…') : 'يملك $discs/3', style: RxText.body(12, color: active ? RxColors.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
+              Text(name, style: RxTextDark.body(15, weight: FontWeight.w800)),
+              Text(active ? (me ? 'دورك: ارمِ الزار' : 'يفكّر…') : 'يملك $discs/3', style: RxTextDark.body(12, color: active ? RxDark.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
             ]),
           ),
           for (var i = 0; i < 3; i++)
@@ -146,7 +146,7 @@ class _GameState extends State<_Game> {
               width: 15,
               height: 15,
               margin: const EdgeInsets.only(left: 4),
-              decoration: BoxDecoration(shape: BoxShape.circle, color: i < discs ? RxColors.gold : const Color(0x22FFFFFF), border: Border.all(color: const Color(0x55FFFFFF))),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: i < discs ? RxDark.gold : const Color(0x22FFFFFF), border: Border.all(color: const Color(0x55FFFFFF))),
             ),
         ]),
       );
@@ -166,7 +166,7 @@ class _GameState extends State<_Game> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
               child: Column(children: [
-                Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 0), child: Row(children: [Text('النرد', style: RxText.display(20)), const Spacer(), Text('معاينة التصميم', style: RxText.body(12, color: RxColors.muted))])),
+                Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 0), child: Row(children: [Text('النرد', style: RxTextDark.display(20)), const Spacer(), Text('معاينة التصميم', style: RxTextDark.body(12, color: RxDark.muted))])),
                 _player('Pro Bot', _e.phase == 'roll' && _e.turn == 1, _shown.where((o) => o == 1).length),
                 Expanded(
                   child: Padding(
@@ -201,7 +201,7 @@ class _GameState extends State<_Game> {
               color: const Color(0xB3000000),
               alignment: Alignment.center,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(_e.roundWinner == 0 ? 'فزت!' : 'خسرت', style: RxText.display(40, color: _e.roundWinner == 0 ? RxColors.gold : RxColors.bone)),
+                Text(_e.roundWinner == 0 ? 'فزت!' : 'خسرت', style: RxTextDark.display(40, color: _e.roundWinner == 0 ? RxDark.gold : RxDark.bone)),
                 const SizedBox(height: 20),
                 SizedBox(width: 220, child: ThrowButton(label: 'العب مرة ثانية', enabled: true, onPressed: _again)),
               ]),

@@ -176,7 +176,7 @@ class _WalletScreenState extends State<WalletScreen> {
           else if (shown.isEmpty)
             Panel(
               child: Column(children: [
-                const Icon(Icons.receipt_long_rounded, size: 40, color: RxColors.muted),
+                Icon(Icons.receipt_long_rounded, size: 40, color: RxColors.muted),
                 const SizedBox(height: 8),
                 Text(s.t('wallet_empty'), textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted)),
               ]),
@@ -270,7 +270,7 @@ class _BalanceCardState extends State<_BalanceCard> with SingleTickerProviderSta
                       left: -120 + t / 0.4 * 600,
                       child: Transform.rotate(
                         angle: 0.4,
-                        child: Container(width: 70, decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0x00FFFFFF), Color(0x33FFFFFF), Color(0x00FFFFFF)]))),
+                        child: Container(width: 70, decoration: BoxDecoration(gradient: LinearGradient(colors: [RxColors.tint(0x00), Color(0x33FFFFFF), RxColors.tint(0x00)]))),
                       ),
                     );
                   },
@@ -284,7 +284,7 @@ class _BalanceCardState extends State<_BalanceCard> with SingleTickerProviderSta
                     Directionality(
                       textDirection: TextDirection.ltr,
                       child: Row(children: [
-                        Text('RIVALX', style: RxText.score(15, color: const Color(0xE6FFFFFF))),
+                        Text('RIVALX', style: RxText.brand(15, color: const Color(0xE6FFFFFF))),
                         const Spacer(),
                         if (widget.walletId.isNotEmpty)
                           GestureDetector(
@@ -294,7 +294,7 @@ class _BalanceCardState extends State<_BalanceCard> with SingleTickerProviderSta
                             },
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(color: const Color(0x2EFFFFFF), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x4DFFFFFF))),
+                              decoration: BoxDecoration(color: RxColors.tint(0x2E), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x4DFFFFFF))),
                               child: Row(mainAxisSize: MainAxisSize.min, children: [
                                 Text('ID ${widget.walletId}', style: RxText.mono(12.5, color: Colors.white)),
                                 const SizedBox(width: 6),
@@ -382,7 +382,7 @@ class _Segmented extends StatelessWidget {
     return Container(
       height: 44,
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0x1FFFFFFF))),
+      decoration: BoxDecoration(color: RxColors.tint(0x14), borderRadius: BorderRadius.circular(16), border: Border.all(color: RxColors.tint(0x1F))),
       child: LayoutBuilder(builder: (context, box) {
         final w = box.maxWidth / options.length;
         final rtl = Directionality.of(context) == TextDirection.rtl;
@@ -397,7 +397,7 @@ class _Segmented extends StatelessWidget {
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x40FFFFFF), Color(0x1AFFFFFF)]),
+                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x40FFFFFF), RxColors.tint(0x1A)]),
                 border: Border.all(color: const Color(0x40FFFFFF)),
               ),
             ),
@@ -489,8 +489,8 @@ class _Action extends StatelessWidget {
           borderRadius: BorderRadius.circular(18),
           gradient: filled
               ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF22C58B), Color(0xFF0E7C5A)])
-              : const LinearGradient(colors: [Color(0x1AFFFFFF), Color(0x0AFFFFFF)]),
-          border: Border.all(color: filled ? const Color(0x55FFFFFF) : const Color(0x22FFFFFF)),
+              : LinearGradient(colors: [RxColors.tint(0x1A), RxColors.tint(0x0A)]),
+          border: Border.all(color: filled ? const Color(0x55FFFFFF) : RxColors.tint(0x22)),
         ),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Text(label, style: RxText.body(15, color: Colors.white, weight: FontWeight.w800)),

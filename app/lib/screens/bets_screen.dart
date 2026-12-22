@@ -55,7 +55,7 @@ class _BetsScreenState extends State<BetsScreen> {
         color: RxColors.flare,
         backgroundColor: RxColors.surface,
         onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(24)),
@@ -91,7 +91,7 @@ class _BetsScreenState extends State<BetsScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 48),
               child: Column(children: [
-                const Icon(Icons.receipt_long_rounded, size: 46, color: RxColors.muted),
+                Icon(Icons.receipt_long_rounded, size: 46, color: RxColors.muted),
                 const SizedBox(height: 10),
                 Text(s.t('bets_empty'), style: RxText.body(15, color: RxColors.muted, weight: FontWeight.w700)),
               ]),

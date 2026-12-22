@@ -1,4 +1,3 @@
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -9,7 +8,7 @@ import '../core/remote.dart';
 import '../core/theme.dart';
 import 'guest_gate.dart';
 
-/// Main action button: a warm gradient that presses in under the finger.
+/// Main action button: one solid colour that presses in under the finger.
 class RxButton extends StatefulWidget {
   const RxButton({super.key, required this.label, this.onPressed, this.loading = false, this.secondary = false, this.icon});
 
@@ -45,48 +44,14 @@ class _RxButtonState extends State<RxButton> {
         child: AnimatedScale(
           scale: _down ? 0.97 : 1,
           duration: const Duration(milliseconds: 90),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: BackdropFilter(
-              filter: widget.secondary ? ImageFilter.blur(sigmaX: 16, sigmaY: 16) : ImageFilter.blur(),
-              child: Container(
-                height: 56,
-                decoration: BoxDecoration(
-                  gradient: widget.secondary
-                      ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x26FFFFFF), Color(0x0DFFFFFF)])
-                      : const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFF6A3D), Color(0xFFFF3D1F), Color(0xFFE0280E)]),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: widget.secondary ? const Color(0x33FFFFFF) : const Color(0x55FFFFFF), width: 1),
-                  boxShadow: widget.secondary ? null : [BoxShadow(color: RxColors.flare.withAlpha(_down ? 40 : 100), blurRadius: 22, offset: const Offset(0, 10))],
-                ),
-                child: Stack(children: [
-                  // the glass highlight across the top half
-                  Positioned(
-                    left: 1,
-                    right: 1,
-                    top: 1,
-                    height: 26,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: const BorderRadius.vertical(top: Radius.circular(17), bottom: Radius.circular(10)),
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Colors.white.withAlpha(widget.secondary ? 30 : 70), Colors.white.withAlpha(0)],
-                        ),
-                      ),
-                    ),
-                  ),
-                  Center(
-                    child: widget.loading
-                        ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: fg))
-                        : Row(mainAxisSize: MainAxisSize.min, children: [
-                            Flexible(child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(16, color: fg, weight: FontWeight.w800))),
-                          ]),
-                  ),
-                ]),
-              ),
-            ),
+          child: Container(
+            height: 50,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: widget.secondary ? RxColors.surface2 : RxColors.flare, borderRadius: BorderRadius.circular(14)),
+            child: widget.loading
+                ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: fg))
+                : FittedBox(fit: BoxFit.scaleDown, child: Text(widget.label, maxLines: 1, style: RxText.body(16, color: fg, weight: FontWeight.w700))),
           ),
         ),
       ),
@@ -107,10 +72,10 @@ String fmtIqd(int n) {
 
 /// An amount in Iraqi dinars: "25,000 د.ع".
 class CoinAmount extends StatelessWidget {
-  const CoinAmount(this.amount, {super.key, this.size = 15, this.color = RxColors.bone, this.signed = false});
+  const CoinAmount(this.amount, {super.key, this.size = 15, this.color, this.signed = false});
   final int amount;
   final double size;
-  final Color color;
+  final Color? color;
   final bool signed;
 
   @override
@@ -122,7 +87,7 @@ class CoinAmount extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
         Text(text, style: RxText.mono(size, color: color)),
         SizedBox(width: size * 0.28),
-        Text(unit, style: RxText.body(size * 0.72, color: const Color(0xFFF2B93B), weight: FontWeight.w800)),
+        Text(unit, style: RxText.body(size * 0.72, color: RxColors.gold, weight: FontWeight.w800)),
       ]),
     );
   }
@@ -225,11 +190,11 @@ class _PressableState extends State<_Pressable> {
 /// Initials avatar with a colour ring.
 /// Player picture: one of the drawn RivalX avatars, or initials.
 class Avatar extends StatelessWidget {
-  const Avatar({super.key, required this.name, this.avatar = '', this.size = 44, this.ring = RxColors.line});
+  const Avatar({super.key, required this.name, this.avatar = '', this.size = 44, this.ring});
   final String name;
   final String avatar;
   final double size;
-  final Color ring;
+  final Color? ring;
   @override
   Widget build(BuildContext context) {
     final initials = name.isEmpty ? '?' : name.substring(0, name.length >= 2 ? 2 : 1).toUpperCase();
@@ -238,7 +203,7 @@ class Avatar extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: RxColors.surface2, shape: BoxShape.circle, border: Border.all(color: ring, width: 2)),
+      decoration: BoxDecoration(color: RxColors.surface2, shape: BoxShape.circle, border: Border.all(color: ring ?? RxColors.line, width: 2)),
       child: ClipOval(
         child: url.isEmpty
             ? letters
@@ -409,7 +374,7 @@ class NetImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final art = bundledArt(url);
-    final Widget empty = art != null ? Image.asset(art, fit: fit) : const ColoredBox(color: RxColors.surface2);
+    final Widget empty = art != null ? Image.asset(art, fit: fit) : ColoredBox(color: RxColors.surface2);
     if (url.isEmpty) return empty;
     return Image.network(
       RemoteConfig.mediaUrl(url),
@@ -530,7 +495,7 @@ class PlayThroughCard extends StatelessWidget {
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: const Color(0x14F6C453), border: Border.all(color: const Color(0x66F6C453))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          const Icon(Icons.lock_clock_rounded, color: RxColors.gold, size: 20),
+          Icon(Icons.lock_clock_rounded, color: RxColors.gold, size: 20),
           const SizedBox(width: 8),
           Expanded(child: Text(s.t('pt_need'), style: RxText.body(13, weight: FontWeight.w800))),
           CoinAmount(need, size: 15, color: RxColors.gold),
@@ -538,7 +503,7 @@ class PlayThroughCard extends StatelessWidget {
         const SizedBox(height: 10),
         ClipRRect(
           borderRadius: BorderRadius.circular(6),
-          child: LinearProgressIndicator(value: done, minHeight: 7, backgroundColor: const Color(0x22FFFFFF), color: RxColors.gold),
+          child: LinearProgressIndicator(value: done, minHeight: 7, backgroundColor: RxColors.tint(0x22), color: RxColors.gold),
         ),
         const SizedBox(height: 8),
         Text(s.t('pt_note'), style: RxText.body(11.5, color: RxColors.muted)),

@@ -59,7 +59,7 @@ class _GameAudioBarState extends State<GameAudioBar> {
     final s = context.s;
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: RxColors.surface,
+      backgroundColor: RxDark.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) {
@@ -73,17 +73,17 @@ class _GameAudioBarState extends State<GameAudioBar> {
           return Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(s.t('ga_sound'), style: RxText.display(18)),
+              Text(s.t('ga_sound'), style: RxTextDark.display(18)),
               const SizedBox(height: 8),
               Row(children: [
                 IconButton(
                   onPressed: () => apply(DominoSfx.volume > 0.01 ? 0 : 0.8),
-                  icon: Icon(DominoSfx.volume > 0.01 ? Icons.volume_up_rounded : Icons.volume_off_rounded, color: RxColors.flare),
+                  icon: Icon(DominoSfx.volume > 0.01 ? Icons.volume_up_rounded : Icons.volume_off_rounded, color: RxDark.flare),
                 ),
                 Expanded(
-                  child: Slider(value: DominoSfx.volume, onChanged: apply, activeColor: RxColors.flare, inactiveColor: const Color(0x33FFFFFF)),
+                  child: Slider(value: DominoSfx.volume, onChanged: apply, activeColor: RxDark.flare, inactiveColor: const Color(0x33FFFFFF)),
                 ),
-                SizedBox(width: 40, child: Text('${(DominoSfx.volume * 100).round()}%', style: RxText.mono(13))),
+                SizedBox(width: 40, child: Text('${(DominoSfx.volume * 100).round()}%', style: RxTextDark.mono(13))),
               ]),
               if (v != null) ...[
                 const Divider(height: 24),
@@ -94,8 +94,8 @@ class _GameAudioBarState extends State<GameAudioBar> {
                     await v.setSpeaker(on);
                     set(() {});
                   },
-                  title: Text(s.t('ga_loudspeaker'), style: RxText.body(15)),
-                  subtitle: Text(s.t('ga_loudspeaker_sub'), style: RxText.body(12, color: RxColors.muted)),
+                  title: Text(s.t('ga_loudspeaker'), style: RxTextDark.body(15)),
+                  subtitle: Text(s.t('ga_loudspeaker_sub'), style: RxTextDark.body(12, color: RxDark.muted)),
                 ),
               ],
             ]),
@@ -169,10 +169,10 @@ class _RoundBtn extends StatelessWidget {
             height: 36,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: on ? fade(RxColors.flare, 0.22) : const Color(0x66000000),
-              border: Border.all(color: on ? RxColors.flare : const Color(0x33FFFFFF)),
+              color: on ? fade(RxDark.flare, 0.22) : const Color(0x66000000),
+              border: Border.all(color: on ? RxDark.flare : const Color(0x33FFFFFF)),
             ),
-            child: Icon(icon, size: 19, color: on ? RxColors.bone : RxColors.muted),
+            child: Icon(icon, size: 19, color: on ? RxDark.bone : RxDark.muted),
           ),
           if (badge)
             const PositionedDirectional(

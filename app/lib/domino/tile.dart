@@ -86,7 +86,7 @@ class _TilePainter extends CustomPainter {
       canvas.drawRRect(
         body.inflate(short * 0.06),
         Paint()
-          ..color = RxColors.flare.withAlpha(170)
+          ..color = RxDark.flare.withAlpha(170)
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, short * 0.12),
       );
     }
@@ -112,7 +112,7 @@ class _TilePainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = math.max(1.5, short * 0.05)
-          ..color = RxColors.flare,
+          ..color = RxDark.flare,
       );
     }
   }
@@ -236,7 +236,7 @@ class _TilePainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = math.max(0.8, short * 0.03)
-        ..color = RxColors.flare.withAlpha(120),
+        ..color = RxDark.flare.withAlpha(120),
     );
     // the RivalX slash
     final c = rect.center;
@@ -247,7 +247,7 @@ class _TilePainter extends CustomPainter {
       Paint()
         ..strokeWidth = math.max(1.2, short * 0.08)
         ..strokeCap = StrokeCap.round
-        ..color = RxColors.flare,
+        ..color = RxDark.flare,
     );
     canvas.drawRRect(
       body,

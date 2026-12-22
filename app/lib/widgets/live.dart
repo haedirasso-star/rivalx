@@ -55,25 +55,25 @@ class LiveMatchCard extends StatelessWidget {
                 Row(children: [
                   LiveBadge(watchers: (match['watchers'] as num?)?.toInt()),
                   const Spacer(),
-                  if (game != null) Text(game.name(s.isAr), style: RxText.body(12, color: const Color(0xCCFFFFFF), weight: FontWeight.w700)),
+                  if (game != null) Text(game.name(s.isAr), style: RxTextDark.body(12, color: const Color(0xCCFFFFFF), weight: FontWeight.w700)),
                 ]),
                 const Spacer(),
                 Row(children: [
                   Expanded(child: _Who(name: names.isNotEmpty ? names[0] : '', avatar: avatars.isNotEmpty ? avatars[0] : '')),
-                  Text('VS', style: RxText.score(18, color: RxColors.flare)),
+                  Text('VS', style: RxTextDark.score(18, color: RxDark.flare)),
                   Expanded(child: _Who(name: names.length > 1 ? names[1] : '', avatar: avatars.length > 1 ? avatars[1] : '')),
                 ]),
                 const SizedBox(height: 8),
                 Row(children: [
-                  Text('${s.t('prize')} ', style: RxText.body(12, color: RxColors.muted)),
-                  CoinAmount((match['prize'] as num?)?.toInt() ?? 0, size: 13, color: RxColors.gold),
+                  Text('${s.t('prize')} ', style: RxTextDark.body(12, color: RxDark.muted)),
+                  CoinAmount((match['prize'] as num?)?.toInt() ?? 0, size: 13, color: RxDark.gold),
                   const Spacer(),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(10)),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       const Icon(Icons.play_arrow_rounded, size: 16, color: Colors.white),
-                      Text(s.t('watch'), style: RxText.body(12, weight: FontWeight.w800)),
+                      Text(s.t('watch'), style: RxTextDark.body(12, weight: FontWeight.w800)),
                     ]),
                   ),
                 ]),
@@ -93,7 +93,7 @@ class _Who extends StatelessWidget {
   Widget build(BuildContext context) => Column(children: [
         Avatar(name: name, avatar: avatar, size: 42, ring: const Color(0x66FFFFFF)),
         const SizedBox(height: 4),
-        Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12, weight: FontWeight.w800))),
+        Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(12, weight: FontWeight.w800))),
       ]);
 }
 
@@ -105,7 +105,7 @@ class TopPlayers extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.s;
     if (players.isEmpty) {
-      return Panel(child: Text(s.t('top_empty'), style: RxText.body(14, color: RxColors.muted)));
+      return Panel(child: Text(s.t('top_empty'), style: RxTextDark.body(14, color: RxDark.muted)));
     }
     Map<String, dynamic>? at(int i) => i < players.length ? players[i] : null;
     Widget step(Map<String, dynamic>? p, int place, double h) {
@@ -117,8 +117,8 @@ class TopPlayers extends StatelessWidget {
             if (place == 1) const Text('👑', style: TextStyle(fontSize: 22)),
             Avatar(name: '${p['username']}', avatar: '${p['avatar'] ?? ''}', size: place == 1 ? 60 : 50, ring: c),
             const SizedBox(height: 4),
-            Directionality(textDirection: TextDirection.ltr, child: Text('${p['username']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(13, weight: FontWeight.w800))),
-            Text('${p['wins']} ${s.t('wins_word')}', style: RxText.body(11, color: RxColors.muted)),
+            Directionality(textDirection: TextDirection.ltr, child: Text('${p['username']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(13, weight: FontWeight.w800))),
+            Text('${p['wins']} ${s.t('wins_word')}', style: RxTextDark.body(11, color: RxDark.muted)),
             const SizedBox(height: 6),
           ],
           TweenAnimationBuilder<double>(
@@ -134,7 +134,7 @@ class TopPlayers extends StatelessWidget {
               ),
               alignment: Alignment.topCenter,
               padding: const EdgeInsets.only(top: 6),
-              child: Text('$place', style: RxText.score(22, color: RxColors.ink)),
+              child: Text('$place', style: RxTextDark.score(22, color: RxDark.ink)),
             ),
           ),
         ]),
@@ -150,11 +150,11 @@ class TopPlayers extends StatelessWidget {
         for (var i = 3; i < players.length; i++) ...[
           const Divider(height: 18),
           Row(children: [
-            SizedBox(width: 26, child: Text('${i + 1}', style: RxText.score(15, color: RxColors.muted))),
+            SizedBox(width: 26, child: Text('${i + 1}', style: RxTextDark.score(15, color: RxDark.muted))),
             Avatar(name: '${players[i]['username']}', avatar: '${players[i]['avatar'] ?? ''}', size: 32),
             const SizedBox(width: 10),
-            Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text('${players[i]['username']}', style: RxText.body(14, weight: FontWeight.w700)))),
-            Text('${players[i]['wins']} ${s.t('wins_word')}', style: RxText.body(12, color: RxColors.muted)),
+            Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text('${players[i]['username']}', style: RxTextDark.body(14, weight: FontWeight.w700)))),
+            Text('${players[i]['wins']} ${s.t('wins_word')}', style: RxTextDark.body(12, color: RxDark.muted)),
           ]),
         ],
       ]),

@@ -3,18 +3,43 @@ import 'dart:ui' show FontFeature;
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
-/// RivalX design tokens: a deep night base, warm flare for play and gold for UT.
-class RxColors {
-  static const ink = Color(0xFF0A1322);
-  static const surface = Color(0xFF13223A);
-  static const surface2 = Color(0xFF1B2E4D);
-  static const line = Color(0xFF253C61);
-  static const bone = Color(0xFFF6F1E6);
-  static const muted = Color(0xFFA7B6CE);
-  static const flare = Color(0xFFFF4A1C);
+/// The fixed dark set: for what is always dark (the game tables, words over pictures).
+class RxDark {
+  static const ink = Color(0xFF000000);
+  static const surface = Color(0xFF141416);
+  static const surface2 = Color(0xFF202024);
+  static const line = Color(0xFF2B2B30);
+  static const bone = Color(0xFFF5F5F7);
+  static const muted = Color(0xFFA1A1AA);
+  static const flare = RxColors.flare;
   static const flare2 = Color(0xFFFF8A3D);
   static const win = Color(0xFF34D17A);
   static const gold = Color(0xFFF5C451);
+  static const sky = RxColors.sky;
+  static const ludo = RxColors.ludo;
+  static const playGradient = RxColors.playGradient;
+  static const goldGradient = RxColors.goldGradient;
+}
+
+/// RivalX design tokens. The app is black; the player can switch to white in the account page,
+/// and every colour here follows that choice.
+class RxColors {
+  static bool dark = true;
+
+  static Color get ink => dark ? RxDark.ink : const Color(0xFFF2F3F6);
+  static Color get surface => dark ? RxDark.surface : const Color(0xFFFFFFFF);
+  static Color get surface2 => dark ? RxDark.surface2 : const Color(0xFFE8EAF0);
+  static Color get line => dark ? RxDark.line : const Color(0xFFDADDE5);
+  static Color get bone => dark ? RxDark.bone : const Color(0xFF14161B);
+  static Color get muted => dark ? RxDark.muted : const Color(0xFF5C6370);
+  static Color get flare2 => dark ? RxDark.flare2 : const Color(0xFFCC420B);
+  static Color get win => dark ? RxDark.win : const Color(0xFF0E8A4B);
+  static Color get gold => dark ? RxDark.gold : const Color(0xFF9A6700);
+
+  /// A faint wash over the page: white on black, black on white.
+  static Color tint(int alpha) => (dark ? const Color(0xFFFFFFFF) : const Color(0xFF000000)).withAlpha(alpha);
+
+  static const flare = Color(0xFFFF4A1C);
   static const sky = Color(0xFF4CA6FF);
 
   // Ludo token colours by colour index: red, green, yellow, blue.
@@ -41,43 +66,59 @@ class RxSpace {
 /// Soft depth for cards: a dark drop and a hairline of light on top.
 const rxCardShadow = [BoxShadow(color: Color(0x66000000), blurRadius: 18, offset: Offset(0, 8))];
 
+/// One typeface everywhere: Noto Sans Arabic (a variable font, the weight is set on its axis).
 class RxText {
-  /// Big condensed numbers and the wordmark (Latin digits and letters).
-  static TextStyle score(double size, {Color color = RxColors.bone}) =>
-      TextStyle(fontFamily: 'Anton', fontSize: size, color: color, height: 1.0, letterSpacing: 0.5);
+  /// The wordmark only.
+  static TextStyle brand(double size, {Color? color}) =>
+      TextStyle(fontFamily: 'Anton', fontSize: size, color: color ?? RxColors.bone, height: 1.0, letterSpacing: 0.5);
 
-  /// Headlines: Lalezar has the bold, hand-cut feel of game titles in Arabic and Latin.
-  static TextStyle display(double size, {Color color = RxColors.bone, FontWeight weight = FontWeight.w800}) =>
-      size >= 17 ? TextStyle(fontFamily: 'Lalezar', fontSize: size, color: color, height: 1.2) : _cairo(size, color, weight, 1.25);
+  /// Big numbers.
+  static TextStyle score(double size, {Color? color}) =>
+      _noto(size * 0.88, color ?? RxColors.bone, 700, 1.15).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
-  static TextStyle body(double size, {Color color = RxColors.bone, FontWeight weight = FontWeight.w400}) =>
-      _cairo(size, color, weight == FontWeight.w400 ? FontWeight.w500 : weight, 1.45);
+  /// Headlines.
+  static TextStyle display(double size, {Color? color, FontWeight weight = FontWeight.w800}) =>
+      _noto(size >= 17 ? 12 + (size - 12) * 0.7 : size, color ?? RxColors.bone, 700, 1.35);
+
+  static TextStyle body(double size, {Color? color, FontWeight weight = FontWeight.w400}) =>
+      _noto(size, color ?? RxColors.bone, _w(weight), 1.5);
 
   /// Numbers that do not jump while counting.
-  static TextStyle mono(double size, {Color color = RxColors.bone, FontWeight weight = FontWeight.w700}) =>
-      _cairo(size, color, FontWeight.w800, 1.1).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+  static TextStyle mono(double size, {Color? color, FontWeight weight = FontWeight.w700}) =>
+      _noto(size, color ?? RxColors.bone, 700, 1.2).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
-  static TextStyle label({Color color = RxColors.muted}) => _cairo(12.5, color, FontWeight.w700, null);
+  static TextStyle label({Color? color}) => _noto(12.5, color ?? RxColors.muted, 600, 1.4);
 
-  /// Cairo is bundled as one variable font: the weight is set on its "wght" axis.
-  static TextStyle _cairo(double size, Color color, FontWeight weight, double? height) => TextStyle(
-        fontFamily: 'Cairo',
+  static int _w(FontWeight w) => switch (w.value) { >= 900 => 700, 800 => 650, 700 => 600, 600 => 500, _ => 450 };
+
+  static TextStyle _noto(double size, Color color, int weight, double height) => TextStyle(
+        fontFamily: 'Noto Sans Arabic',
         fontSize: size,
         color: color,
         height: height,
-        fontWeight: weight,
-        fontVariations: [FontVariation('wght', weight.value.toDouble())],
+        fontWeight: weight >= 650 ? FontWeight.w700 : (weight >= 550 ? FontWeight.w600 : FontWeight.w500),
+        fontVariations: [FontVariation('wght', weight.toDouble())],
+        leadingDistribution: TextLeadingDistribution.even,
       );
+}
+
+/// The same styles for what is always dark (the game tables).
+class RxTextDark {
+  static TextStyle score(double size, {Color color = RxDark.bone}) => RxText.score(size, color: color);
+  static TextStyle display(double size, {Color color = RxDark.bone, FontWeight weight = FontWeight.w800}) => RxText.display(size, color: color, weight: weight);
+  static TextStyle body(double size, {Color color = RxDark.bone, FontWeight weight = FontWeight.w400}) => RxText.body(size, color: color, weight: weight);
+  static TextStyle mono(double size, {Color color = RxDark.bone, FontWeight weight = FontWeight.w700}) => RxText.mono(size, color: color, weight: weight);
+  static TextStyle label({Color color = RxDark.muted}) => RxText.label(color: color);
 }
 
 ThemeData buildTheme() {
   final base = ThemeData(
     useMaterial3: true,
-    brightness: Brightness.dark,
+    brightness: RxColors.dark ? Brightness.dark : Brightness.light,
     scaffoldBackgroundColor: RxColors.ink,
-    colorScheme: const ColorScheme.dark(
+    colorScheme: (RxColors.dark ? const ColorScheme.dark() : const ColorScheme.light()).copyWith(
       primary: RxColors.flare,
-      onPrimary: RxColors.ink,
+      onPrimary: Colors.white,
       secondary: RxColors.win,
       surface: RxColors.surface,
       onSurface: RxColors.bone,
@@ -86,7 +127,7 @@ ThemeData buildTheme() {
     splashFactory: InkRipple.splashFactory,
   );
   return base.copyWith(
-    textTheme: base.textTheme.apply(fontFamily: 'Cairo', bodyColor: RxColors.bone, displayColor: RxColors.bone),
+    textTheme: base.textTheme.apply(fontFamily: 'Noto Sans Arabic', bodyColor: RxColors.bone, displayColor: RxColors.bone),
     // swipe from the edge to go back, on Android as on iPhone
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
       TargetPlatform.android: CupertinoPageTransitionsBuilder(),
@@ -97,7 +138,7 @@ ThemeData buildTheme() {
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: RxText.display(20),
+      titleTextStyle: RxText.display(19),
       iconTheme: const IconThemeData(color: RxColors.bone),
     ),
     dividerTheme: const DividerThemeData(color: RxColors.line, thickness: 1, space: 1),
@@ -120,7 +161,7 @@ ThemeData buildTheme() {
       backgroundColor: RxColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
       showDragHandle: true,
-      dragHandleColor: Color(0x55F4F1EA),
+      dragHandleColor: RxColors.tint(0x55),
     ),
   );
 }

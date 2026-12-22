@@ -321,8 +321,8 @@ class _BuyScreenState extends State<BuyScreen> {
             for (final q in const [10000, 25000, 50000, 100000, 250000])
               ActionChip(
                 onPressed: () => setState(() => _iqd.text = '$q'),
-                backgroundColor: const Color(0x14FFFFFF),
-                side: const BorderSide(color: Color(0x22FFFFFF)),
+                backgroundColor: RxColors.tint(0x14),
+                side: BorderSide(color: RxColors.tint(0x22)),
                 shape: const StadiumBorder(),
                 label: Text(_fmt(q), style: RxText.score(14)),
               ),
@@ -371,8 +371,8 @@ class _BuyScreenState extends State<BuyScreen> {
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
-                color: const Color(0x0DFFFFFF),
-                border: Border.all(color: _photo == null ? const Color(0x33FFFFFF) : _green, width: 1.4),
+                color: RxColors.tint(0x0D),
+                border: Border.all(color: _photo == null ? RxColors.tint(0x33) : _green, width: 1.4),
               ),
               child: _photo == null
                   ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -455,7 +455,7 @@ class _Steps extends StatelessWidget {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 250),
                 height: 5,
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(3), color: i <= step ? _gold : const Color(0x22FFFFFF)),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(3), color: i <= step ? _gold : RxColors.tint(0x22)),
               ),
             ),
             if (i < 3) const SizedBox(width: 6),
@@ -482,8 +482,8 @@ class _WalletCard extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(22),
-          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1B1B22), Color(0xFF111116)]),
-          border: Border.all(color: const Color(0x22FFFFFF)),
+          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [RxColors.surface2, RxColors.surface]),
+          border: Border.all(color: RxColors.tint(0x22)),
         ),
         child: Row(children: [
           Container(
@@ -491,7 +491,7 @@ class _WalletCard extends StatelessWidget {
             height: 58,
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
-            child: _logos[m['id']] != null ? Image.asset(_logos[m['id']]!, fit: BoxFit.contain) : const Icon(Icons.payments_rounded, color: RxColors.ink),
+            child: _logos[m['id']] != null ? Image.asset(_logos[m['id']]!, fit: BoxFit.contain) : const Icon(Icons.payments_rounded, color: RxDark.ink),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -521,7 +521,7 @@ class _WalletHeader extends StatelessWidget {
         height: 44,
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-        child: _logos[id] != null ? Image.asset(_logos[id]!, fit: BoxFit.contain) : const Icon(Icons.payments_rounded, color: RxColors.ink),
+        child: _logos[id] != null ? Image.asset(_logos[id]!, fit: BoxFit.contain) : const Icon(Icons.payments_rounded, color: RxDark.ink),
       ),
       const SizedBox(width: 12),
       Expanded(child: Text('${m?['label'] ?? ''}', style: RxText.display(18))),

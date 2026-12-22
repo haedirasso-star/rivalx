@@ -44,9 +44,6 @@ flutter:
     - family: Anton
       fonts:
         - asset: assets/fonts/Anton-Regular.ttf
-    - family: Cairo
+    - family: Noto Sans Arabic
       fonts:
-        - asset: assets/fonts/Cairo-Variable.ttf
-    - family: Lalezar
-      fonts:
-        - asset: assets/fonts/Lalezar-Regular.ttf
+        - asset: assets/fonts/NotoSansArabic.ttf

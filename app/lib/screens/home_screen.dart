@@ -14,7 +14,6 @@ import '../widgets/look.dart';
 import '../widgets/media.dart';
 import '../widgets/totv_live.dart';
 import 'arena_screen.dart';
-import 'bets_screen.dart';
 import 'challenge_screen.dart';
 import 'game_screen.dart';
 import 'search_screen.dart';
@@ -133,7 +132,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return SafeArea(
       bottom: false,
       child: Column(children: [
-        _Header(onWallet: () => widget.onNavigate(3), onProfile: () => widget.onNavigate(4)),
+        _Header(onWallet: () => widget.onNavigate(4), onProfile: () => widget.onNavigate(5)),
         Expanded(
           child: RefreshIndicator(
             color: RxColors.flare,
@@ -144,12 +143,12 @@ class _HomeScreenState extends State<HomeScreen> {
               Padding(
                 padding: pad,
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: Reveal(index: 0, child: _Story(label: s.t('football'), image: Image.asset(ballIcon, fit: BoxFit.cover), onTap: () => _push(const SportsScreen())))),
+                  Expanded(child: Reveal(index: 0, child: _Story(label: s.t('football'), image: Image.asset(ballIcon, fit: BoxFit.cover), onTap: () => widget.onNavigate(2)))),
                   for (final (i, g) in own.indexed) Expanded(child: Reveal(index: i + 1, child: _Story(label: g.name(ar), image: NetImage(g.icon), onTap: () => _story(g)))),
                 ]),
               ),
               const SizedBox(height: 16),
-              Reveal(index: n++, child: _Hero(banners: app.banners, onGame: (id) => _push(GameScreen(gameId: id)), onSports: () => _push(const SportsScreen()))),
+              Reveal(index: n++, child: _Hero(banners: app.banners, onGame: (id) => _push(GameScreen(gameId: id)), onSports: () => widget.onNavigate(2))),
               const SizedBox(height: 14),
 
               // a match waiting for me comes before everything else
@@ -174,7 +173,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               '${lastGame.name(ar)}، ${last.stake == 0 ? s.t('bets_free') : '${fmtIqd(last.stake)} ${s.t('iqd_short')}'}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: RxText.body(13, color: const Color(0xFF5B4F3D), weight: FontWeight.w700),
+                              style: RxText.body(13, color: fade(RxColors.ink, 0.72), weight: FontWeight.w700),
                             ),
                           ]),
                         ),
@@ -183,8 +182,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           height: 48,
                           decoration: BoxDecoration(color: RxColors.ink, borderRadius: BorderRadius.circular(14)),
                           child: _replaying
-                              ? const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator(strokeWidth: 2.4, color: RxColors.gold))
-                              : const Icon(Icons.play_arrow_rounded, color: RxColors.gold, size: 30),
+                              ? Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator(strokeWidth: 2.4, color: RxColors.gold))
+                              : Icon(Icons.play_arrow_rounded, color: RxColors.gold, size: 30),
                         ),
                       ]),
                     ),
@@ -197,7 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Row(children: [
                   Expanded(child: _Shortcut(icon: Icons.local_fire_department_rounded, color: RxColors.flare2, title: s.t('arena_title'), sub: s.t('arena_sub'), onTap: () => widget.onNavigate(1))),
                   const SizedBox(width: 10),
-                  Expanded(child: _Shortcut(icon: Icons.receipt_long_rounded, color: RxColors.gold, title: s.t('bets_title'), sub: s.t('bets_sub'), onTap: () => app.isGuest ? askToSignIn(context) : _push(const BetsScreen()))),
+                  Expanded(child: _Shortcut(icon: Icons.receipt_long_rounded, color: RxColors.gold, title: s.t('bets_title'), sub: s.t('bets_sub'), onTap: () => app.isGuest ? askToSignIn(context) : widget.onNavigate(3))),
                 ]),
               ),
               const SizedBox(height: 24),
@@ -289,8 +288,8 @@ class _Header extends StatelessWidget {
           child: Transform(
             transform: Matrix4.skewX(-0.1),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text('RIVAL', style: RxText.score(26)),
-              Text('X', style: RxText.score(26, color: const Color(0xFFFF5A26))),
+              Text('RIVAL', style: RxText.brand(25)),
+              Text('X', style: RxText.brand(25, color: const Color(0xFFFF5A26))),
             ]),
           ),
         ),
@@ -320,7 +319,7 @@ class _Header extends StatelessWidget {
                   tween: Tween(end: app.coins.toDouble()),
                   duration: const Duration(milliseconds: 800),
                   curve: Curves.easeOutCubic,
-                  builder: (_, v, __) => CoinAmount(v.round(), size: 16, color: const Color(0xFFFFD27A)),
+                  builder: (_, v, __) => CoinAmount(v.round(), size: 16, color: RxColors.gold),
                 ),
                 const SizedBox(width: 10),
                 Container(
@@ -464,7 +463,7 @@ class _HeroState extends State<_Hero> {
                   child: Stack(fit: StackFit.expand, children: [
                     h.art,
                     const DecoratedBox(
-                      decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0.35, 0.88], colors: [Color(0x00060D1A), Color(0xEE060D1A)])),
+                      decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0.35, 0.88], colors: [Color(0x00000000), Color(0xEE000000)])),
                     ),
                     PositionedDirectional(
                       start: 18,
@@ -473,8 +472,8 @@ class _HeroState extends State<_Hero> {
                       child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                            Text(h.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: RxText.display(29).copyWith(height: 1.15)),
-                            if (h.sub.isNotEmpty) Text(h.sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(13.5, weight: FontWeight.w600)),
+                            Text(h.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: RxText.display(27, color: Colors.white)),
+                            if (h.sub.isNotEmpty) Text(h.sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(13.5, color: Colors.white, weight: FontWeight.w600)),
                           ]),
                         ),
                         if (h.go != null) ...[const SizedBox(width: 12), SolidButton(label: h.cta, height: 46, fontSize: 16, onTap: h.go)],
@@ -531,7 +530,7 @@ class _GameCard extends StatelessWidget {
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(g.name(s.isAr), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(22).copyWith(height: 1.2)),
+                    Text(g.name(s.isAr), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(22)),
                     if (g.modes.isNotEmpty) Text(g.modes.first.name(s.isAr), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12.5, weight: FontWeight.w600)),
                   ]),
                 ),
@@ -541,8 +540,8 @@ class _GameCard extends StatelessWidget {
                   child: Container(
                     width: 46,
                     height: 46,
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0x59FFFFFF), width: 1.4)),
-                    child: const Icon(Icons.info_outline_rounded, color: RxColors.bone, size: 23),
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(15), border: Border.all(color: RxColors.tint(0x40), width: 1.4)),
+                    child: Icon(Icons.info_outline_rounded, color: RxColors.bone, size: 23),
                   ),
                 ),
                 const SizedBox(width: 8),

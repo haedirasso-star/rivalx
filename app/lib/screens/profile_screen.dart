@@ -115,8 +115,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24),
-              gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF26160F), Color(0xFF15171D)]),
-              border: Border.all(color: const Color(0x14FFFFFF)),
+              color: RxColors.surface,
+              border: Border.all(color: RxColors.tint(0x14)),
               boxShadow: rxCardShadow,
             ),
             padding: const EdgeInsets.all(18),
@@ -263,6 +263,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _InfoScreen(kind: 'fair')));
               }),
               const Divider(),
+              SwitchListTile(
+                key: const ValueKey('night'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                secondary: Icon(app.night ? Icons.dark_mode_rounded : Icons.light_mode_rounded, color: RxColors.gold),
+                title: Text(s.t('night'), style: RxText.body(14.5, weight: FontWeight.w700)),
+                subtitle: Text(s.t(app.night ? 'night_on' : 'night_off'), style: RxText.body(12.5, color: RxColors.muted)),
+                value: app.night,
+                activeTrackColor: RxColors.flare,
+                onChanged: app.setNight,
+              ),
+              const Divider(),
               ListTile(
                 title: Text(s.t('language'), style: RxText.body(14, weight: FontWeight.w600)),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -306,10 +317,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 class _Fig extends StatelessWidget {
-  const _Fig({required this.value, required this.label, this.color = RxColors.bone});
+  const _Fig({required this.value, required this.label, this.color});
   final String value;
   final String label;
-  final Color color;
+  final Color? color;
   @override
   Widget build(BuildContext context) {
     return Expanded(

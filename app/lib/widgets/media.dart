@@ -189,12 +189,12 @@ class LiveBadge extends StatelessWidget {
         decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(8)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           const LiveDot(size: 6),
-          Text('LIVE', style: RxText.body(11, weight: FontWeight.w900)),
+          Text('LIVE', style: RxTextDark.body(11, weight: FontWeight.w900)),
           if (watchers != null && watchers! > 0) ...[
             const SizedBox(width: 6),
             const Icon(Icons.visibility_rounded, size: 12, color: Colors.white70),
             const SizedBox(width: 2),
-            Text('${watchers!}', style: RxText.body(11, weight: FontWeight.w700)),
+            Text('${watchers!}', style: RxTextDark.body(11, weight: FontWeight.w700)),
           ],
         ]),
       );
@@ -339,7 +339,7 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
                   child: Row(children: [
                     ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 34, height: 34, child: NetImage(widget.icon))),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(widget.title, style: RxText.body(15, weight: FontWeight.w800))),
+                    Expanded(child: Text(widget.title, style: RxTextDark.body(15, weight: FontWeight.w800))),
                     IconButton(onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.close_rounded, color: Colors.white)),
                   ]),
                 ),
@@ -347,7 +347,7 @@ class _StoryViewerState extends State<StoryViewer> with SingleTickerProviderStat
                 if (item.caption.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-                    child: Text(item.caption, textAlign: TextAlign.center, style: RxText.display(22)),
+                    child: Text(item.caption, textAlign: TextAlign.center, style: RxTextDark.display(22)),
                   ),
                 if (widget.onAction != null)
                   Padding(
@@ -386,7 +386,7 @@ class GalleryViewer extends StatelessWidget {
           itemBuilder: (_, i) => Stack(fit: StackFit.expand, children: [
             InteractiveViewer(minScale: 1, maxScale: 4, child: Center(child: Image.network(RemoteConfig.mediaUrl(items[i].url), fit: BoxFit.contain))),
             if (items[i].caption.isNotEmpty)
-              Positioned(left: 20, right: 20, bottom: 40, child: Text(items[i].caption, textAlign: TextAlign.center, style: RxText.display(20))),
+              Positioned(left: 20, right: 20, bottom: 40, child: Text(items[i].caption, textAlign: TextAlign.center, style: RxTextDark.display(20))),
           ]),
         ),
         SafeArea(

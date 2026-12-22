@@ -326,7 +326,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
   Future<void> _pickEmote() async {
     final id = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: RxColors.surface,
+      backgroundColor: RxDark.surface,
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -340,7 +340,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                 GestureDetector(
                   onTap: () => Navigator.pop(ctx, id),
                   child: Container(
-                    decoration: BoxDecoration(color: RxColors.surface2, borderRadius: BorderRadius.circular(16)),
+                    decoration: BoxDecoration(color: RxDark.surface2, borderRadius: BorderRadius.circular(16)),
                     alignment: Alignment.center,
                     child: Text(emoteGlyph[id]!, style: const TextStyle(fontSize: 30)),
                   ),
@@ -361,12 +361,12 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: RxColors.surface,
-        title: Text(s.t('dom_leave_title'), style: RxText.display(18)),
-        content: Text(s.t('dom_leave_body'), style: RxText.body(14)),
+        backgroundColor: RxDark.surface,
+        title: Text(s.t('dom_leave_title'), style: RxTextDark.display(18)),
+        content: Text(s.t('dom_leave_body'), style: RxTextDark.body(14)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.t('cancel'), style: RxText.body(14))),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(s.t('dom_leave'), style: RxText.body(14, color: RxColors.flare))),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.t('cancel'), style: RxTextDark.body(14))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(s.t('dom_leave'), style: RxTextDark.body(14, color: RxDark.flare))),
         ],
       ),
     );
@@ -405,13 +405,13 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
           ),
           SafeArea(
             child: LayoutBuilder(builder: (context, box) {
-              final title = Text(v == null ? s.t('game_cards51') : (v.isKonkan ? s.t('cd_konkan_name') : s.t('cd_51_name')), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(box.maxWidth > box.maxHeight ? 17 : 20));
+              final title = Text(v == null ? s.t('game_cards51') : (v.isKonkan ? s.t('cd_konkan_name') : s.t('cd_51_name')), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.display(box.maxWidth > box.maxHeight ? 17 : 20));
               final pills = <Widget>[
-                if (v != null) _Pill(text: v.need > 1 ? '${s.t('tw_game')} ${v.gameNo} · ${v.wins[0]}-${v.wins[1]}' : '${s.t('cd_round')} ${v.roundNo}', color: RxColors.bone),
-                _Pill(text: c.online ? '${s.t('prize')} ${c.prize}' : s.t('dom_practice'), color: c.online ? RxColors.flare : RxColors.win),
+                if (v != null) _Pill(text: v.need > 1 ? '${s.t('tw_game')} ${v.gameNo} · ${v.wins[0]}-${v.wins[1]}' : '${s.t('cd_round')} ${v.roundNo}', color: RxDark.bone),
+                _Pill(text: c.online ? '${s.t('prize')} ${c.prize}' : s.t('dom_practice'), color: c.online ? RxDark.flare : RxDark.win),
               ];
               final table = v == null
-                  ? Center(child: Text(s.t('dom_waiting'), style: RxText.body(15, weight: FontWeight.w700)))
+                  ? Center(child: Text(s.t('dom_waiting'), style: RxTextDark.body(15, weight: FontWeight.w700)))
                   : Padding(padding: const EdgeInsets.fromLTRB(8, 2, 8, 4), child: _table(v));
               if (box.maxWidth > box.maxHeight) {
                 // sideways: the table and the hand (one row) in the middle, players and buttons on the side
@@ -422,7 +422,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                     width: side,
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       Row(children: [
-                        IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxColors.bone),
+                        IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxDark.bone),
                         Expanded(child: title),
                         GameAudioBar(matchId: c is OnlineCards ? (c as OnlineCards).matchId : null),
                       ]),
@@ -439,7 +439,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
                   child: Row(children: [
-                    IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxColors.bone),
+                    IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxDark.bone),
                     Flexible(child: title),
                     const Spacer(),
                     GameAudioBar(matchId: c is OnlineCards ? (c as OnlineCards).matchId : null),
@@ -456,7 +456,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
             }),
           ),
           if (v != null && v.spectator)
-            Positioned(top: MediaQuery.of(context).padding.top + 8, left: 0, right: 0, child: IgnorePointer(child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(14)), child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), Text('${context.s.t('watching')} · ${v.watchers}', style: RxText.body(12, weight: FontWeight.w800))]))))),
+            Positioned(top: MediaQuery.of(context).padding.top + 8, left: 0, right: 0, child: IgnorePointer(child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(14)), child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), Text('${context.s.t('watching')} · ${v.watchers}', style: RxTextDark.body(12, weight: FontWeight.w800))]))))),
           if (_banner != null) Positioned.fill(child: IgnorePointer(child: Center(child: _BannerBox(text: _banner!)))),
           for (final b in _bubbles)
             if (v != null)
@@ -471,7 +471,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
           if (v != null && (v.phase == 'round_over' || v.phase == 'game_over') && c.result == null) Positioned.fill(child: _RoundSummary(c: c, v: v)),
           if (c.result != null) Positioned.fill(child: _Result(c: c, onPlayAgain: widget.onPlayAgain)),
           if (v != null && c.online && !c.opponentConnected && c.result == null)
-            Positioned(left: 0, right: 0, top: 90, child: Center(child: _Pill(text: s.t('dom_opponent_left'), color: RxColors.gold))),
+            Positioned(left: 0, right: 0, top: 90, child: Center(child: _Pill(text: s.t('dom_opponent_left'), color: RxDark.gold))),
         ]),
       ),
     );
@@ -493,7 +493,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                       child: Text(
                         v.isKonkan ? s.t('cd_konkan_rule') : s.t('cd_51_rule'),
                         textAlign: TextAlign.center,
-                        style: RxText.body(13, color: const Color(0x99FFFFFF), weight: FontWeight.w700),
+                        style: RxTextDark.body(13, color: const Color(0x99FFFFFF), weight: FontWeight.w700),
                       ),
                     )
                   : SingleChildScrollView(
@@ -653,8 +653,8 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                           width: w,
                           selected: sel,
                           glow: id == v.taken
-                              ? RxColors.flare.withAlpha(170)
-                              : (id == _declareCard ? RxColors.win.withAlpha(190) : (id == _fresh ? const Color(0xFF4FC3F7).withAlpha(200) : null)),
+                              ? RxDark.flare.withAlpha(170)
+                              : (id == _declareCard ? RxDark.win.withAlpha(190) : (id == _fresh ? const Color(0xFF4FC3F7).withAlpha(200) : null)),
                         ),
                       ),
                       if (grouped.containsKey(id))
@@ -759,8 +759,8 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
             width: 54,
             height: 54,
             child: d == null
-                ? const CircularProgressIndicator(strokeWidth: 3, color: RxColors.gold)
-                : CircularProgressIndicator(value: progress, strokeWidth: 3.5, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxColors.gold),
+                ? const CircularProgressIndicator(strokeWidth: 3, color: RxDark.gold)
+                : CircularProgressIndicator(value: progress, strokeWidth: 3.5, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxDark.gold),
           ),
         Avatar(name: c.names[me], avatar: c.avatars[me], size: 44, ring: Colors.transparent),
       ]),
@@ -773,12 +773,12 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
           Row(children: [
             avatar,
             const SizedBox(width: 6),
-            _RoundBtn(child: const Icon(Icons.add_reaction_outlined, size: 20, color: RxColors.bone), onTap: _pickEmote),
+            _RoundBtn(child: const Icon(Icons.add_reaction_outlined, size: 20, color: RxDark.bone), onTap: _pickEmote),
             const SizedBox(width: 6),
-            _RoundBtn(child: const Icon(Icons.auto_awesome_motion_rounded, size: 20, color: RxColors.bone), onTap: _arrange),
+            _RoundBtn(child: const Icon(Icons.auto_awesome_motion_rounded, size: 20, color: RxDark.bone), onTap: _arrange),
             if (_staged.isNotEmpty) ...[
               const SizedBox(width: 6),
-              _RoundBtn(child: const Icon(Icons.close_rounded, size: 20, color: RxColors.bone), onTap: () => setState(_staged.clear)),
+              _RoundBtn(child: const Icon(Icons.close_rounded, size: 20, color: RxDark.bone), onTap: () => setState(_staged.clear)),
             ],
             const Spacer(),
             _ScoreBox(score: v.scores[0]),
@@ -800,19 +800,19 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                 width: 54,
                 height: 54,
                 child: d == null
-                    ? const CircularProgressIndicator(strokeWidth: 3, color: RxColors.gold)
-                    : CircularProgressIndicator(value: progress, strokeWidth: 3.5, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxColors.gold),
+                    ? const CircularProgressIndicator(strokeWidth: 3, color: RxDark.gold)
+                    : CircularProgressIndicator(value: progress, strokeWidth: 3.5, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxDark.gold),
               ),
             Avatar(name: c.names[me], avatar: c.avatars[me], size: 44, ring: Colors.transparent),
           ]),
         ),
         const SizedBox(width: 6),
-        _RoundBtn(child: const Icon(Icons.add_reaction_outlined, size: 20, color: RxColors.bone), onTap: _pickEmote),
+        _RoundBtn(child: const Icon(Icons.add_reaction_outlined, size: 20, color: RxDark.bone), onTap: _pickEmote),
         const SizedBox(width: 6),
-        _RoundBtn(child: const Icon(Icons.auto_awesome_motion_rounded, size: 20, color: RxColors.bone), onTap: _arrange),
+        _RoundBtn(child: const Icon(Icons.auto_awesome_motion_rounded, size: 20, color: RxDark.bone), onTap: _arrange),
         if (_staged.isNotEmpty) ...[
           const SizedBox(width: 6),
-          _RoundBtn(child: const Icon(Icons.close_rounded, size: 20, color: RxColors.bone), onTap: () => setState(_staged.clear)),
+          _RoundBtn(child: const Icon(Icons.close_rounded, size: 20, color: RxDark.bone), onTap: () => setState(_staged.clear)),
         ],
         const SizedBox(width: 10),
         Expanded(child: _GoldButton(label: label, onTap: action, hot: hot)),
@@ -863,9 +863,9 @@ class _GoldButton extends StatelessWidget {
             ),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: on ? const Color(0xFFFFE6A3) : const Color(0x33FFE6A3), width: 1.2),
-            boxShadow: hot ? [BoxShadow(color: RxColors.gold.withAlpha(140), blurRadius: 18)] : const [BoxShadow(color: Color(0x66000000), blurRadius: 6, offset: Offset(0, 3))],
+            boxShadow: hot ? [BoxShadow(color: RxDark.gold.withAlpha(140), blurRadius: 18)] : const [BoxShadow(color: Color(0x66000000), blurRadius: 6, offset: Offset(0, 3))],
           ),
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(18, color: on ? Colors.white : const Color(0x88FFFFFF))),
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.display(18, color: on ? Colors.white : const Color(0x88FFFFFF))),
         ),
       ),
     );
@@ -915,7 +915,7 @@ class _MeldGroup extends StatelessWidget {
             decoration: BoxDecoration(
               color: cand.isNotEmpty ? const Color(0x40F5C451) : const Color(0x1A000000),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: cand.isNotEmpty ? RxColors.gold : (meld.mine ? const Color(0x66F5C451) : const Color(0x33FFFFFF)), width: cand.isNotEmpty ? 1.6 : 1),
+              border: Border.all(color: cand.isNotEmpty ? RxDark.gold : (meld.mine ? const Color(0x66F5C451) : const Color(0x33FFFFFF)), width: cand.isNotEmpty ? 1.6 : 1),
             ),
             child: _Fan(ids: meld.cards, width: width, step: width * 0.42),
           ),
@@ -944,12 +944,12 @@ class _Stock extends StatelessWidget {
             for (var i = 0; i < layers; i++) Positioned(left: i * 1.5, top: (layers - i) * 1.5, child: PlayingCard(id: 0, width: width, faceDown: true)),
             if (active)
               Positioned.fill(
-                child: _Pulse(child: Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(width * .1), border: Border.all(color: RxColors.gold, width: 2)))),
+                child: _Pulse(child: Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(width * .1), border: Border.all(color: RxDark.gold, width: 2)))),
               ),
           ]),
         ),
         const SizedBox(height: 3),
-        Text('$count', style: RxText.score(12, color: const Color(0xCCFFFFFF))),
+        Text('$count', style: RxTextDark.score(12, color: const Color(0xCCFFFFFF))),
       ]),
     );
   }
@@ -977,7 +977,7 @@ class _DiscardPile extends StatelessWidget {
               height: width * 1.4,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(width * .1),
-                border: Border.all(color: hover ? RxColors.gold : const Color(0x55FFFFFF), width: hover ? 2 : 1),
+                border: Border.all(color: hover ? RxDark.gold : const Color(0x55FFFFFF), width: hover ? 2 : 1),
                 color: hover ? const Color(0x33F5C451) : const Color(0x14000000),
               ),
             ),
@@ -990,12 +990,12 @@ class _DiscardPile extends StatelessWidget {
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
                 builder: (_, t, ch) => Transform.translate(offset: Offset(0, (1 - t) * -26), child: Opacity(opacity: t, child: ch)),
-                child: PlayingCard(id: cards.last, width: width, glow: canTake ? RxColors.gold.withAlpha(150) : null),
+                child: PlayingCard(id: cards.last, width: width, glow: canTake ? RxDark.gold.withAlpha(150) : null),
               ),
           ]),
         ),
         const SizedBox(height: 3),
-        Text('$count', style: RxText.score(12, color: const Color(0xCCFFFFFF))),
+        Text('$count', style: RxTextDark.score(12, color: const Color(0xCCFFFFFF))),
       ]),
     );
   }
@@ -1126,8 +1126,8 @@ class _Strip extends StatelessWidget {
                 width: 48,
                 height: 48,
                 child: d == null
-                    ? const CircularProgressIndicator(strokeWidth: 2.5, color: RxColors.gold)
-                    : CircularProgressIndicator(value: progress, strokeWidth: 3, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxColors.gold),
+                    ? const CircularProgressIndicator(strokeWidth: 2.5, color: RxDark.gold)
+                    : CircularProgressIndicator(value: progress, strokeWidth: 3, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxDark.gold),
               ),
             Avatar(name: name, avatar: avatar, size: 38, ring: Colors.transparent),
           ]),
@@ -1135,8 +1135,8 @@ class _Strip extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(15, weight: FontWeight.w800))),
-            Text(status, style: RxText.body(12, color: active ? RxColors.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
+            Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(15, weight: FontWeight.w800))),
+            Text(status, style: RxTextDark.body(12, color: active ? RxDark.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
           ]),
         ),
         if (!me && !compact)
@@ -1144,7 +1144,7 @@ class _Strip extends StatelessWidget {
             textDirection: TextDirection.ltr,
             child: _Fan(ids: List.filled(math.min(v.oppCount, 8), 0), width: 20, step: 6, faceDown: true),
           ),
-        if (!me) Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Text('${v.oppCount}', style: RxText.score(14))),
+        if (!me) Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Text('${v.oppCount}', style: RxTextDark.score(14))),
         const SizedBox(width: 8),
         _ScoreBox(score: v.scores[idx]),
       ]),
@@ -1159,7 +1159,7 @@ class _ScoreBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final f = (score / cdLimit).clamp(0.0, 1.0);
-    final color = f > .75 ? const Color(0xFFFF3B30) : (f > .45 ? RxColors.gold : RxColors.win);
+    final color = f > .75 ? const Color(0xFFFF3B30) : (f > .45 ? RxDark.gold : RxDark.win);
     return Container(
       width: 64,
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
@@ -1168,8 +1168,8 @@ class _ScoreBox extends StatelessWidget {
         Directionality(
           textDirection: TextDirection.ltr,
           child: Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-            Text('$score', style: RxText.score(18)),
-            Text('/$cdLimit', style: RxText.body(10, color: const Color(0x99F4F1EA))),
+            Text('$score', style: RxTextDark.score(18)),
+            Text('/$cdLimit', style: RxTextDark.body(10, color: const Color(0x99F4F1EA))),
           ]),
         ),
         const SizedBox(height: 3),
@@ -1190,7 +1190,7 @@ class _Pill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(color: const Color(0x66000000), borderRadius: BorderRadius.circular(20), border: Border.all(color: color.withAlpha(110))),
-        child: Text(text, style: RxText.body(12, color: color, weight: FontWeight.w700)),
+        child: Text(text, style: RxTextDark.body(12, color: color, weight: FontWeight.w700)),
       );
 }
 
@@ -1209,9 +1209,9 @@ class _BannerBox extends StatelessWidget {
           decoration: BoxDecoration(
             color: const Color(0xE60A1430),
             borderRadius: BorderRadius.circular(30),
-            border: Border.all(color: RxColors.gold.withAlpha(160)),
+            border: Border.all(color: RxDark.gold.withAlpha(160)),
           ),
-          child: Text(text, textAlign: TextAlign.center, style: RxText.display(18)),
+          child: Text(text, textAlign: TextAlign.center, style: RxTextDark.display(18)),
         ),
       );
 }
@@ -1273,13 +1273,13 @@ class _RoundSummary extends StatelessWidget {
         decoration: BoxDecoration(
           color: const Color(0xF20A1430),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: (good ? RxColors.win : RxColors.flare).withAlpha(130)),
+          border: Border.all(color: (good ? RxDark.win : RxDark.flare).withAlpha(130)),
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(title, style: RxText.display(24, color: good ? RxColors.win : RxColors.bone)),
+          Text(title, style: RxTextDark.display(24, color: good ? RxDark.win : RxDark.bone)),
           if (v.roundDouble) ...[
             const SizedBox(height: 6),
-            Text(s.t('cd_double'), style: RxText.body(14, color: RxColors.gold, weight: FontWeight.w900)),
+            Text(s.t('cd_double'), style: RxTextDark.body(14, color: RxDark.gold, weight: FontWeight.w900)),
           ],
           const SizedBox(height: 14),
           _ScoreLine(name: c.names[v.seat], added: v.roundPts[0], total: v.scores[0]),
@@ -1287,7 +1287,7 @@ class _RoundSummary extends StatelessWidget {
           _ScoreLine(name: c.names[v.other], added: v.roundPts[1], total: v.scores[1]),
           if (v.oppHand.isNotEmpty) ...[
             const SizedBox(height: 14),
-            Text(s.t('cd_their_hand'), style: RxText.body(12, color: RxColors.muted, weight: FontWeight.w700)),
+            Text(s.t('cd_their_hand'), style: RxTextDark.body(12, color: RxDark.muted, weight: FontWeight.w700)),
             const SizedBox(height: 6),
             Directionality(textDirection: TextDirection.ltr, child: _Fan(ids: v.oppHand, width: 30, step: 16)),
           ],
@@ -1295,7 +1295,7 @@ class _RoundSummary extends StatelessWidget {
           if (!c.online)
             RxButton(label: gameEnd ? s.t('tw_next_game') : s.t('cd_next_round'), onPressed: c.nextRound)
           else
-            Text(s.t('dom_next_soon'), style: RxText.body(13, color: RxColors.muted)),
+            Text(s.t('dom_next_soon'), style: RxTextDark.body(13, color: RxDark.muted)),
         ]),
       ),
     );
@@ -1313,9 +1313,9 @@ class _ScoreLine extends StatelessWidget {
       width: 260,
       child: Column(children: [
         Row(children: [
-          Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(14, weight: FontWeight.w800)))),
-          if (added > 0) Text('+$added  ', style: RxText.score(16, color: RxColors.flare)),
-          Directionality(textDirection: TextDirection.ltr, child: Text('$total/$cdLimit', style: RxText.score(16))),
+          Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(14, weight: FontWeight.w800)))),
+          if (added > 0) Text('+$added  ', style: RxTextDark.score(16, color: RxDark.flare)),
+          Directionality(textDirection: TextDirection.ltr, child: Text('$total/$cdLimit', style: RxTextDark.score(16))),
         ]),
         const SizedBox(height: 4),
         ClipRRect(
@@ -1324,7 +1324,7 @@ class _ScoreLine extends StatelessWidget {
             tween: Tween(begin: ((total - added) / cdLimit).clamp(0.0, 1.0), end: f),
             duration: const Duration(milliseconds: 900),
             curve: Curves.easeOutCubic,
-            builder: (_, t, __) => LinearProgressIndicator(value: t, minHeight: 6, backgroundColor: const Color(0x22FFFFFF), color: t > .75 ? const Color(0xFFFF3B30) : RxColors.gold),
+            builder: (_, t, __) => LinearProgressIndicator(value: t, minHeight: 6, backgroundColor: const Color(0x22FFFFFF), color: t > .75 ? const Color(0xFFFF3B30) : RxDark.gold),
           ),
         ),
       ]),
@@ -1354,16 +1354,16 @@ class _Result extends StatelessWidget {
           duration: const Duration(milliseconds: 600),
           curve: Curves.elasticOut,
           builder: (_, t, ch) => Transform.scale(scale: t, child: ch),
-          child: Text(refunded ? s.t('dom_refunded') : ((c.view?.spectator ?? false) ? '${c.names[won ? (c.view?.seat ?? 0) : 1 - (c.view?.seat ?? 0)]} ${s.t('won_word')}' : (won ? s.t('dom_you_win') : s.t('dom_you_lose'))), style: RxText.display(44, color: won ? RxColors.gold : RxColors.bone)),
+          child: Text(refunded ? s.t('dom_refunded') : ((c.view?.spectator ?? false) ? '${c.names[won ? (c.view?.seat ?? 0) : 1 - (c.view?.seat ?? 0)]} ${s.t('won_word')}' : (won ? s.t('dom_you_win') : s.t('dom_you_lose'))), style: RxTextDark.display(44, color: won ? RxDark.gold : RxDark.bone)),
         ),
-        if (reason.isNotEmpty) Text(reason, textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted)),
+        if (reason.isNotEmpty) Text(reason, textAlign: TextAlign.center, style: RxTextDark.body(14, color: RxDark.muted)),
         if (c.view != null && c.view!.need > 1) ...[
           const SizedBox(height: 12),
-          Text('${r.scores[0]} — ${r.scores[1]}', style: RxText.score(26)),
+          Text('${r.scores[0]} — ${r.scores[1]}', style: RxTextDark.score(26)),
         ],
         if (c.online && !refunded && !(c.view?.spectator ?? false)) ...[
           const SizedBox(height: 16),
-          CoinAmount(won ? r.prize : -r.stake, size: 30, signed: true, color: won ? RxColors.win : RxColors.flare),
+          CoinAmount(won ? r.prize : -r.stake, size: 30, signed: true, color: won ? RxDark.win : RxDark.flare),
         ],
         const SizedBox(height: 26),
         if (!c.online && onPlayAgain != null) ...[RxButton(label: s.t('dom_play_again'), onPressed: onPlayAgain), const SizedBox(height: 10)],

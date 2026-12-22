@@ -35,20 +35,21 @@
   <div class="logo">RIVAL<b>X</b></div>
   <div class="tag">تحدَّ أصدقاءك والعب أونلاين</div>
   <div class="card">
-    <!-- always the newest build: GitHub keeps the file at this fixed address -->
-    <a class="btn" id="dl" href="https://github.com/haedirasso-star/rivalx/releases/download/latest-android/RivalX.apk">
+    <!-- always the newest build: the site copies it here after every Android build (works on every Android 7+ phone) -->
+    <a class="btn" id="dl" href="RivalX.apk" download="RivalX.apk" type="application/vnd.android.package-archive">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
       تحميل للأندرويد
     </a>
-    <div class="meta" id="meta">أندرويد 6 أو أحدث</div>
+    <div class="meta" id="meta">يعمل على كل أجهزة أندرويد 7 أو أحدث</div>
     <div class="games"><span>الطاولي</span><span>الدومينو</span><span>الورق</span><span>النرد</span><span>كرة القدم</span></div>
     <h2>طريقة التثبيت</h2>
     <ol>
-      <li>اضغط «تحميل للأندرويد» وانتظر انتهاء التحميل.</li>
+      <li>افتح هذه الصفحة في <b>Chrome</b> (وليس من داخل تطبيق آخر)، ثم اضغط «تحميل للأندرويد» وانتظر حتى يكتمل التحميل 100%.</li>
       <li>افتح الملف <b>RivalX.apk</b> من الإشعارات أو من مجلد التنزيلات.</li>
       <li>إذا طلب الهاتف، اسمح بالتثبيت من هذا المصدر ثم ارجع واضغط «تثبيت».</li>
     </ol>
-    <div class="note">إذا كانت عندك نسخة قديمة وظهرت رسالة «التطبيق غير مثبّت» أو «الحزمة غير متوفرة»: احذف النسخة القديمة مرة واحدة ثم ثبّت الجديدة. بعدها كل التحديثات تنزل فوقها.</div>
+    <div class="note">إذا ظهرت رسالة «الحزمة تبدو غير صالحة»: فالتحميل لم يكتمل. احذف ملف RivalX من التنزيلات وحمّله من جديد في Chrome.<br>وإذا ظهرت «التطبيق غير مثبّت» وعندك نسخة قديمة: احذف القديمة مرة واحدة ثم ثبّت الجديدة.</div>
+    <div class="meta"><a href="https://github.com/haedirasso-star/rivalx/releases/download/latest-android/RivalX.apk" style="color:var(--muted)">رابط تحميل بديل</a></div>
   </div>
   <div class="foot">RivalX</div>
 </div>
@@ -61,7 +62,7 @@
       if (!a) return;
       const mb = (a.size / 1048576).toFixed(0);
       const d = new Date(a.updated_at).toLocaleDateString('ar-IQ', { year: 'numeric', month: 'long', day: 'numeric' });
-      document.getElementById('meta').textContent = `${mb} ميگابايت · آخر تحديث ${d} · أندرويد 6 أو أحدث`;
+      document.getElementById('meta').textContent = `${mb} ميگابايت · آخر تحديث ${d} · كل أجهزة أندرويد 7 أو أحدث`;
     })
     .catch(() => {});
 </script>

@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
     paths: ["site/**", ".github/workflows/pages.yml"]
+  # after every Android build, so the download page always carries the newest APK
+  workflow_run:
+    workflows: ["Build Android app"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -16,9 +20,16 @@ concurrency:
 
 jobs:
   publish:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Newest Android app on the download page (site/download/RivalX.apk)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download latest-android -R "$GITHUB_REPOSITORY" -p RivalX.apk -D site/download --clobber || echo "::warning::no APK in the release yet"
+          ls -l site/download/RivalX.apk || true
       - name: Push site/ to gh-pages
         run: |
           cd site

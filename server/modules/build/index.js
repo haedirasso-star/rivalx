@@ -6722,6 +6722,50 @@ function stFail(nk, email, rec) {
     }
     catch (e) { }
 }
+// Sign-in with Google: the Google account's verified email must be this staff member's
+// (or the owner's email). Returns true when it signed in; throws when Google refuses.
+function stGoogle(ctx, logger, nk, email, token) {
+    if (token.length > 4096)
+        throw rxError(ERR.INVALID, 'google_failed');
+    var info = {};
+    try {
+        var res = nk.httpRequest('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), 'get', {}, '', 6000);
+        if (res.code !== 200)
+            throw new Error('tokeninfo ' + res.code);
+        info = JSON.parse(res.body);
+    }
+    catch (e) {
+        logger.warn('dashboard google sign-in refused: %s', String(e));
+        throw rxError(ERR.PERMISSION, 'google_failed');
+    }
+    var aud = String((ctx.env && ctx.env['GOOGLE_WEB_CLIENT_ID']) || AX_GOOGLE_CLIENT);
+    if (info['aud'] !== aud || (info['iss'] !== 'accounts.google.com' && info['iss'] !== 'https://accounts.google.com'))
+        throw rxError(ERR.PERMISSION, 'google_failed');
+    if (String(info['email_verified']) !== 'true' || String(info['email'] || '').toLowerCase() !== email)
+        throw rxError(ERR.PERMISSION, 'google_failed');
+    var owner = String((ctx.env && ctx.env['RIVALX_OWNER_EMAIL']) || ST_OWNER_EMAIL).replace(/\s/g, '').toLowerCase();
+    var rec = stRead(nk, email);
+    var isOwner = email === owner;
+    if (!isOwner && (!rec || rec.value.disabled || !(rec.value.roles || []).length))
+        throw rxError(ERR.PERMISSION, 'not staff');
+    var v = rec ? rec.value : {};
+    v.email = email;
+    v.name = v.name || (isOwner ? 'Owner' : '');
+    var roles = v.roles || [];
+    if (isOwner && rxIndexOf(roles, 'owner') === -1)
+        roles.push('owner');
+    v.roles = roles;
+    if (isOwner)
+        v.disabled = false;
+    v.fails = 0;
+    v.lockUntil = 0;
+    v.username = v.username || stUsername(nk, email);
+    v.createdAt = v.createdAt || Date.now();
+    if (!rec)
+        v.by = 'google';
+    stWrite(nk, email, v, rec ? rec.version : '*');
+    return true;
+}
 // The owner's one-time recovery code. Returns true when it was used (the owner then has the new password).
 function stRecover(ctx, logger, nk, email, code, password) {
     var want = String((ctx.env && ctx.env['RIVALX_RECOVERY_HASH']) || ST_RECOVERY_HASH).toLowerCase();
@@ -6775,14 +6819,16 @@ function stBeforeCustom(ctx, logger, nk, data) {
     acc.vars = {}; // secrets never go into the session token
     acc.id = 'staff:' + email;
     var rec = stRead(nk, email);
-    var recovered = !!code && stRecover(ctx, logger, nk, email, code, password);
-    if (recovered)
+    var google = String(vars['google'] || '');
+    var byGoogle = !!google && stGoogle(ctx, logger, nk, email, google);
+    var recovered = !byGoogle && !!code && stRecover(ctx, logger, nk, email, code, password);
+    if (byGoogle || recovered)
         rec = stRead(nk, email);
     else if (rec && rec.value.lockUntil && rec.value.lockUntil > Date.now())
         throw rxError(ERR.PERMISSION, 'too many attempts, try again in 15 minutes');
     var now = Date.now();
-    if (recovered) {
-        // the owner's recovery code: new password set above
+    if (byGoogle || recovered) {
+        // signed in with Google, or the owner's recovery code set a new password (above)
     }
     else if (code) {
         if (!stPasswordOk(password))

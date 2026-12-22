@@ -79,6 +79,11 @@
   .toast.err{border-color:var(--flare)}
   .login{min-height:100vh;display:grid;place-items:center;padding:20px}
   .login .card{width:min(420px,100%);padding:28px}
+  .pw{position:relative}.pw input{width:100%;padding-left:48px}
+  .pw .eye{position:absolute;left:6px;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--muted,#9aa3b5);font-size:13px;padding:8px;cursor:pointer}
+  .or{display:flex;align-items:center;gap:10px;color:#6b7385;font-size:12px;margin:16px 0}.or:before,.or:after{content:"";flex:1;height:1px;background:#262b38}
+  #gBtn{display:flex;justify-content:center;min-height:44px}
+  .links{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;margin-top:14px;font-size:13px}.links a{color:var(--muted,#9aa3b5);cursor:pointer;text-decoration:none}
   .thumb{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:var(--surface2);border:1px solid var(--line)}
   .thumb.sq{aspect-ratio:1}
   .thumb.none{border-style:dashed;background:repeating-linear-gradient(45deg,var(--surface),var(--surface) 8px,var(--surface2) 8px,var(--surface2) 16px)}
@@ -120,19 +125,19 @@
   <div class="card">
     <div class="brand" style="justify-content:center"><b>RIVAL<span>X</span></b></div>
     <p class="muted" style="text-align:center;margin-top:-8px">لوحة التحكم — للإدارة فقط</p>
+    <div id="gBtn"></div>
+    <div class="muted" id="gNote" style="font-size:12px;text-align:center;margin-top:6px">ادخل بحساب Google مالتك بضغطة وحدة</div>
+    <div class="or">أو بالبريد وكلمة المرور</div>
     <div class="field"><label>البريد الإلكتروني</label><input id="lEmail" class="ltr" type="email" autocomplete="username"></div>
-    <div class="field hide" id="fCode"><label>رمز الإعداد أو الدعوة</label><input id="lCode" class="ltr" autocomplete="one-time-code" placeholder="XXXX-XXXX"></div>
-    <div class="field"><label id="lPassLbl">كلمة المرور</label><input id="lPass" type="password" class="ltr" autocomplete="current-password"></div>
-    <div class="field hide" id="fPass2"><label>تأكيد كلمة المرور</label><input id="lPass2" type="password" class="ltr" autocomplete="new-password">
+    <div class="field hide" id="fCode"><label>رمز الاسترجاع أو الدعوة</label><input id="lCode" class="ltr" autocomplete="one-time-code" placeholder="XXXX-XXXX"></div>
+    <div class="field"><label id="lPassLbl">كلمة المرور</label><div class="pw"><input id="lPass" type="password" class="ltr" autocomplete="current-password"><button type="button" class="eye" data-for="lPass">إظهار</button></div></div>
+    <div class="field hide" id="fPass2"><label>تأكيد كلمة المرور</label><div class="pw"><input id="lPass2" type="password" class="ltr" autocomplete="new-password"><button type="button" class="eye" data-for="lPass2">إظهار</button></div>
       <span class="muted" style="font-size:12px">8 أحرف أو أكثر.</span></div>
-    <details style="margin-bottom:12px"><summary class="muted" style="cursor:pointer;font-size:13px">إعدادات الخادم</summary>
+    <button class="btn" id="lBtn" style="width:100%">دخول</button>
+    <div class="links"><a id="lFirst">نسيت كلمة المرور / عندي رمز</a><a id="lDemo">جرّب ببيانات تجريبية</a><a href="intro/index.html">مقدمة التطبيق</a></div>
+    <details style="margin-top:14px"><summary class="muted" style="cursor:pointer;font-size:12px">إعدادات الخادم</summary>
       <div class="field" style="margin-top:10px"><label>عنوان الخادم</label><input id="lServer" class="ltr" placeholder="https://..."></div>
       <div class="field"><label>مفتاح الخادم</label><input id="lKey" class="ltr"></div></details>
-    <button class="btn" id="lBtn" style="width:100%">دخول</button>
-    <button class="btn ghost" id="lFirst" style="width:100%;margin-top:10px">أول دخول؟ لديّ رمز إعداد أو دعوة</button>
-    <button class="btn sec" id="lDemo" style="width:100%;margin-top:10px">جرّب اللوحة ببيانات تجريبية</button>
-    <a href="intro/index.html" class="btn ghost" style="display:block;text-align:center;margin-top:10px;text-decoration:none">شاهد مقدمة التطبيق ▶</a>
-    <p class="muted" style="font-size:12px;margin-bottom:0">حسابات الإدارة منفصلة عن حسابات اللاعبين. لا يمكن إنشاء حساب من هنا: المالك يضيف فريقه، وكل شخص يدخل أول مرة برمز لمرة واحدة.</p>
   </div>
 </section>
 
@@ -237,11 +242,13 @@ function setFirst(on) {
   $('#fCode').classList.toggle('hide', !on); $('#fPass2').classList.toggle('hide', !on);
   $('#lPassLbl').textContent = on ? 'كلمة مرور جديدة' : 'كلمة المرور';
   $('#lBtn').textContent = on ? 'تفعيل الحساب والدخول' : 'دخول';
-  $('#lFirst').textContent = on ? 'لديّ كلمة مرور، رجوع للدخول' : 'أول دخول؟ لديّ رمز إعداد أو دعوة';
+  $('#lFirst').textContent = on ? 'رجوع للدخول بكلمة المرور' : 'نسيت كلمة المرور / عندي رمز';
 }
 const strong = (p) => p.length >= 8 && !/\s/.test(p);
 function authError(m) {
   if (m.includes('weak_password')) return 'كلمة المرور قصيرة: 8 أحرف أو أكثر بدون مسافات';
+  if (m.includes('google_failed')) return 'تعذّر الدخول بـ Google لهذا البريد';
+  if (m.includes('not staff')) return 'هذا الحساب ليس من فريق الإدارة';
   if (m.includes('wrong code')) return 'الرمز غير صحيح أو انتهت صلاحيته';
   if (m.includes('wrong email or password')) return 'البريد أو كلمة المرور غير صحيحة';
   if (m.includes('too many attempts')) return 'محاولات خاطئة كثيرة. انتظر 15 دقيقة';
@@ -260,6 +267,11 @@ async function login() {
     vars.code = $('#lCode').value.trim();
     if (!vars.code) return toast('اكتب الرمز', true);
   }
+  await staffAuth(email, vars);
+}
+async function staffAuth(email, vars) {
+  const server = $('#lServer').value.trim().replace(/\/+$/, ''), key = $('#lKey').value.trim();
+  if (!server) return toast('عنوان الخادم غير مضبوط (إعدادات الخادم)', true);
   $('#lBtn').disabled = true;
   try {
     const r = await fetch(`${server}/v2/account/authenticate/custom?create=true`, {
@@ -1363,6 +1375,30 @@ fetch('config.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)
   if (c && c.server) { $('#lServer').value = c.server; if (c.key) $('#lKey').value = c.key; }
 }).catch(() => {});
 $('#lBtn').onclick = login;
+document.querySelectorAll('.pw .eye').forEach((b) => (b.onclick = () => {
+  const i = document.getElementById(b.dataset.for), show = i.type === 'password';
+  i.type = show ? 'text' : 'password'; b.textContent = show ? 'إخفاء' : 'إظهار';
+}));
+// Sign in with Google (the owner's Gmail, or a team member's): no password
+const G_CLIENT = '1023902786660-h31ik30ag60n168qchkfmnamsqeiapdb.apps.googleusercontent.com';
+function gReady() {
+  if (!window.google || !google.accounts) return false;
+  google.accounts.id.initialize({ client_id: G_CLIENT, ux_mode: 'popup', callback: (res) => {
+    try {
+      const p = JSON.parse(decodeURIComponent(escape(atob(res.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))));
+      staffAuth(String(p.email || '').toLowerCase(), { google: res.credential });
+    } catch (e) { toast('تعذّر الدخول بـ Google', true); }
+  } });
+  google.accounts.id.renderButton($('#gBtn'), { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', locale: 'ar', width: 300 });
+  return true;
+}
+(() => {
+  const sc = document.createElement('script');
+  sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+  sc.onload = () => gReady() || ($('#gNote').textContent = 'تعذّر تحميل زر Google');
+  sc.onerror = () => { $('#gNote').textContent = 'تعذّر تحميل زر Google، استعمل البريد وكلمة المرور'; };
+  document.head.appendChild(sc);
+})();
 $('#lDemo').onclick = () => { S.demo = true; boot(); }; $('#lPass').onkeydown = $('#lPass2').onkeydown = (e) => e.key === 'Enter' && login();
 $('#logout').onclick = logout; $('#logout2').onclick = logout;
 window.addEventListener('hashchange', () => S.me && go(location.hash.slice(1)));

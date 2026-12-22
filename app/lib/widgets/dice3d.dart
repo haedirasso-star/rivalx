@@ -423,30 +423,50 @@ class _DicePainter extends CustomPainter {
         final b = n.cross(a);
         final centre = f.p + n * h;
         Offset at(double u, double v) => proj(centre + a * (u * plan.size) + b * (v * plan.size));
-        final shade = (0.5 + 0.5 * math.max(0.0, n.dot(_light.unit))).clamp(0.0, 1.0);
+        final shade = (0.42 + 0.58 * math.max(0.0, n.dot(_light.unit))).clamp(0.0, 1.0);
         Color tint(Color c) => Color.fromARGB(255, (c.r * 255 * shade).round(), (c.g * 255 * shade).round(), (c.b * 255 * shade).round());
-        // a rounded square face (corners cut to look bevelled)
-        const r = 0.12;
+        // a face with well-rounded corners (a casino die's edges are softly rounded)
+        const r = 0.2;
         final path = Path()..moveTo(at(-0.5 + r, -0.5).dx, at(-0.5 + r, -0.5).dy);
-        for (final (u, v) in [(0.5 - r, -0.5), (0.5, -0.5 + r), (0.5, 0.5 - r), (0.5 - r, 0.5), (-0.5 + r, 0.5), (-0.5, 0.5 - r), (-0.5, -0.5 + r)]) {
-          final o = at(u, v);
-          path.lineTo(o.dx, o.dy);
+        void edge(double u0, double v0, double cu, double cv, double u1, double v1) {
+          final a0 = at(u0, v0), c = at(cu, cv), a1 = at(u1, v1);
+          path.lineTo(a0.dx, a0.dy);
+          path.quadraticBezierTo(c.dx, c.dy, a1.dx, a1.dy);
         }
+
+        edge(0.5 - r, -0.5, 0.5, -0.5, 0.5, -0.5 + r);
+        edge(0.5, 0.5 - r, 0.5, 0.5, 0.5 - r, 0.5);
+        edge(-0.5 + r, 0.5, -0.5, 0.5, -0.5, 0.5 - r);
+        edge(-0.5, -0.5 + r, -0.5, -0.5, -0.5 + r, -0.5);
         path.close();
-        canvas.drawPath(path, Paint()..color = tint(const Color(0xFFF7F3EA)));
+        // warm ivory, a little lighter in the middle of the face
+        final mid = at(0, 0);
+        final reach = (at(0.5, 0.5) - mid).distance;
+        canvas.drawPath(
+          path,
+          Paint()
+            ..shader = RadialGradient(colors: [tint(const Color(0xFFFFFBF2)), tint(const Color(0xFFEDE3CF))], stops: const [0.2, 1])
+                .createShader(Rect.fromCircle(center: mid, radius: reach)),
+        );
         canvas.drawPath(path, Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = plan.size * 0.06
+          ..strokeWidth = plan.size * 0.035
           ..strokeJoin = StrokeJoin.round
-          ..color = tint(const Color(0xFFD9D2C2)));
-        // pips, slightly sunk
+          ..color = tint(const Color(0xFFC9BDA5)));
+        // pips, drilled in: a dark hole with a soft lower highlight
         final value = plan.labels[i][k];
         for (final pp in _pips[value]!) {
           final pc = at(pp[0], pp[1]);
-          final px = at(pp[0] + 0.085, pp[1]);
-          final py = at(pp[0], pp[1] + 0.085);
+          final px = at(pp[0] + 0.08, pp[1]);
+          final py = at(pp[0], pp[1] + 0.08);
           final rect = Rect.fromCenter(center: pc, width: (px - pc).distance * 2, height: (py - pc).distance * 2);
-          canvas.drawOval(rect, Paint()..color = value == 1 ? const Color(0xFFB3261E) : const Color(0xFF15151A));
+          final red = value == 1;
+          canvas.drawOval(rect.inflate(rect.width * 0.08), Paint()..color = tint(const Color(0xFFD6CAB2)));
+          canvas.drawOval(rect, Paint()..color = red ? const Color(0xFFA81E1E) : const Color(0xFF111114));
+          canvas.drawOval(
+            Rect.fromCenter(center: rect.center + Offset(rect.width * 0.12, rect.height * 0.16), width: rect.width * 0.5, height: rect.height * 0.32),
+            Paint()..color = (red ? const Color(0x55FF9A9A) : const Color(0x33FFFFFF)),
+          );
         }
       }
       if (faded) {

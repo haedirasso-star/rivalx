@@ -7,10 +7,11 @@ import bpy, math, sys, os
 
 OUT = sys.argv[sys.argv.index('--') + 1] if '--' in sys.argv else '/tmp/dice_out'
 os.makedirs(OUT, exist_ok=True)
-S = 10.0  # board side in Blender units
+S = 10.0  # board width in Blender units
+SH = 14.0  # board height (portrait, like a phone)
 
 FRAME = 0.075  # wooden frame width
-RAIL = (0.095, 0.105, 0.235, 0.895)  # left, top, right, bottom of the disc rail
+RAIL = (0.095, 0.075, 0.235, 0.925)  # left, top, right, bottom of the disc rail (x of width, y of height)
 DISC = 0.105  # disc diameter
 
 
@@ -84,24 +85,105 @@ def walnut(name='walnut', along_x=True, light=1.0):
 
 
 def felt():
+    """Billiard-style wool felt: fine fibres, a faint weave, gentle colour variation and a
+    darker, more worn band near the rails."""
     m, n, l, p = mat('felt')
-    p.inputs['Base Color'].default_value = (0.012, 0.11, 0.045, 1)
-    p.inputs['Roughness'].default_value = 1.0
-    p.inputs['Sheen Weight'].default_value = 0.6
-    p.inputs['Sheen Tint'].default_value = (0.4, 0.9, 0.5, 1)
-    noise = n.new('ShaderNodeTexNoise')
-    noise.inputs['Scale'].default_value = 900
-    noise.inputs['Detail'].default_value = 4
+    tc = n.new('ShaderNodeTexCoord')
+    # fibres: stretched fine noise in two directions
+    fib = []
+    for sx, sy in ((1.0, 0.08), (0.08, 1.0)):
+        mp = n.new('ShaderNodeMapping')
+        mp.inputs['Scale'].default_value = (sx, sy, 1)
+        l.new(tc.outputs['Object'], mp.inputs['Vector'])
+        nz = n.new('ShaderNodeTexNoise')
+        nz.inputs['Scale'].default_value = 420
+        nz.inputs['Detail'].default_value = 3
+        nz.inputs['Roughness'].default_value = 0.7
+        l.new(mp.outputs['Vector'], nz.inputs['Vector'])
+        fib.append(nz)
+    weave = n.new('ShaderNodeMix')
+    weave.data_type = 'FLOAT'
+    weave.inputs['Factor'].default_value = 0.5
+    l.new(fib[0].outputs['Fac'], weave.inputs['A'])
+    l.new(fib[1].outputs['Fac'], weave.inputs['B'])
+    fuzz = n.new('ShaderNodeTexNoise')
+    fuzz.inputs['Scale'].default_value = 1500
+    fuzz.inputs['Detail'].default_value = 2
+    fine = n.new('ShaderNodeMix')
+    fine.data_type = 'FLOAT'
+    fine.inputs['Factor'].default_value = 0.35
+    l.new(weave.outputs['Result'], fine.inputs['A'])
+    l.new(fuzz.outputs['Fac'], fine.inputs['B'])
+    # large, soft colour variation
     big = n.new('ShaderNodeTexNoise')
-    big.inputs['Scale'].default_value = 6
+    big.inputs['Scale'].default_value = 0.35
+    big.inputs['Detail'].default_value = 3
+    l.new(tc.outputs['Object'], big.inputs['Vector'])
+    # darker towards the rails: distance from the centre
+    sep = n.new('ShaderNodeSeparateXYZ')
+    l.new(tc.outputs['Object'], sep.inputs['Vector'])
+    edge = []
+    for axis, half in (('X', S / 2), ('Y', SH / 2)):
+        ab = n.new('ShaderNodeMath')
+        ab.operation = 'ABSOLUTE'
+        l.new(sep.outputs[axis], ab.inputs[0])
+        dv = n.new('ShaderNodeMath')
+        dv.operation = 'DIVIDE'
+        dv.inputs[1].default_value = half
+        l.new(ab.outputs[0], dv.inputs[0])
+        edge.append(dv)
+    mx = n.new('ShaderNodeMath')
+    mx.operation = 'MAXIMUM'
+    l.new(edge[0].outputs[0], mx.inputs[0])
+    l.new(edge[1].outputs[0], mx.inputs[1])
+    vig = n.new('ShaderNodeMapRange')
+    vig.inputs['From Min'].default_value = 0.72
+    vig.inputs['From Max'].default_value = 0.93
+    vig.inputs['To Min'].default_value = 1.0
+    vig.inputs['To Max'].default_value = 0.55
+    l.new(mx.outputs[0], vig.inputs['Value'])
     ramp = n.new('ShaderNodeValToRGB')
-    ramp.color_ramp.elements[0].color = (0.008, 0.075, 0.03, 1)
-    ramp.color_ramp.elements[1].color = (0.02, 0.15, 0.06, 1)
+    ramp.color_ramp.elements[0].color = (0.006, 0.062, 0.025, 1)
+    ramp.color_ramp.elements[1].color = (0.018, 0.135, 0.055, 1)
     l.new(big.outputs['Fac'], ramp.inputs['Fac'])
-    l.new(ramp.outputs['Color'], p.inputs['Base Color'])
+    tex = n.new('ShaderNodeMix')
+    tex.data_type = 'RGBA'
+    tex.blend_type = 'MULTIPLY'
+    tex.inputs['Factor'].default_value = 0.45
+    l.new(ramp.outputs['Color'], tex.inputs['A'])
+    fc = n.new('ShaderNodeCombineXYZ')
+    l.new(fine.outputs['Result'], fc.inputs['X'])
+    l.new(fine.outputs['Result'], fc.inputs['Y'])
+    l.new(fine.outputs['Result'], fc.inputs['Z'])
+    l.new(fc.outputs['Vector'], tex.inputs['B'])
+    dark = n.new('ShaderNodeMix')
+    dark.data_type = 'RGBA'
+    dark.blend_type = 'MULTIPLY'
+    dark.inputs['Factor'].default_value = 1.0
+    l.new(tex.outputs['Result'], dark.inputs['A'])
+    vc = n.new('ShaderNodeCombineXYZ')
+    l.new(vig.outputs['Result'], vc.inputs['X'])
+    l.new(vig.outputs['Result'], vc.inputs['Y'])
+    l.new(vig.outputs['Result'], vc.inputs['Z'])
+    l.new(vc.outputs['Vector'], dark.inputs['B'])
+    bright = n.new('ShaderNodeMath')
+    bright.operation = 'MULTIPLY'
+    bright.inputs[1].default_value = 1.9
+    gain = n.new('ShaderNodeMix')
+    gain.data_type = 'RGBA'
+    gain.blend_type = 'MULTIPLY'
+    gain.inputs['Factor'].default_value = 1.0
+    gain.inputs['B'].default_value = (1.9, 1.9, 1.9, 1)
+    l.new(dark.outputs['Result'], gain.inputs['A'])
+    l.new(gain.outputs['Result'], p.inputs['Base Color'])
+    p.inputs['Roughness'].default_value = 1.0
+    p.inputs['Sheen Weight'].default_value = 1.0
+    p.inputs['Sheen Roughness'].default_value = 0.45
+    p.inputs['Sheen Tint'].default_value = (0.45, 0.85, 0.55, 1)
     bump = n.new('ShaderNodeBump')
-    bump.inputs['Strength'].default_value = 0.25
-    l.new(noise.outputs['Fac'], bump.inputs['Height'])
+    bump.inputs['Strength'].default_value = 0.45
+    bump.inputs['Distance'].default_value = 0.004
+    l.new(fine.outputs['Result'], bump.inputs['Height'])
     l.new(bump.outputs['Normal'], p.inputs['Normal'])
     return m
 
@@ -147,7 +229,7 @@ def box(name, x0, y0, x1, y1, z0, z1, material, bevel=0.0):
 
 def to_xy(fx, fy):
     """Board fractions (0..1 from the top-left) to Blender coordinates (centered, y up)."""
-    return (fx - 0.5) * S, (0.5 - fy) * S
+    return (fx - 0.5) * S, (0.5 - fy) * SH
 
 
 def lights(strength=1.0):
@@ -183,27 +265,29 @@ def camera(size):
 
 def board():
     sc = reset()
-    sc.render.resolution_x = sc.render.resolution_y = 1200
+    sc.render.resolution_x = 1000
+    sc.render.resolution_y = 1400
     sc.render.film_transparent = False
     wood_h, wood_v, wood2, cloth, gold = walnut('walnut_h', True), walnut('walnut_v', False), walnut('walnut_rail', False, 0.85), felt(), brass()
-    h = S / 2
+    h = S / 2  # half width
+    hy = SH / 2  # half height
     f = FRAME * S
     # felt surface, a little below the frame
-    box('felt', -h + f * 0.9, -h + f * 0.9, h - f * 0.9, h - f * 0.9, -0.3, 0.0, cloth)
+    box('felt', -h + f * 0.9, -hy + f * 0.9, h - f * 0.9, hy - f * 0.9, -0.3, 0.0, cloth)
     # the frame: four rails, rounded on top
-    box('top', -h, h - f, h, h, -0.3, 0.32, wood_h, 0.12)
-    box('bottom', -h, -h, h, -h + f, -0.3, 0.32, wood_h, 0.12)
-    box('left', -h, -h, -h + f, h, -0.3, 0.32, wood_v, 0.12)
-    box('right', h - f, -h, h, h, -0.3, 0.32, wood_v, 0.12)
+    box('top', -h, hy - f, h, hy, -0.3, 0.32, wood_h, 0.12)
+    box('bottom', -h, -hy, h, -hy + f, -0.3, 0.32, wood_h, 0.12)
+    box('left', -h, -hy, -h + f, hy, -0.3, 0.32, wood_v, 0.12)
+    box('right', h - f, -hy, h, hy, -0.3, 0.32, wood_v, 0.12)
     # inner lip between frame and felt
-    for (a, b, c, d) in [(-h + f, h - f - 0.06, h - f, h - f), (-h + f, -h + f, h - f, -h + f + 0.06), (-h + f, -h + f, -h + f + 0.06, h - f), (h - f - 0.06, -h + f, h - f, h - f)]:
+    for (a, b, c, d) in [(-h + f, hy - f - 0.06, h - f, hy - f), (-h + f, -hy + f, h - f, -hy + f + 0.06), (-h + f, -hy + f, -h + f + 0.06, hy - f), (h - f - 0.06, -hy + f, h - f, hy - f)]:
         box('lip', a, b, c, d, -0.05, 0.07, gold, 0.02)
     # brass corners
     cs = f * 1.25
     for sx in (-1, 1):
         for sy in (-1, 1):
             x0 = h - cs if sx > 0 else -h
-            y0 = h - cs if sy > 0 else -h
+            y0 = hy - cs if sy > 0 else -hy
             box('corner', x0, y0, x0 + cs, y0 + cs, 0.0, 0.36, gold, 0.08)
     # the disc rail along the left: a walnut block with a rounded groove
     lx, ty = to_xy(RAIL[0], RAIL[1])
@@ -230,7 +314,7 @@ def board():
         y = ty - (ty - by) * frac
         box('mark', lx + 0.06, y - 0.035, rx - 0.06, y + 0.035, 0.0, 0.45, gold, 0.015)
     lights()
-    camera(S)
+    camera(SH)
     sc.render.image_settings.file_format = 'JPEG'
     sc.render.image_settings.quality = 88
     sc.render.filepath = os.path.join(OUT, 'board.jpg')

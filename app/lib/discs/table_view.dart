@@ -9,19 +9,24 @@ import '../widgets/dice3d.dart';
 // the dice rolling on the felt. Kept free of the app's network code, so the browser preview
 // (lib/preview/discs_preview.dart) shows exactly this table.
 
-/// Where everything sits on the square board, as fractions of its side (same numbers as the
-/// Blender scene that drew board.jpg).
+/// Where everything sits on the board (a tall table, width : height = 1 : 1.4, like a phone),
+/// as fractions of its width and height: the same numbers as the Blender scene that drew
+/// board.jpg (tool/render_dice_assets.py).
 class DiscsGeom {
   DiscsGeom(this.side);
-  final double side;
+  final double side; // the width
+  static const aspect = 1.4;
+  double get height => side * aspect;
 
-  // the rail: left, top, right, bottom
-  static const _rail = [0.095, 0.105, 0.235, 0.895];
-  Rect get rail => Rect.fromLTRB(_rail[0] * side, _rail[1] * side, _rail[2] * side, _rail[3] * side);
+  // the rail: left, right (of the width), top, bottom (of the height)
+  Rect get rail => Rect.fromLTRB(0.095 * side, 0.075 * height, 0.235 * side, 0.925 * height);
   double get disc => side * 0.094;
 
   /// The felt where the dice roll.
-  Rect get play => Rect.fromLTRB(side * 0.28, side * 0.10, side * 0.905, side * 0.90);
+  Rect get play => Rect.fromLTRB(side * 0.28, height * 0.075, side * 0.905, height * 0.925);
+
+  /// Dice size.
+  double get die => side * 0.066;
 
   /// A disc's centre: in the middle third of the rail, or at its owner's end
   /// (owner 1, the opponent, at the top; owner 0, me, at the bottom).
@@ -35,7 +40,7 @@ class DiscsGeom {
   }
 
   /// Where a player's dice leave from: the middle of their edge of the felt.
-  Offset throwStart(bool mine) => Offset(play.center.dx + side * 0.05, mine ? play.bottom - side * 0.04 : play.top + side * 0.04);
+  Offset throwStart(bool mine) => Offset(play.center.dx + side * 0.05, mine ? play.bottom - side * 0.05 : play.top + side * 0.05);
   Offset throwAim(bool mine) => Offset(play.center.dx - side * 0.02, mine ? play.top + play.height * 0.42 : play.top + play.height * 0.58);
 }
 
@@ -92,7 +97,7 @@ class DiscsBoard extends StatelessWidget {
       ));
     }
     if (plan != null) {
-      children.add(Positioned.fill(child: DiceThrowView(plan: plan!, camera: side * 3, onImpact: onImpact)));
+      children.add(Positioned.fill(child: DiceThrowView(plan: plan!, camera: g.height * 3, onImpact: onImpact)));
     }
     if (result != null) {
       final top = resultSeat == 0 ? g.play.top + g.play.height * 0.64 : g.play.top + g.play.height * 0.22;
@@ -125,7 +130,7 @@ class DiscsBoard extends StatelessWidget {
         ),
       ));
     }
-    return SizedBox(width: side, height: side, child: Stack(clipBehavior: Clip.none, children: children));
+    return SizedBox(width: side, height: g.height, child: Stack(clipBehavior: Clip.none, children: children));
   }
 }
 

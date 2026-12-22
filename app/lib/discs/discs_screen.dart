@@ -175,7 +175,6 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     _waitingThrow = true;
     HapticFeedback.mediumImpact();
     setState(() => _shaker = 0);
-    _sfx.play('tw_shake');
     widget.online!.roll();
     await _shake.forward(from: 0);
     // the result arrives as a view and is played by _pump
@@ -205,8 +204,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     });
     if (p == 0 && !_waitingThrow) HapticFeedback.mediumImpact();
     if (!_waitingThrow) {
-      _sfx.play('tw_shake');
-      await _shake.forward(from: 0);
+        await _shake.forward(from: 0);
     }
     _waitingThrow = false;
     if (!mounted) return;
@@ -220,7 +218,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
       area: g.play,
       from: p == 0 ? AxisDirection.down : AxisDirection.up,
       values: List.of(_e.dice),
-      size: _side * 0.085,
+      size: g.die,
       seed: _rnd.nextInt(1 << 30),
       start: g.throwStart(p == 0),
       aim: g.throwAim(p == 0),
@@ -343,8 +341,8 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
             final bot = _Player(name: _online ? _rivalName : widget.botName, avatar: _online ? _rivalAvatar : 'robot', discs: _shown.where((o) => o == 1).length, active: _e.phase == 'roll' && _e.turn == 1 || _shaker == 1);
             final me = _Player(name: widget.myName, avatar: widget.myAvatar, discs: _shown.where((o) => o == 0).length, active: myTurn || _shaker == 0, me: true);
             final table = LayoutBuilder(builder: (context, box) {
-              // a square table
-              _side = box.maxWidth < box.maxHeight ? box.maxWidth : box.maxHeight;
+              // a tall table, 1 : 1.4
+              _side = box.maxWidth < box.maxHeight / DiscsGeom.aspect ? box.maxWidth : box.maxHeight / DiscsGeom.aspect;
               return Center(child: _table());
             });
             final throwButton = ThrowButton(

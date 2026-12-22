@@ -69,7 +69,6 @@ class _GameState extends State<_Game> {
       _result = null;
       _plan = null;
     });
-    _sfx.play('tw_shake');
     await Future.delayed(const Duration(milliseconds: 450));
     _e.roll(p);
     final g = DiscsGeom(_side);
@@ -77,7 +76,7 @@ class _GameState extends State<_Game> {
       area: g.play,
       from: p == 0 ? AxisDirection.down : AxisDirection.up,
       values: List.of(_e.dice),
-      size: _side * 0.085,
+      size: g.die,
       seed: _rnd.nextInt(1 << 30),
       start: g.throwStart(p == 0),
       aim: g.throwAim(p == 0),
@@ -173,7 +172,7 @@ class _GameState extends State<_Game> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     child: LayoutBuilder(builder: (context, box) {
-                      _side = math.min(box.maxWidth, box.maxHeight);
+                      _side = math.min(box.maxWidth, box.maxHeight / DiscsGeom.aspect);
                       return Center(
                         child: DiscsBoard(
                           side: _side,

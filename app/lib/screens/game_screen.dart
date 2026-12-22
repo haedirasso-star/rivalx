@@ -148,7 +148,7 @@ class _GameScreenState extends State<GameScreen> {
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                        Text(g.name(ar), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(32).copyWith(height: 1.15)),
+                        FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(g.name(ar), maxLines: 1, style: RxText.display(32).copyWith(height: 1.15))),
                         Text('${s.t('min_stake')} ${fmtIqd(g.minStake)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(13.5, weight: FontWeight.w600)),
                       ]),
                     ),

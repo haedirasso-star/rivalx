@@ -77,7 +77,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _mine = (results[0]['challenges'] as List)
             .cast<Map<String, dynamic>>()
             .where((c) => c['status'] == 'open' || c['status'] == 'live' || c['status'] == 'disputed')
-            .toList();
+            .toList()
+          ..sort((a, b) => (a['status'] == 'live' ? 0 : 1).compareTo(b['status'] == 'live' ? 0 : 1));
         _open = (results[1]['challenges'] as List).cast<Map<String, dynamic>>().where((c) => c['isMine'] != true).take(4).toList();
         _live = live;
       });
@@ -152,7 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 14),
 
               // a match waiting for me comes before everything else
-              for (final c in _mine)
+              for (final c in _mine.take(2))
                 Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: ChallengeTile(challenge: c, onTap: () => _push(ChallengeScreen(id: c['id'] as String)))),
 
               if (_mine.isEmpty && last != null && lastGame != null)

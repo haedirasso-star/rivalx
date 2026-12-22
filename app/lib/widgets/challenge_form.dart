@@ -54,7 +54,7 @@ class _StakeFieldState extends State<StakeField> {
         inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(8)],
         onChanged: (t) => widget.onChanged(int.tryParse(t) ?? 0),
         style: RxText.score(30),
-        decoration: InputDecoration(hintText: s.t('stake_type_hint'), suffixText: s.t('iqd_short')),
+        decoration: InputDecoration(fillColor: const Color(0x4D000000), hintText: s.t('stake_type_hint'), suffixText: s.t('iqd_short')),
       ),
       const SizedBox(height: 8),
       Row(children: [

@@ -229,6 +229,7 @@ function translate(m) {
     ['reserve does not have', 'الاحتياطي لا يكفي. اسكّ (Mint) كمية أولاً'], ['does not have that many', 'الحساب لا يملك هذا الرصيد'],
     ['not enough coins', 'رصيدك لا يكفي'], ['note explaining', 'اكتب سبباً واضحاً (3 أحرف على الأقل)'], ['per-grant limit', 'المبلغ أكبر من الحد المسموح للعملية'],
     ['daily treasury limit', 'تجاوزت الحد اليومي للخزينة'], ['no account', 'لا يوجد حساب بهذا الاسم أو المعرّف'], ['changed since', 'تغيّر المحتوى من مكان آخر، أعد تحميل الصفحة'],
+    ['did not finish uploading', 'لم يكتمل رفع الفيديو، ارفعه من جديد'], ['send an MP4', 'الملف ليس فيديو MP4'], ['pick a video first', 'اختر فيديو أو ضع رابطاً أولاً'], ['video too large', 'الفيديو أكبر من 30 ميغابايت'],
     ['has not verified', 'هذا اللاعب لم يؤكد بريده بعد'], ['Invalid credentials', 'بيانات الدخول غير صحيحة'], ['wrong email/username', 'بيانات الدخول غير صحيحة'],
   ];
   for (const [k, v] of map) if (m.includes(k)) return v;
@@ -310,6 +311,7 @@ const VIEWS = [
   { id: 'withdraw', label: 'طلبات السحب', icon: '⇩', show: () => has('treasurer') },
   { id: 'verify', label: 'طلبات التوثيق', icon: '✓', show: () => has('treasurer') },
   { id: 'transfers', label: 'التحويلات والمحافظ', icon: '⇄', show: () => has('treasurer') },
+  { id: 'channel', label: 'فيديو قناة TOTV', icon: '▶', show: () => has('content') },
   { id: 'content', label: 'المحتوى والصور', icon: '▦', show: () => has('content') },
   { id: 'team', label: 'فريق الإدارة', icon: '⚿', show: () => has('owner') },
   { id: 'audit', label: 'سجل العمليات', icon: '☰', show: () => has('treasurer') },
@@ -1178,6 +1180,64 @@ RENDER.transfers = async () => {
   run();
 };
 
+// The channel's own video: plays in the app while TOTV is not on air
+const CV_PART = 184320, CV_MAX = 30 * 1024 * 1024;
+const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
+const MB = (n) => (n / 1048576).toFixed(1) + ' م.ب';
+RENDER.channel = async () => {
+  let m = await call('channel_get'), busy = false;
+  const draw = () => {
+    $('#main').innerHTML = `
+      <h1>فيديو قناة TOTV</h1><p class="sub">عندما لا يوجد بث مباشر، تعرض القناة هذا الفيديو داخل التطبيق ويعمل وحده في الرئيسية. وعندما يبدأ البث يختفي ويظهر البث مكانه.</p>
+      <div class="card">
+        <div class="row" style="justify-content:space-between"><b>${m.id ? 'فيديو مرفوع: ' + MB(m.size) : m.url ? 'فيديو من رابط' : 'لا يوجد فيديو'}</b>
+          ${m.id || m.url ? `<span class="badge ${m.on ? 'ok' : ''}">${m.on ? 'ظاهر في التطبيق' : 'مخفي'}</span>` : ''}</div>
+        ${m.url ? `<div class="muted ltr" style="word-break:break-all;margin-top:6px">${esc(m.url)}</div>` : ''}
+        <div class="field" style="margin-top:14px"><label>العنوان الظاهر على الفيديو (اختياري)</label><input id="cvT" maxlength="80" value="${esc(m.title || '')}"></div>
+        <div class="field"><label>ارفع فيديو من جهازك: MP4 حتى 30 ميغابايت</label><input id="cvF" type="file" accept="video/mp4,video/quicktime,.mp4,.mov"></div>
+        <video id="cvP" controls playsinline muted style="display:none;width:100%;max-height:320px;border-radius:12px;background:#000;margin-bottom:12px"></video>
+        <div class="field"><label>أو رابط فيديو مباشر (https وينتهي بـ mp4)، للفيديوهات الأكبر</label><input id="cvU" class="ltr" value="${esc(m.url || '')}" placeholder="https://.../video.mp4"></div>
+        <div id="cvS" class="muted" style="min-height:22px;margin-bottom:8px"></div>
+        <div class="row"><button class="btn" id="cvSave">حفظ وإظهار في التطبيق</button>
+          ${m.id || m.url ? `<button class="btn ghost" id="cvTog">${m.on ? 'إخفاء' : 'إظهار'}</button><button class="btn ghost" id="cvDel">حذف</button>` : ''}</div>
+      </div>
+      <p class="muted" style="font-size:13px">ارفع فقط فيديو تملكه أو معك إذن بنشره.</p>`;
+    const file = $('#cvF'), say = (t) => ($('#cvS').textContent = t);
+    file.onchange = () => {
+      const f = file.files[0], v = $('#cvP'); v.style.display = 'none'; say('');
+      if (!f) return;
+      if (f.size > CV_MAX) { file.value = ''; return toast('الفيديو ' + MB(f.size) + '، والحد 30 ميغابايت. قلّل الجودة أو ضع رابطاً', true); }
+      v.src = URL.createObjectURL(f); v.style.display = 'block'; say('الحجم ' + MB(f.size));
+      v.onerror = () => say('المتصفح لا يستطيع عرض هذا الملف. جرّب فيديو MP4 (H.264) حتى يعمل على كل الهواتف.');
+    };
+    const save = async (body) => { m = await call('channel_save', body); draw(); };
+    const run = (fn) => async () => { if (busy) return; busy = true; $('#main').querySelectorAll('button').forEach((b) => (b.disabled = true)); try { await fn(); } catch (e) { toast(e.message, true); $('#main').querySelectorAll('button').forEach((b) => (b.disabled = false)); } finally { busy = false; } };
+    $('#cvSave').onclick = run(async () => {
+      const f = file.files[0], title = $('#cvT').value.trim(), url = $('#cvU').value.trim();
+      if (!f) {
+        // same video with a new title, or a link
+        await save(url && url !== m.url ? { on: true, title, url } : m.id && !url ? { on: true, title, id: m.id } : { on: true, title, url });
+        return toast('حُفظ');
+      }
+      const id = [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, '0')).join('');
+      const bytes = new Uint8Array(await f.arrayBuffer()), parts = Math.ceil(bytes.length / CV_PART);
+      for (let n = 0; n < parts; n++) {
+        const d = b64(bytes.subarray(n * CV_PART, (n + 1) * CV_PART));
+        for (let go = 1; ; go++) {
+          try { await call('channel_put', { id, n, d }); break; }
+          catch (e) { if (go >= 4 || !(e instanceof TypeError || /HTTP 5/.test(e.message))) throw e; await new Promise((r) => setTimeout(r, 1500 * go)); }
+        }
+        say(`جاري الرفع ${Math.round(((n + 1) / parts) * 100)}%، لا تغلق الصفحة`);
+      }
+      await save({ on: true, title, id, parts, size: bytes.length });
+      toast('ارتفع الفيديو وصار ظاهراً في التطبيق');
+    });
+    if ($('#cvTog')) $('#cvTog').onclick = run(() => save({ on: !m.on, title: m.title, id: m.id, url: m.url }));
+    if ($('#cvDel')) $('#cvDel').onclick = run(async () => { if (confirm('حذف الفيديو نهائياً؟')) await save({ on: false }); else draw(); });
+  };
+  draw();
+};
+
 // Content
 const STAKES = [1000, 2000, 3000, 5000, 10000, 20000, 25000, 50000, 100000];
 RENDER.content = async () => {
@@ -1414,6 +1474,7 @@ const DEMO = (() => {
   const users = names.map((u, i) => ({ userId: uid(i + 1), username: u, email: u.replace('.', '') + '@mail.com', coins: [1250, 480, 3200, 90, 760, 1500, 220, 40, 980, 610][i],
     banned: i === 7, createdAt: new Date(now - (i + 1) * 30 * H).toISOString(), emailVerified: i !== 9, phone: i % 3 ? '' : '+9647700000' + i, trust: [100, 92, 85, 70, 100, 88, 64, 30, 95, 100][i] }));
   const me = { userId: uid(999), username: 'rivalx_owner', email: 'haedirasso@gmail.com', staff: true, roles: ['owner'], coins: 5000 };
+  const cvDemo = { on: false, title: '', id: '', parts: 0, size: 0, url: '' };
   const content = {"currency":{"code":"UT","name_ar":"يو تي","name_en":"UT"},"feePercent":5,"banners":[{"image":"content/games/pubgm/background.jpg","title_ar":"تحدَّ أي لاعب في العالم","title_en":"Challenge anyone, anywhere","link":"game:pubgm"},{"image":"content/games/efootball/background.jpg","title_ar":"eFootball: تحدَّ خصمك على الملعب","title_en":"eFootball: beat your rival","link":"game:efootball"}],"games":[{"id":"pubgm","name_ar":"ببجي موبايل","name_en":"PUBG Mobile","type":"challenge","enabled":true,"icon":"content/games/pubgm/icon.png","poster":"content/games/pubgm/poster.jpg","banner":"content/games/pubgm/background.jpg","modes":[{"id":"tdm_1v1","name_ar":"مستودع 1 ضد 1","name_en":"TDM 1v1","players":2},{"id":"tdm_2v2","name_ar":"فريق 2 ضد 2","name_en":"TDM 2v2","players":4},{"id":"tdm_4v4","name_ar":"فريق 4 ضد 4","name_en":"TDM 4v4","players":8}],"stakes":[50,100,250,500,1000],"description_ar":"واجه لاعباً حقيقياً في ببجي موبايل على مبلغ تحدده أنت. المباراة تُلعب داخل ببجي، و RivalX تحجز المبلغ وتحكم بالنتيجة.","description_en":"Face a real player in PUBG Mobile for an entry you choose. You play inside PUBG; RivalX locks the UT and settles the result.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أضف خصمك صديقاً في ببجي بالـ ID الظاهر في التحدي، ثم أنشئ غرفة خاصة وأرسل رقمها وكلمة سرها في المحادثة.","العبا وضع المستودع (TDM) بنفس عدد اللاعبين المختار.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Add your opponent in PUBG with the ID shown in the challenge, then create a private room and share its number and password in the chat.","Play Team Deathmatch with the player count you chose.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]},{"id":"cs2","name_ar":"كاونتر سترايك 2","name_en":"Counter-Strike 2","type":"challenge","enabled":true,"icon":"content/games/cs2/icon.png","poster":"content/games/cs2/poster.jpg","banner":"content/games/cs2/background.jpg","modes":[{"id":"duel_1v1","name_ar":"مواجهة 1 ضد 1","name_en":"Duel 1v1","players":2},{"id":"wingman_2v2","name_ar":"وينغمان 2 ضد 2","name_en":"Wingman 2v2","players":4},{"id":"comp_5v5","name_ar":"تنافسي 5 ضد 5","name_en":"Competitive 5v5","players":10}],"stakes":[50,100,250,500,1000],"description_ar":"تحدَّ لاعباً أو فريقاً في كاونتر سترايك 2 على الكمبيوتر. الأفضل يأخذ الجائزة.","description_en":"Challenge a player or a team in Counter-Strike 2 on PC. The better side takes the prize.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أضف خصمك في Steam بكود الصديق الظاهر في التحدي، وأنشئ لوبي خاصاً (Private Lobby) وادعه.","اتفقا في المحادثة على الخريطة وعدد الجولات قبل البدء.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Add your opponent on Steam with the friend code shown in the challenge, create a private lobby and invite them.","Agree on the map and number of rounds in the chat before you start.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]},{"id":"efootball","name_ar":"بيس موبايل eFootball","name_en":"eFootball","type":"challenge","enabled":true,"icon":"content/games/efootball/icon.png","poster":"content/games/efootball/poster.jpg","banner":"content/games/efootball/background.jpg","video":"content/games/efootball/video.mp4","modes":[{"id":"friendly_1v1","name_ar":"مباراة ودية 1 ضد 1","name_en":"Friendly match 1v1","players":2},{"id":"best_of_3","name_ar":"أفضل من 3","name_en":"Best of 3","players":2}],"stakes":[50,100,250,500,1000],"description_ar":"تحدَّ لاعباً حقيقياً في eFootball (بيس موبايل) على مبلغ تحدده أنت.","description_en":"Challenge a real player in eFootball.","steps_ar":[],"steps_en":[]},{"id":"cards51","name_ar":"ورق 51","name_en":"Cards 51","type":"challenge","enabled":true,"icon":"content/games/cards51/icon.png","poster":"content/games/cards51/poster.jpg","banner":"content/games/cards51/background.jpg","modes":[{"id":"duo_1v1","name_ar":"1 ضد 1","name_en":"1v1","players":2},{"id":"team_2v2","name_ar":"فريق 2 ضد 2","name_en":"Team 2v2","players":4}],"stakes":[50,100,250,500,1000],"description_ar":"لعبة 51 الشهيرة ضد لاعبين حقيقيين: نزّل أوراقك أولاً واربح الجولة.","description_en":"The classic 51 rummy against real players: lay down your cards first and win the round.","steps_ar":["اختر نوع المباراة ومبلغ الدخول. يُحجز مبلغك فوراً عند المنصة ولا يستطيع أحد لمسه حتى تنتهي المباراة.","عندما يقبل خصم التحدي يُحجز مبلغه أيضاً وتُفتح المحادثة بينكما.","أنشئ طاولة خاصة في تطبيق 51 الذي تتفقان عليه، وأرسل رابط الطاولة أو رقمها في المحادثة.","اتفقا على عدد الجولات قبل البدء؛ صاحب أقل نقاط في النهاية هو الفائز.","خذ لقطة شاشة لنتيجة المباراة النهائية قبل الخروج.","الخاسر يضغط \"أطلق الـ UT للفائز\" فتنتقل الجائزة فوراً. إذا اختلفتما، ارفع لقطة الشاشة وسيحكم فريق RivalX بالأدلة وبالمحادثة."],"steps_en":["Pick the match type and the entry. Your UT is locked by the platform at once; nobody can touch it until the match ends.","When an opponent accepts, their UT is locked too and a chat opens between you.","Create a private table in the 51 app you agree on and share its link or number in the chat.","Agree on the number of rounds first; the lowest score at the end wins.","Take a screenshot of the final result before you leave the match.","The loser taps \"Release UT to winner\" and the prize moves at once. If you disagree, upload your screenshot and a RivalX referee decides from the evidence and the chat."]}]};
   let version = 'v1';
   const walletOf = (u) => String(400000000 + parseInt(u.userId.slice(-4), 10) * 7919);
@@ -1479,6 +1540,9 @@ const DEMO = (() => {
   const fail = (m) => { throw new Error(translate(m)); };
   const api = {
     admin_me: () => me,
+    channel_get: () => ({ ...cvDemo }),
+    channel_put: () => ({ ok: true }),
+    channel_save: (b) => Object.assign(cvDemo, { on: !!b.on, title: b.title || '', id: b.url ? '' : b.id || '', size: b.size || cvDemo.size, url: b.url || '' }),
     content_get: () => ({ content: JSON.parse(JSON.stringify(content)), version }),
     content_set: (b) => { if (!/^[A-Z]{2,5}$/.test(b.content.currency.code)) fail('currency code: 2-5 capital letters, e.g. UT'); Object.assign(content, JSON.parse(JSON.stringify(b.content))); version = 'v' + (Number(version.slice(1)) + 1); log({ kind: 'content', note: 'content updated (' + content.games.length + ' games)' }); return { version }; },
     admin_overview: () => {

@@ -15,6 +15,16 @@ class Strings {
 
   static const _all = <String, Map<String, String>>{
     'ar': {
+      'mx_today': 'اليوم',
+      'mx_tomorrow': 'غداً',
+      'mx_after2': 'بعد يومين',
+      'mx_days': 'أيام',
+      'mx_in': 'بعد',
+      'mx_matches': 'المباريات',
+      'mx_none': 'لا توجد مباريات قريبة الآن',
+      'ch_video': 'فيديو',
+      'ch_loading': 'جاري تجهيز الفيديو',
+      'ch_failed': 'تعذّر تشغيل الفيديو',
       'night': 'الوضع الليلي',
       'night_on': 'أسود',
       'night_off': 'أبيض',
@@ -755,6 +765,16 @@ class Strings {
       'r_correction': 'تصحيح',
     },
     'en': {
+      'mx_today': 'Today',
+      'mx_tomorrow': 'Tomorrow',
+      'mx_after2': 'In 2 days',
+      'mx_days': 'days',
+      'mx_in': 'In',
+      'mx_matches': 'Matches',
+      'mx_none': 'No matches coming up right now',
+      'ch_video': 'Video',
+      'ch_loading': 'Getting the video ready',
+      'ch_failed': 'The video could not play',
       'mb_plus': 'Plus',
       'mb_minus': 'Minus',
       'night': 'Night mode',

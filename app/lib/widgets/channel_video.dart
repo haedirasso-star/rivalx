@@ -1,0 +1,338 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:video_player/video_player.dart';
+
+import '../core/app_state.dart';
+import '../core/i18n.dart';
+import '../core/theme.dart';
+
+/// The channel's own video, set in the dashboard: it plays while nothing is on air. An uploaded
+/// file is fetched once in small parts and kept on the phone, so it starts at once afterwards.
+class ChannelVideo extends ChangeNotifier {
+  ChannelVideo._();
+  static final instance = ChannelVideo._();
+
+  bool on = false;
+  String title = '';
+  String url = '';
+
+  /// The file, once it is on the phone.
+  File? file;
+
+  /// 0..1 while the file is coming.
+  double progress = 0;
+
+  String _id = '';
+  bool _busy = false;
+
+  bool get ready => on && (url.isNotEmpty || file != null);
+
+  VideoPlayerController player() {
+    final options = VideoPlayerOptions(mixWithOthers: true);
+    final f = file;
+    return f != null ? VideoPlayerController.file(f, videoPlayerOptions: options) : VideoPlayerController.networkUrl(Uri.parse(url), videoPlayerOptions: options);
+  }
+
+  /// Asks what the channel plays; brings the file when it is new.
+  Future<void> refresh(AppState app) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      final r = await app.rpc('channel_get');
+      final id = '${r['id'] ?? ''}';
+      on = r['on'] == true;
+      title = '${r['title'] ?? ''}'.trim();
+      url = '${r['url'] ?? ''}'.trim();
+      if (id != _id) {
+        file = null;
+        progress = 0;
+        _id = id;
+      }
+      notifyListeners();
+      if (on && id.isNotEmpty && file == null) await _fetch(app, id, (r['parts'] as num?)?.toInt() ?? 0);
+    } catch (_) {
+      // an older server, or no connection: nothing to show, tried again later
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _fetch(AppState app, String id, int parts) async {
+    if (!RegExp(r'^[a-z0-9]{8,24}$').hasMatch(id) || parts < 1) return;
+    final dir = Directory('${Directory.systemTemp.path}/rx_channel');
+    await dir.create(recursive: true);
+    final done = File('${dir.path}/$id.mp4');
+    if (!await done.exists()) {
+      // older videos and unfinished files are not needed any more
+      await for (final f in dir.list()) {
+        await f.delete(recursive: true).catchError((_) => f);
+      }
+      final part = File('${dir.path}/$id.part');
+      final out = part.openWrite();
+      try {
+        const together = 3;
+        for (var n = 0; n < parts; n += together) {
+          final got = await Future.wait([
+            for (var i = n; i < parts && i < n + together; i++) app.rpc('channel_part', {'id': id, 'n': i}),
+          ]);
+          for (final g in got) {
+            out.add(base64Decode('${g['d']}'));
+          }
+          progress = (n + got.length) / parts;
+          notifyListeners();
+        }
+      } finally {
+        await out.close();
+      }
+      await part.rename(done.path);
+    }
+    if (_id == id) {
+      file = done;
+      progress = 1;
+      notifyListeners();
+    }
+  }
+}
+
+/// Plays the channel's video in the home card: by itself, without sound, over and over.
+class ChannelPreview extends StatefulWidget {
+  const ChannelPreview({super.key, this.paused = false});
+  final bool paused;
+  @override
+  State<ChannelPreview> createState() => _ChannelPreviewState();
+}
+
+class _ChannelPreviewState extends State<ChannelPreview> with WidgetsBindingObserver {
+  VideoPlayerController? _c;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _start();
+  }
+
+  Future<void> _start() async {
+    final c = _c = ChannelVideo.instance.player();
+    try {
+      await c.initialize();
+      await c.setVolume(0);
+      await c.setLooping(true);
+      if (!widget.paused) await c.play();
+      if (mounted) setState(() {});
+    } catch (_) {
+      // the poster stays
+    }
+  }
+
+  @override
+  void didUpdateWidget(ChannelPreview old) {
+    super.didUpdateWidget(old);
+    if (old.paused != widget.paused) widget.paused ? _c?.pause() : _c?.play();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed && !widget.paused) _c?.play();
+    if (s == AppLifecycleState.paused) _c?.pause();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    if (c == null || !c.value.isInitialized) return const SizedBox.expand();
+    return FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c)));
+  }
+}
+
+/// The channel's video on the whole screen, with sound. It is a recording, so it never says "live".
+class ChannelVideoPage extends StatefulWidget {
+  const ChannelVideoPage({super.key});
+  @override
+  State<ChannelVideoPage> createState() => _ChannelVideoPageState();
+}
+
+class _ChannelVideoPageState extends State<ChannelVideoPage> {
+  late final VideoPlayerController _c = ChannelVideo.instance.player();
+  bool _failed = false;
+  bool _controls = true;
+  Timer? _hide;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight, DeviceOrientation.portraitUp]);
+    _open();
+  }
+
+  Future<void> _open() async {
+    try {
+      await _c.initialize();
+      await _c.setLooping(true);
+      await _c.play();
+      _hideSoon();
+    } catch (_) {
+      _failed = true;
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _hideSoon() {
+    _hide?.cancel();
+    _hide = Timer(const Duration(seconds: 3), () {
+      if (mounted && _c.value.isPlaying) setState(() => _controls = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _hide?.cancel();
+    _c.dispose();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final v = _c.value;
+    final title = ChannelVideo.instance.title;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          setState(() => _controls = !_controls);
+          if (_controls) _hideSoon();
+        },
+        child: Stack(fit: StackFit.expand, children: [
+          Center(
+            child: v.isInitialized
+                ? AspectRatio(aspectRatio: v.aspectRatio == 0 ? 16 / 9 : v.aspectRatio, child: VideoPlayer(_c))
+                : _failed
+                    ? Text(s.t('ch_failed'), style: RxTextDark.body(15))
+                    : const CircularProgressIndicator(color: RxDark.flare, strokeWidth: 2),
+          ),
+          IgnorePointer(
+            ignoring: !_controls,
+            child: AnimatedOpacity(
+              opacity: _controls ? 1 : 0,
+              duration: const Duration(milliseconds: 200),
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(children: [
+                    Row(children: [
+                      IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28)),
+                      const SizedBox(width: 6),
+                      Expanded(child: Text(title.isEmpty ? s.t('ch_video') : title, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(15, weight: FontWeight.w800))),
+                    ]),
+                    const Spacer(),
+                    if (v.isInitialized)
+                      Row(children: [
+                        IconButton(
+                          onPressed: () {
+                            setState(() => _c.value.isPlaying ? _c.pause() : _c.play());
+                            _hideSoon();
+                          },
+                          icon: Icon(v.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 32),
+                        ),
+                        Expanded(
+                          child: Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: VideoProgressIndicator(_c, allowScrubbing: true, colors: const VideoProgressColors(playedColor: RxDark.flare, bufferedColor: Color(0x55FFFFFF), backgroundColor: Color(0x33FFFFFF))),
+                          ),
+                        ),
+                      ]),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The home card of the channel while nothing is on air.
+class ChannelVideoCard extends StatefulWidget {
+  const ChannelVideoCard({super.key, required this.name});
+  final String name;
+  @override
+  State<ChannelVideoCard> createState() => _ChannelVideoCardState();
+}
+
+class _ChannelVideoCardState extends State<ChannelVideoCard> {
+  bool _full = false;
+
+  Future<void> _open() async {
+    if (!ChannelVideo.instance.ready) return;
+    HapticFeedback.selectionClick();
+    setState(() => _full = true);
+    await Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const ChannelVideoPage()));
+    if (mounted) setState(() => _full = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final v = ChannelVideo.instance;
+    return GestureDetector(
+      key: const ValueKey('channel_video_card'),
+      onTap: _open,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Stack(fit: StackFit.expand, children: [
+            Image.asset('assets/home/stadium.jpg', fit: BoxFit.cover),
+            if (v.ready) ChannelPreview(key: ValueKey(v.file?.path ?? v.url), paused: _full),
+            const DecoratedBox(
+              decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0, .35, .6, 1], colors: [Color(0x80000000), Color(0x00000000), Color(0x00000000), Color(0xCC000000)])),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(9)),
+                    child: Text(s.t('ch_video'), style: RxTextDark.body(12, weight: FontWeight.w800)),
+                  ),
+                  const Spacer(),
+                  Text(widget.name, style: RxTextDark.body(15, weight: FontWeight.w800)),
+                ]),
+                const Spacer(),
+                Row(children: [
+                  Expanded(
+                    child: Text(
+                      v.ready ? v.title : '${s.t('ch_loading')} ${(v.progress * 100).round()}%',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: RxTextDark.body(17, weight: FontWeight.w800),
+                    ),
+                  ),
+                  if (v.ready) const Icon(Icons.fullscreen_rounded, color: Colors.white, size: 30),
+                ]),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

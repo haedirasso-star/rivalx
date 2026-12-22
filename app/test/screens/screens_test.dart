@@ -57,6 +57,8 @@ final _profile = {'userId': '7f3c9a10-2b44-4d1e-9a51-0c6e1f2a7b88', 'username': 
 var _fakeCreator = false;
 Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
   switch (id) {
+    case 'channel_get':
+      return {'on': true, 'title': 'ملخص أهداف الأسبوع', 'id': '', 'parts': 0, 'size': 0, 'url': 'https://example.com/a.mp4'};
     case 'profile_get':
       return {..._profile, 'creator': _fakeCreator};
     case 'verify_status':
@@ -241,6 +243,13 @@ void main() {
         {'id': 4, 'lg': 'l2', 'ts': now - 9000, 'st': 'FT', 'gh': 0, 'ga': 0, 'h': {'ar': 'إشبيلية'}, 'a': {'ar': 'بيتيس'}},
       ],
     });
+    await t.pumpWidget(const SizedBox());
+    await page(const Shell(), 'home_live');
+    await run(t, 5600);
+    await shoot(t, 'home_next');
+    await t.drag(find.byType(ListView).first, const Offset(0, -330));
+    await run(t, 900);
+    await shoot(t, 'home_channel');
     await t.tap(find.text('كرة القدم').last);
     await run(t, 600);
     await shoot(t, 'football');

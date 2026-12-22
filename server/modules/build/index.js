@@ -2407,9 +2407,14 @@ function bjRandom(nk) {
     };
 }
 function bjDraw(nk, state) {
+    // arrays inside the match state are assigned fresh, never changed in place (the runtime may
+    // hand back a copy of a nested array, so push/pop on it would be lost)
     if (state.shoe.length < 20)
         state.shoe = bjNewShoe(bjRandom(nk));
-    return state.shoe.pop();
+    var shoe = state.shoe.slice();
+    var card = shoe.pop();
+    state.shoe = shoe;
+    return card;
 }
 function bjLabel(state) {
     var free = 0;
@@ -2524,9 +2529,9 @@ function bjDeal(nk, state) {
         for (var j = 0; j < BJ_SEATS; j++) {
             var p = state.seats[j];
             if (p && p.bet > 0)
-                p.cards.push(bjDraw(nk, state));
+                p.cards = p.cards.concat([bjDraw(nk, state)]);
         }
-        state.dealer.push(bjDraw(nk, state));
+        state.dealer = state.dealer.concat([bjDraw(nk, state)]);
     }
     // dealer blackjack ends the round at once; a player blackjack waits for the settle
     if (bjIsBlackjack(state.dealer)) {
@@ -2703,7 +2708,7 @@ function bjHandle(nk, state, userId, op, body) {
     if (state.phase !== 'playing' || state.turn !== mine)
         return 'not your turn';
     if (op === BJOP.HIT) {
-        s.cards.push(bjDraw(nk, state));
+        s.cards = s.cards.concat([bjDraw(nk, state)]);
         if (bjTotal(s.cards).total >= 21) {
             s.done = true;
             bjNextTurn(state);
@@ -2726,7 +2731,7 @@ function bjHandle(nk, state, userId, op, body) {
         state.points[userId] = after;
         s.bet *= 2;
         s.doubled = true;
-        s.cards.push(bjDraw(nk, state));
+        s.cards = s.cards.concat([bjDraw(nk, state)]);
         s.done = true;
         bjNextTurn(state);
         return '';

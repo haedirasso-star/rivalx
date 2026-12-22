@@ -3,8 +3,8 @@
 // parts once, keeps the file on the phone and plays it from there.
 
 var CV_COLLECTION = 'channel_video';
-var CV_PART_MAX = 350000; // base64 characters in one part (256 KB of video)
-var CV_PARTS_MAX = 120; // 30 MB
+var CV_PART_MAX = 246000; // base64 characters in one part (180 KB of video), under the default request limit
+var CV_PARTS_MAX = 171; // 30 MB
 
 interface ChannelVideo {
   on: boolean;

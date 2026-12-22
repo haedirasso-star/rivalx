@@ -6,7 +6,7 @@ import { rpc, call, player, treasurer, ok, passed } from './lib.mjs';
 const T = await treasurer();
 const tag = Date.now().toString(36);
 const P = await player(`chv_${tag}@rivalx.test`, 'chv_' + tag);
-const PART = 262144;
+const PART = 184320;
 const video = (size) => Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypisom'), crypto.randomBytes(size - 12)]);
 const id = () => crypto.randomBytes(8).toString('hex');
 async function put(vid, buf) {
@@ -25,13 +25,13 @@ assert.match((await call(P, 'channel_put', { id: ida, n: 0, d: a.toString('base6
 assert.match((await call(P, 'channel_save', { on: true })).body.message, /contents only/);
 assert.match((await call(T, 'channel_put', { id: ida, n: 0, d: Buffer.from('<html>not a video</html>').toString('base64') })).body.message, /MP4/);
 assert.match((await call(T, 'channel_put', { id: ida, n: 1, d: 'AAAA' })).body.message, /in order/);
-assert.match((await call(T, 'channel_save', { on: true, id: ida, parts: 3 })).body.message, /did not finish/);
+assert.match((await call(T, 'channel_save', { on: true, id: ida, parts: 4 })).body.message, /did not finish/);
 ok('only the content team uploads, only an MP4, in order, and only a finished one is saved');
 
 const partsA = await put(ida, a);
 await rpc(T, 'channel_save', { on: true, title: 'ملخص', id: ida, parts: partsA, size: a.length });
 const m = await rpc(P, 'channel_get');
-assert.deepStrictEqual([m.on, m.title, m.id, m.parts, m.size], [true, 'ملخص', ida, 3, a.length]);
+assert.deepStrictEqual([m.on, m.title, m.id, m.parts, m.size], [true, 'ملخص', ida, 4, a.length]);
 assert((await get(m)).equals(a));
 ok('a player gets the very same file back');
 

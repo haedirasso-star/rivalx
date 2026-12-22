@@ -6722,8 +6722,8 @@ function rpcContentSet(ctx, logger, nk, payload) {
 // The dashboard uploads it in small base64 parts (or gives an https link); the app fetches the
 // parts once, keeps the file on the phone and plays it from there.
 var CV_COLLECTION = 'channel_video';
-var CV_PART_MAX = 350000; // base64 characters in one part (256 KB of video)
-var CV_PARTS_MAX = 120; // 30 MB
+var CV_PART_MAX = 246000; // base64 characters in one part (180 KB of video), under the default request limit
+var CV_PARTS_MAX = 171; // 30 MB
 function cvRead(nk, key) {
     var r = nk.storageRead([{ collection: CV_COLLECTION, key: key, userId: RX.SYSTEM_USER }]);
     return r.length ? r[0].value : null;

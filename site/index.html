@@ -1181,7 +1181,7 @@ RENDER.transfers = async () => {
 };
 
 // The channel's own video: plays in the app while TOTV is not on air
-const CV_PART = 262144, CV_MAX = 30 * 1024 * 1024;
+const CV_PART = 184320, CV_MAX = 30 * 1024 * 1024;
 const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
 const MB = (n) => (n / 1048576).toFixed(1) + ' م.ب';
 RENDER.channel = async () => {

@@ -184,9 +184,9 @@ class Panel extends StatelessWidget {
     final box = Container(
       padding: padding,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0x1FFFFFFF), Color(0x08FFFFFF)]),
+        color: RxColors.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: accent != null ? fade(accent!, 0.7) : const Color(0x1AFFFFFF)),
+        border: Border.all(color: accent != null ? fade(accent!, 0.7) : RxColors.line),
       ),
       child: child,
     );
@@ -318,6 +318,11 @@ void showError(BuildContext context, Object error) {
       askToSignIn(context);
       return;
     }
+    final min = RegExp(r'min_stake:(\d+)').firstMatch(m);
+    if (min != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${s.t('min_stake')} ${fmtIqd(int.parse(min.group(1)!))} ${s.t('iqd_short')}')));
+      return;
+    }
     // play-through not done yet: say how much is left
     final pt = RegExp(r'pt_need:(\d+)').firstMatch(m);
     if (pt != null) {
@@ -359,7 +364,10 @@ class GameGlyph extends StatelessWidget {
   Widget build(BuildContext context) {
     final info = AppScope.of(context).game(game);
     final letters = (info?.name(false) ?? game).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).take(2).map((w) => w[0].toUpperCase()).join();
-    final fallback = Container(
+    final bundled = bundledArt(info?.icon ?? '') ?? (const ['domino', 'discs3', 'tawla', 'cards51'].contains(game) ? 'assets/home/${game}_icon.jpg' : null);
+    final Widget fallback = bundled != null
+        ? Image.asset(bundled, width: size, height: size, fit: BoxFit.cover)
+        : Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -371,9 +379,9 @@ class GameGlyph extends StatelessWidget {
       child: Text(letters, style: RxText.score(size * 0.36, color: RxColors.bone)),
     );
     final url = info?.icon ?? '';
-    if (url.isEmpty) return fallback;
+    if (url.isEmpty) return ClipRRect(borderRadius: BorderRadius.circular(size * 0.27), child: fallback);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.22),
+      borderRadius: BorderRadius.circular(size * 0.27),
       child: Image.network(
         RemoteConfig.mediaUrl(url),
         width: size,
@@ -386,6 +394,13 @@ class GameGlyph extends StatelessWidget {
   }
 }
 
+/// The built-in games' pictures also come with the app, so they show at once and without
+/// internet; the one online (the owner may have changed it) takes over when it arrives.
+String? bundledArt(String url) {
+  final m = RegExp(r'content/games/(domino|discs3|tawla|cards51)/(icon|background)\.').firstMatch(url);
+  return m == null ? null : 'assets/home/${m.group(1)}_${m.group(2)}.jpg';
+}
+
 /// A network picture that fades in over the dark surface and never shows a broken image.
 class NetImage extends StatelessWidget {
   const NetImage(this.url, {super.key, this.fit = BoxFit.cover});
@@ -393,7 +408,8 @@ class NetImage extends StatelessWidget {
   final BoxFit fit;
   @override
   Widget build(BuildContext context) {
-    const empty = ColoredBox(color: RxColors.surface2);
+    final art = bundledArt(url);
+    final Widget empty = art != null ? Image.asset(art, fit: fit) : const ColoredBox(color: RxColors.surface2);
     if (url.isEmpty) return empty;
     return Image.network(
       RemoteConfig.mediaUrl(url),

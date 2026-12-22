@@ -64,7 +64,7 @@ class GamePoster extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   stops: [0.35, 1],
-                  colors: [Color(0x000E0F11), Color(0xF20E0F11)],
+                  colors: [Color(0x000A1322), Color(0xF20A1322)],
                 ),
               ),
             ),

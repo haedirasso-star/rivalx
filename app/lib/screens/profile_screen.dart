@@ -6,6 +6,7 @@ import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/auth_fields.dart';
 import '../widgets/common.dart';
+import 'bets_screen.dart';
 import 'splash_screen.dart';
 import 'support_screen.dart';
 import 'transfer_screen.dart';
@@ -232,6 +233,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _InfoScreen(kind: 'security')));
               }),
             ]),
+          ),
+
+          const SizedBox(height: RxSpace.xl),
+          Panel(
+            padding: EdgeInsets.zero,
+            child: row(s.t('bets_title'), '', Icons.receipt_long_rounded, tint: RxColors.gold, () {
+              Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BetsScreen()));
+            }),
           ),
 
           const SizedBox(height: RxSpace.xl),

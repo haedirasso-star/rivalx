@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,14 +7,18 @@ import '../core/app_state.dart';
 import '../core/config.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../sports/sports_screen.dart';
+import '../widgets/common.dart';
 import '../widgets/guest_gate.dart';
+import '../widgets/look.dart';
 import 'arena_screen.dart';
+import 'game_screen.dart';
 import 'home_screen.dart';
 import 'play_screen.dart';
 import 'profile_screen.dart';
 import 'wallet_screen.dart';
 
-/// Main frame: five sections, with Play in the centre as the one strong button.
+/// Main frame: home, arena, games, wallet and account; the bar opens football and our games.
 class Shell extends StatefulWidget {
   const Shell({super.key});
   @override
@@ -87,9 +90,15 @@ class _ShellState extends State<Shell> {
       guest ? GuestGate(title: s.t('nav_wallet')) : const WalletScreen(),
       guest ? GuestGate(title: s.t('nav_me')) : const ProfileScreen(),
     ];
-    return Scaffold(
+    // the phone's back button on another section returns to the home first
+    return PopScope(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (did, _) {
+        if (!did) go(0);
+      },
+      child: Scaffold(
       extendBody: true,
-      backgroundColor: Colors.black,
+      backgroundColor: RxColors.ink,
       body: Stack(children: [
         PageView(
         controller: _pages,
@@ -102,10 +111,7 @@ class _ShellState extends State<Shell> {
         children: [for (final p in pages) _KeepAlive(child: p)],
       ),
       ]),
-      bottomNavigationBar: _NavBar(
-        index: _index,
-        onTap: go,
-        labels: [s.t('nav_home'), s.t('nav_arena'), s.t('nav_play'), s.t('nav_wallet'), s.t('nav_me')],
+      bottomNavigationBar: _NavBar(home: _index == 0, onHome: () => go(0)),
       ),
     );
   }
@@ -129,95 +135,55 @@ class _KeepAliveState extends State<_KeepAlive> with AutomaticKeepAliveClientMix
   }
 }
 
-/// Floating glass bar; the centre Play button sits raised above it.
+/// The bottom bar: home, football and our own games, each by its real icon.
 class _NavBar extends StatelessWidget {
-  const _NavBar({required this.index, required this.onTap, required this.labels});
-  final int index;
-  final void Function(int) onTap;
-  final List<String> labels;
-
-  static const _icons = [Icons.home_rounded, Icons.local_fire_department_rounded, Icons.casino_rounded, Icons.account_balance_wallet_rounded, Icons.person_rounded];
+  const _NavBar({required this.home, required this.onHome});
+  final bool home;
+  final VoidCallback onHome;
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).padding.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(12, 0, 12, bottom > 0 ? bottom : 10),
-      child: SizedBox(
-        height: 74,
-        child: Stack(clipBehavior: Clip.none, alignment: Alignment.bottomCenter, children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-              child: Container(
-                height: 64,
-                decoration: BoxDecoration(
-                  color: const Color(0xCC15171D),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: const Color(0x14FFFFFF)),
-                ),
-                child: Row(children: [
-                  for (var i = 0; i < 5; i++)
-                    if (i == 2)
-                      const Expanded(child: SizedBox())
-                    else
-                      Expanded(child: _Tab(icon: _icons[i], label: labels[i], active: index == i, onTap: () => onTap(i))),
-                ]),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: 14,
-            child: GestureDetector(
-              onTap: () => onTap(2),
-              child: AnimatedScale(
-                scale: index == 2 ? 1.06 : 1,
-                duration: const Duration(milliseconds: 200),
-                child: Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RxColors.playGradient,
-                    border: Border.all(color: RxColors.ink, width: 4),
-                    boxShadow: [BoxShadow(color: RxColors.flare.withAlpha(110), blurRadius: 20, offset: const Offset(0, 6))],
-                  ),
-                  child: const Center(child: Text('X', style: TextStyle(fontFamily: 'Anton', fontSize: 30, color: Colors.white, height: 1))),
-                ),
-              ),
-            ),
-          ),
-        ]),
+    final s = context.s;
+    final app = AppScope.of(context);
+    void open(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+    final own = [
+      for (final id in const ['domino', 'discs3', 'tawla', 'cards51'])
+        for (final g in app.games)
+          if (g.id == id && g.inApp) g,
+    ];
+    return Container(
+      decoration: const BoxDecoration(color: Color(0xFF0D1A2E), border: Border(top: BorderSide(color: Color(0xFF1E3150)))),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 72,
+          child: Row(children: [
+            _Tab(label: s.t('nav_home'), active: home, onTap: onHome, child: Icon(Icons.home_rounded, size: 31, color: home ? RxColors.flare2 : const Color(0xFFC3CFE2))),
+            _Tab(label: s.t('football'), onTap: () => open(const SportsScreen()), child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.asset(ballIcon, width: 40, height: 40))),
+            for (final g in own) _Tab(label: g.name(s.isAr), onTap: () => open(GameScreen(gameId: g.id)), child: GameGlyph(g.id, size: 40)),
+          ]),
+        ),
       ),
     );
   }
 }
 
 class _Tab extends StatelessWidget {
-  const _Tab({required this.icon, required this.label, required this.active, required this.onTap});
-  final IconData icon;
+  const _Tab({required this.label, required this.onTap, required this.child, this.active = false});
   final String label;
-  final bool active;
   final VoidCallback onTap;
-
+  final Widget child;
+  final bool active;
   @override
-  Widget build(BuildContext context) {
-    final c = active ? RxColors.bone : RxColors.muted;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          decoration: BoxDecoration(color: active ? RxColors.flare.withAlpha(40) : Colors.transparent, borderRadius: BorderRadius.circular(12)),
-          child: Icon(icon, color: active ? RxColors.flare : c, size: 23),
+  Widget build(BuildContext context) => Expanded(
+        child: Tap(
+          label: label,
+          onTap: onTap,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            SizedBox(width: 40, height: 40, child: Center(child: child)),
+            const SizedBox(height: 4),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(11.5, color: active ? RxColors.flare2 : const Color(0xFFC3CFE2), weight: FontWeight.w800)),
+          ]),
         ),
-        const SizedBox(height: 2),
-        Text(label, maxLines: 1, style: RxText.body(10.5, color: c, weight: active ? FontWeight.w800 : FontWeight.w600)),
-      ]),
-    );
-  }
+      );
 }

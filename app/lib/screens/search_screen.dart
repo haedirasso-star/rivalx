@@ -3,11 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import '../widgets/look.dart';
 import '../domino/domino_entry.dart';
 import 'challenge_screen.dart';
 
@@ -15,6 +17,7 @@ import 'challenge_screen.dart';
 /// match type and entry, or keeps the challenge open while this screen searches.
 Future<void> startChallenge(BuildContext context, {required String game, String? mode, required int stake}) async {
   final app = AppScope.read(context);
+  LastGame.save(game, mode ?? '', stake);
   final res = await app.rpc('challenge_quick', {'game': game, 'stake': stake, if (mode != null) 'mode': mode});
   await app.refreshProfile();
   if (!context.mounted) return;
@@ -36,7 +39,114 @@ Future<void> startChallenge(BuildContext context, {required String game, String?
   }
 }
 
-/// Accepts someone's open challenge from a list and goes straight to the game.
+/// The last game searched for, kept on the phone for the one-tap "play your last game".
+class LastGame {
+  LastGame(this.game, this.mode, this.stake);
+  final String game, mode;
+  final int stake;
+  static const _key = 'last_game_v1';
+
+  static Future<void> save(String game, String mode, int stake) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setStringList(_key, [game, mode, '$stake']);
+    } catch (_) {}
+  }
+
+  static Future<LastGame?> load() async {
+    try {
+      final v = (await SharedPreferences.getInstance()).getStringList(_key);
+      if (v == null || v.length != 3) return null;
+      return LastGame(v[0], v[1], int.parse(v[2]));
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Is the amount enough for this game, and is it in the wallet? Says so when not.
+bool checkStake(BuildContext context, int min, int stake) {
+  final s = context.s;
+  final String? why = stake < min
+      ? '${s.t('min_stake')} ${fmtIqd(min)} ${s.t('iqd_short')}'
+      : AppScope.read(context).coins < stake
+          ? s.t('not_enough')
+          : null;
+  if (why == null) return true;
+  HapticFeedback.heavyImpact();
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(why)));
+  return false;
+}
+
+/// The challenge request: who, what and how much, before any money is held.
+Future<bool> confirmChallenge(BuildContext context, Map<String, dynamic> c) async {
+  final app = AppScope.read(context);
+  final id = '${c['game']}';
+  final look = GameLook.of(id);
+  final g = app.game(id);
+  final stake = (c['stake'] as num? ?? 0).toInt();
+  final creator = '${(c['creator'] as Map?)?['username'] ?? ''}';
+  final modes = g?.modes.where((m) => m.id == c['mode']) ?? const [];
+  final ok = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: look.ground,
+    builder: (ctx) {
+      final s = ctx.s;
+      Widget row(String label, Widget value) => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(children: [Expanded(child: Text(label, style: RxText.body(15, weight: FontWeight.w600))), value]),
+          );
+      Widget side(String name, String avatar) => Expanded(
+            child: Column(children: [
+              Avatar(name: name, avatar: avatar, size: 66, ring: look.accent),
+              const SizedBox(height: 6),
+              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(15, weight: FontWeight.w900)),
+            ]),
+          );
+      return SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(s.t('req_title'), textAlign: TextAlign.center, style: RxText.display(28)),
+            const SizedBox(height: 16),
+            Row(children: [
+              side(creator, ''),
+              GameGlyph(id, size: 76),
+              side(app.username, app.avatar),
+            ]),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(22)),
+              child: Column(children: [
+                row(gameLabel(ctx, id), Text(modes.isEmpty ? '' : modes.first.name(s.isAr), style: RxText.body(15, weight: FontWeight.w800))),
+                if (stake > 0) ...[
+                  row(s.t('req_you_pay'), CoinAmount(stake, size: 18)),
+                  row(s.t('prize'), CoinAmount((c['prize'] as num? ?? 0).toInt(), size: 20, color: RxColors.gold)),
+                  row(s.t('req_after'), CoinAmount(app.coins - stake, size: 16)),
+                ] else
+                  row(s.t('entry'), Text(s.t('bets_free'), style: RxText.body(16, weight: FontWeight.w900))),
+              ]),
+            ),
+            if (stake > 0) ...[
+              const SizedBox(height: 12),
+              Text(s.t('req_note'), style: RxText.body(13, weight: FontWeight.w600)),
+            ],
+            const SizedBox(height: 16),
+            SolidButton(key: const ValueKey('req_ok'), label: s.t('req_ok'), color: look.accent, ink: look.ink, height: 60, fontSize: 19, onTap: () => Navigator.pop(ctx, true)),
+            const SizedBox(height: 8),
+            SolidButton(label: MaterialLocalizations.of(ctx).cancelButtonLabel, outlined: true, height: 50, onTap: () => Navigator.pop(ctx, false)),
+          ]),
+        ),
+      );
+    },
+  );
+  return ok == true;
+}
+
+/// Accepts someone's open challenge from a list (after showing the request) and goes straight
+/// to the game.
 Future<void> acceptChallenge(BuildContext context, Map<String, dynamic> c) async {
   final app = AppScope.read(context);
   final stake = (c['stake'] ?? 0) as int;
@@ -44,6 +154,7 @@ Future<void> acceptChallenge(BuildContext context, Map<String, dynamic> c) async
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('not_enough'))));
     return;
   }
+  if (!await confirmChallenge(context, c) || !context.mounted) return;
   try {
     HapticFeedback.mediumImpact();
     final res = await app.rpc('challenge_accept', {'id': c['id']});
@@ -176,13 +287,8 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     return PopScope(
       canPop: false,
       child: Scaffold(
+        backgroundColor: Colors.black,
         body: Stack(fit: StackFit.expand, children: [
-          if (g != null) Opacity(opacity: 0.35, child: NetImage(g.background)),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xCC0E0F11), RxColors.ink]),
-            ),
-          ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(RxSpace.xl),
@@ -190,13 +296,18 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                 const Spacer(),
                 Center(
                   child: SizedBox(
-                    width: 240,
-                    height: 240,
+                    width: 236,
+                    height: 236,
                     child: AnimatedBuilder(
                       animation: _radar,
                       builder: (_, __) => CustomPaint(
                         painter: _RadarPainter(_radar.value),
-                        child: Center(child: GameGlyph(widget.game, size: 84)),
+                        child: Center(
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            Directionality(textDirection: TextDirection.ltr, child: Text('$mm:$ss', style: RxText.mono(56).copyWith(height: 1.1))),
+                            Text(s.t('waiting_for'), style: RxText.body(13, color: RxColors.muted, weight: FontWeight.w700)),
+                          ]),
+                        ),
                       ),
                     ),
                   ),
@@ -214,8 +325,6 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                     const SizedBox(width: RxSpace.l),
                     _Stat(label: s.t('prize'), child: CoinAmount(prize, size: 16, color: RxColors.flare)),
                   ],
-                  const SizedBox(width: RxSpace.l),
-                  _Stat(label: s.t('waiting_for'), child: Text('$mm:$ss', style: RxText.mono(16))),
                 ]),
                 const SizedBox(height: RxSpace.l),
                 Text(s.t('searching_sub'), textAlign: TextAlign.center, style: RxText.body(13, color: RxColors.muted)),
@@ -271,35 +380,13 @@ class _RadarPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
-    final r = size.width / 2;
-    final ring = Paint()
+    final r = size.width / 2 - 8;
+    final line = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = RxColors.line;
-    for (final f in [0.45, 0.7, 0.95]) {
-      canvas.drawCircle(c, r * f, ring);
-    }
-    // three expanding pulses
-    for (var i = 0; i < 3; i++) {
-      final p = (t + i / 3) % 1.0;
-      canvas.drawCircle(
-        c,
-        r * (0.35 + 0.65 * p),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color = RxColors.flare.withAlpha(((1 - p) * 160).round()),
-      );
-    }
-    // sweeping beam
-    final sweep = Paint()
-      ..shader = SweepGradient(
-        startAngle: 0,
-        endAngle: math.pi / 2,
-        colors: [RxColors.flare.withAlpha(0), RxColors.flare.withAlpha(90)],
-        transform: GradientRotation(t * 2 * math.pi),
-      ).createShader(Rect.fromCircle(center: c, radius: r));
-    canvas.drawCircle(c, r * 0.95, sweep);
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(c, r, line..color = const Color(0x17FFFFFF));
+    canvas.drawArc(Rect.fromCircle(center: c, radius: r), t * 2 * math.pi, 1.15, false, line..color = Colors.white);
   }
 
   @override

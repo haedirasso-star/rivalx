@@ -28,12 +28,13 @@ class _RematchPanelState extends State<RematchPanel> {
   String _busy = '';
 
   static const _steps = [0, 1000, 2000, 5000, 10000, 25000, 50000, 100000];
+  int get _min => AppScope.read(context).game(widget.game)?.minStake ?? 1000;
 
   void _bump(int dir) {
     HapticFeedback.selectionClick();
-    final list = {..._steps, widget.stake}.toList()..sort();
+    final list = {..._steps, widget.stake}.where((x) => x == 0 || x >= _min).toList()..sort();
     final i = list.indexOf(_stake);
-    final j = (i == -1 ? 0 : i + dir).clamp(0, list.length - 1);
+    final j = (i == -1 ? (list.length > 1 ? 1 : 0) : i + dir).clamp(0, list.length - 1);
     setState(() => _stake = list[j]);
   }
 
@@ -63,6 +64,10 @@ class _RematchPanelState extends State<RematchPanel> {
     final app = AppScope.read(context);
     if (_stake > app.coins) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('not_enough'))));
+      return;
+    }
+    if (_stake != 0 && _stake < _min) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${context.s.t('min_stake')} ${fmtIqd(_min)} ${context.s.t('iqd_short')}')));
       return;
     }
     setState(() => _busy = fresh ? 'new' : 'same');

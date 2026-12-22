@@ -6,19 +6,21 @@ import '../core/games.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../domino/domino_entry.dart';
+import '../sports/sports_screen.dart';
 import '../tawla/tawla_entry.dart';
 import '../cards/cards_entry.dart';
 import '../discs/discs_entry.dart';
 import '../widgets/challenge_form.dart';
 import '../widgets/common.dart';
 import '../widgets/live.dart';
+import '../widgets/look.dart';
 import '../widgets/media.dart';
 import 'arena_screen.dart';
 import 'challenge_screen.dart';
 import 'search_screen.dart';
 
-/// One game: its background, what it is, how to join a challenge, the match types and
-/// entries, and the challenges open for it right now.
+/// One game in its own colours: art or video, match types, opponent, entry, and the
+/// challenges open for it right now.
 class GameScreen extends StatefulWidget {
   const GameScreen({super.key, required this.gameId});
   final String gameId;
@@ -57,23 +59,15 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _create(GameInfo g, {bool free = false}) async {
-    final app = AppScope.read(context);
-    final stake = free ? 0 : (_stake ?? 1000);
-    if (stake < 1 && !free) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('stake_type_hint'))));
-      return;
-    }
-    if (app.coins < stake) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('not_enough'))));
-      return;
-    }
+    final stake = free ? 0 : (_stake ?? g.minStake);
+    if (!free && !checkStake(context, g.minStake, stake)) return;
     HapticFeedback.mediumImpact();
     setState(() => _busy = true);
     try {
       final modes = g.modes;
       final mode = modes.isNotEmpty ? (_mode ?? modes.first.id) : null;
       final rival = _rival;
-      if (rival != null) {
+      if (rival != null && !free) {
         // a private match: only this player sees it and can accept, on the amount agreed
         final ch = await createPrivateChallenge(context, game: g.id, mode: mode, stake: stake, rival: rival);
         if (mounted && ch != null) {
@@ -90,6 +84,20 @@ class _GameScreenState extends State<GameScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  void _practice(GameInfo g, String? mode) {
+    final m = g.modes.where((x) => x.id == mode);
+    final target = m.isEmpty ? 1 : m.first.target;
+    if (g.id == 'tawla') {
+      openTawlaPractice(context, level: _level, target: target);
+    } else if (g.id == 'discs3') {
+      openDiscsPractice(context, level: _level, need: (mode ?? '').contains('bo3') ? 2 : 1);
+    } else if (g.id == 'cards51') {
+      openCardsPractice(context, variant: (mode ?? '').startsWith('kon') ? 'kon' : 'c51', need: (mode ?? '').contains('bo3') ? 2 : 1, level: _level);
+    } else {
+      openDominoPractice(context, level: _level, target: target, need: m.isEmpty ? 1 : m.first.need);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
@@ -97,180 +105,131 @@ class _GameScreenState extends State<GameScreen> {
     final app = AppScope.of(context);
     final g = app.game(widget.gameId);
     if (g == null) return Scaffold(appBar: AppBar(), body: const SizedBox());
+    final look = GameLook.of(g.id);
     final modes = g.modes;
     final mode = _mode ?? (modes.isNotEmpty ? modes.first.id : null);
-    final stake = _stake ?? 1000;
-    final steps = g.steps(ar);
-    final practice = g.practiceOnly;
+    final stake = _stake ?? g.minStake;
     final top = MediaQuery.of(context).padding.top;
-    // a game with a video plays it behind the whole page
-    final bgVideo = g.video.isNotEmpty;
+    final others = app.games.where((x) => x.inApp && x.id != g.id).toList();
+    const gap = SizedBox(height: 20);
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: look.ground,
       body: Stack(children: [
-        if (bgVideo) ...[
-          Positioned.fill(child: PromoVideo(url: g.video, fallback: g.background)),
-          const Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: [0, 0.35, 0.7, 1],
-                  colors: [Color(0x26000000), Color(0x66000000), Color(0xC7000000), Color(0xE6000000)],
-                ),
-              ),
-            ),
-          ),
-        ],
         RefreshIndicator(
           color: RxColors.flare,
           backgroundColor: RxColors.surface,
           onRefresh: _load,
           child: ListView(padding: EdgeInsets.zero, children: [
-            // Header: game background fading into the page
+            // the game's own video or art, melting into its colour
             SizedBox(
               height: 300 + top,
               child: Stack(fit: StackFit.expand, children: [
-                if (!bgVideo) DriftImage(url: g.background),
-                if (!bgVideo)
-                  const DecoratedBox(
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 30),
+                  child: g.video.isNotEmpty ? PromoVideo(url: g.video, fallback: g.background) : DriftImage(url: g.background),
+                ),
+                DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      stops: [0, 0.45, 1],
-                      colors: [Color(0x660E0F11), Color(0x330E0F11), RxColors.ink],
+                      stops: const [0, 0.25, 0.45, 0.88],
+                      colors: [const Color(0x66000000), look.ground.withAlpha(0), look.ground.withAlpha(0), look.ground],
                     ),
                   ),
                 ),
                 PositionedDirectional(
-                  start: RxSpace.l,
-                  end: RxSpace.l,
-                  bottom: RxSpace.l,
+                  start: 18,
+                  end: 18,
+                  bottom: 0,
                   child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    GameGlyph(g.id, size: 72),
+                    GameGlyph(g.id, size: 92),
                     const SizedBox(width: 14),
                     Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(g.name(ar), style: RxText.display(28)),
-                        if (modes.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(modes.map((m) => m.name(ar)).join('  ·  '),
-                              maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12, color: RxColors.muted)),
-                        ],
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                        Text(g.name(ar), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(32).copyWith(height: 1.15)),
+                        Text('${s.t('min_stake')} ${fmtIqd(g.minStake)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(13.5, weight: FontWeight.w600)),
                       ]),
+                    ),
+                    Tap(
+                      key: const ValueKey('rules'),
+                      onTap: () => showRules(context, g),
+                      child: Container(
+                        width: 60,
+                        height: 60,
+                        decoration: BoxDecoration(color: const Color(0x59081020), borderRadius: BorderRadius.circular(19), border: Border.all(color: const Color(0x66FFFFFF), width: 1.4)),
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          const Icon(Icons.info_rounded, size: 23, color: RxColors.bone),
+                          Text(s.t('how_word'), style: RxText.body(12, weight: FontWeight.w800)),
+                        ]),
+                      ),
                     ),
                   ]),
                 ),
               ]),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(RxSpace.l, RxSpace.s, RxSpace.l, 140),
+              padding: const EdgeInsets.fromLTRB(18, 22, 18, 170),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (g.description(ar).isNotEmpty) Text(g.description(ar), style: RxText.body(15, color: fade(RxColors.bone, 0.85))),
-                const SizedBox(height: RxSpace.xl),
                 if (modes.isNotEmpty) ...[
-                  SectionLabel(s.t('match_type')),
+                  _Label(s.t('match_type')),
                   Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final m in modes)
-                      _Pick(
-                        label: m.name(ar),
-                        sub: '${m.players} ${s.t('players_n')}',
-                        active: mode == m.id,
-                        onTap: () => setState(() => _mode = m.id),
-                      ),
+                    for (final m in modes) PickChip(label: m.name(ar), active: mode == m.id, onTap: () => setState(() => _mode = m.id)),
                   ]),
-                  const SizedBox(height: RxSpace.l),
+                  gap,
                 ],
-
-                if (!practice) ...[
-                  SectionLabel(s.t('entry')),
-                  Panel(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      // who: anyone waiting, or one player picked by name or ID
-                      Row(children: [
-                        Expanded(child: _Seg2(label: s.t('rival_any'), icon: Icons.shuffle_rounded, active: _rival == null, onTap: () => setState(() => _rival = null))),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _Seg2(
-                            label: s.t('rival_by_id'),
-                            icon: Icons.person_search_rounded,
-                            active: _rival != null,
-                            onTap: () async {
-                              final p = await pickPlayer(context);
-                              if (p != null && mounted) setState(() => _rival = p);
-                            },
-                          ),
-                        ),
-                      ]),
-                      if (_rival != null) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: fade(RxColors.flare, 0.10), border: Border.all(color: fade(RxColors.flare, 0.5))),
-                          child: Row(children: [
-                            Avatar(avatar: _rival!.avatar, name: _rival!.name, size: 38),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text(_rival!.name, style: RxText.body(15, weight: FontWeight.w800)),
-                                Directionality(textDirection: TextDirection.ltr, child: Text('ID ${_rival!.walletId}', style: RxText.mono(12, color: RxColors.muted))),
-                              ]),
-                            ),
-                            IconButton(onPressed: () => setState(() => _rival = null), icon: const Icon(Icons.close_rounded, color: RxColors.muted)),
-                          ]),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(s.t('private_hint'), style: RxText.body(12, color: RxColors.muted)),
-                      ],
-                      const SizedBox(height: RxSpace.l),
-                      StakeField(value: stake, onChanged: (v) => setState(() => _stake = v)),
-                      if (_rival == null) ...[
-                        const SizedBox(height: 8),
-                        Text(s.t('near_stake_hint'), style: RxText.body(12, color: RxColors.muted)),
-                      ],
-                    ]),
-                  ),
+                if (!g.practiceOnly) ...[
+                  _Label(s.t('who_rival')),
+                  RivalPicker(rival: _rival, onChanged: (p) => setState(() => _rival = p)),
+                  if (_rival != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(s.t('private_hint'), style: RxText.body(13, weight: FontWeight.w600))),
+                  gap,
+                  _Label(s.t('entry')),
+                  StakeField(value: stake, min: g.minStake, picks: g.stakes, onChanged: (v) => setState(() => _stake = v)),
+                  if (_rival == null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(s.t('near_stake_hint'), style: RxText.body(12.5, weight: FontWeight.w500))),
+                  if (!g.inApp) Padding(padding: const EdgeInsets.only(top: 8), child: Text(s.t('warning_false'), style: RxText.body(12.5, weight: FontWeight.w500))),
+                  gap,
                 ],
-
-                const SizedBox(height: RxSpace.xl),
-                if (g.inApp) ...[
-                  SectionLabel(s.t('dom_practice_title')),
-                  Panel(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Text(s.t('dom_practice_sub'), style: RxText.body(13, color: RxColors.muted)),
-                      const SizedBox(height: RxSpace.m),
-                      Wrap(spacing: 8, runSpacing: 8, children: [
-                        for (final l in const [0, 1, 2])
-                          _Pick(label: s.t('dom_level_$l'), active: _level == l, onTap: () => setState(() => _level = l)),
-                      ]),
-                      const SizedBox(height: RxSpace.m),
-                      RxButton(
-                        label: s.t('dom_play_free'),
-                        secondary: true,
-                        icon: Icons.smart_toy_outlined,
-                        onPressed: () {
-                          final m = modes.where((x) => x.id == mode);
-                          if (g.id == 'tawla') {
-                            openTawlaPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target);
-                          } else if (g.id == 'discs3') {
-                            openDiscsPractice(context, level: _level, need: (mode ?? '').contains('bo3') ? 2 : 1);
-                          } else if (g.id == 'cards51') {
-                            openCardsPractice(context, variant: (mode ?? '').startsWith('kon') ? 'kon' : 'c51', need: (mode ?? '').contains('bo3') ? 2 : 1, level: _level);
-                          } else {
-                            openDominoPractice(context, level: _level, target: m.isEmpty ? 1 : m.first.target, need: m.isEmpty ? 1 : m.first.need);
-                          }
+                if (_open.isNotEmpty) ...[
+                  _Label(s.t('open_for_game')),
+                  for (final c in _open)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: ChallengeTile(
+                        challenge: c,
+                        onTap: () async {
+                          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: c['id'] as String)));
+                          _load();
+                        },
+                        onAccept: () async {
+                          await acceptChallenge(context, c);
+                          if (mounted) _load();
                         },
                       ),
+                    ),
+                  gap,
+                ],
+                if (g.inApp) ...[
+                  _Label(s.t('dom_practice_title')),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(22)),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Row(children: [
+                        for (final l in const [0, 1, 2]) ...[
+                          if (l > 0) const SizedBox(width: 8),
+                          Expanded(child: PickChip(label: s.t('dom_level_$l'), expand: true, active: _level == l, onTap: () => setState(() => _level = l))),
+                        ],
+                      ]),
+                      const SizedBox(height: 10),
+                      SolidButton(label: s.t('dom_play_free'), outlined: true, height: 50, fontSize: 15.5, onTap: () => _practice(g, mode)),
                     ]),
                   ),
-                  const SizedBox(height: RxSpace.xl),
+                  gap,
                 ],
                 if (_live.isNotEmpty) ...[
-                  Row(children: [const LiveDot(size: 7), const SizedBox(width: 4), Text(s.t('live_now'), style: RxText.display(18))]),
-                  const SizedBox(height: RxSpace.s),
+                  Row(children: [const LiveDot(size: 7), const SizedBox(width: 6), Text(s.t('live_now'), style: RxText.display(20))]),
+                  const SizedBox(height: 10),
                   SizedBox(
                     height: 160,
                     child: ListView.separated(
@@ -280,88 +239,39 @@ class _GameScreenState extends State<GameScreen> {
                       itemBuilder: (_, i) => LiveMatchCard(match: _live[i], width: 240),
                     ),
                   ),
-                  const SizedBox(height: RxSpace.xl),
+                  gap,
                 ],
-                if (!practice) ...[
-                const SizedBox(height: RxSpace.xl),
-                SectionLabel(s.t('open_for_game')),
-                if (_open.isEmpty)
-                  Panel(child: Text(s.t('no_open'), style: RxText.body(14, color: RxColors.muted)))
-                else
-                  for (final c in _open)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: RxSpace.s),
-                      child: ChallengeTile(
-                        challenge: c,
-                        onTap: () async {
-                          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: c['id'] as String)));
-                          _load();
-                        },
-                      ),
-                    ),
-                ],
-                const SizedBox(height: RxSpace.xl),
-
-                if (steps.isNotEmpty) ...[
-                  const SizedBox(height: RxSpace.xl),
-                  SectionLabel(s.t('how_to_join')),
-                  Panel(
-                    child: Column(children: [
-                      for (var i = 0; i < steps.length; i++) ...[
-                        if (i > 0) const Divider(height: 22),
-                        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          SizedBox(width: 28, child: Text('${i + 1}', style: RxText.score(20, color: RxColors.flare))),
-                          const SizedBox(width: 8),
-                          Expanded(child: Text(steps[i], style: RxText.body(14))),
-                        ]),
-                      ],
-                    ]),
-                  ),
-                ],
-
-                const SizedBox(height: RxSpace.xl),
                 if (g.gallery.isNotEmpty) ...[
-                  SectionLabel(s.t('gallery')),
+                  _Label(s.t('gallery')),
                   SizedBox(
                     height: 120,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: g.gallery.length,
                       separatorBuilder: (_, __) => const SizedBox(width: 10),
-                      itemBuilder: (_, i) {
-                        final p = g.gallery[i];
-                        final cap = (ar ? p['caption_ar'] : p['caption_en'])?.isNotEmpty == true ? (ar ? p['caption_ar']! : p['caption_en']!) : (p['caption_ar'] ?? '');
-                        return GestureDetector(
-                          onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                            builder: (_) => GalleryViewer(start: i, items: [
-                              for (final q in g.gallery) StoryItem(url: q['url']!, caption: (ar ? q['caption_ar'] : q['caption_en'])?.isNotEmpty == true ? (ar ? q['caption_ar']! : q['caption_en']!) : (q['caption_ar'] ?? '')),
-                            ]),
-                          )),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: SizedBox(
-                              width: 180,
-                              child: Stack(fit: StackFit.expand, children: [
-                                NetImage(p['url']!),
-                                if (cap.isNotEmpty)
-                                  Align(
-                                    alignment: Alignment.bottomCenter,
-                                    child: Container(
-                                      width: double.infinity,
-                                      padding: const EdgeInsets.fromLTRB(10, 16, 10, 8),
-                                      decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xCC000000)])),
-                                      child: Text(cap, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12, weight: FontWeight.w800)),
-                                    ),
-                                  ),
-                              ]),
-                            ),
-                          ),
-                        );
-                      },
+                      itemBuilder: (_, i) => Tap(
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => GalleryViewer(start: i, items: [
+                            for (final q in g.gallery) StoryItem(url: q['url']!, caption: (ar ? q['caption_ar'] : q['caption_en'])?.isNotEmpty == true ? (ar ? q['caption_ar']! : q['caption_en']!) : (q['caption_ar'] ?? '')),
+                          ]),
+                        )),
+                        child: ClipRRect(borderRadius: BorderRadius.circular(18), child: SizedBox(width: 180, child: NetImage(g.gallery[i]['url']!))),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: RxSpace.xl),
+                  gap,
                 ],
+                // our other games and football, one tap away
+                _Label(s.t('other_games')),
+                Row(children: [
+                  _Other(
+                    label: s.t('football'),
+                    child: ClipRRect(borderRadius: BorderRadius.circular(17), child: Image.asset('assets/home/football_icon.jpg', width: 60, height: 60)),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SportsScreen())),
+                  ),
+                  for (final o in others)
+                    _Other(label: o.name(ar), child: GameGlyph(o.id, size: 60), onTap: () => Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => GameScreen(gameId: o.id)))),
+                ]),
               ]),
             ),
           ]),
@@ -369,54 +279,44 @@ class _GameScreenState extends State<GameScreen> {
         // Back button over the picture
         PositionedDirectional(
           top: top + 6,
-          start: 8,
-          child: Material(
-            color: const Color(0x990E0F11),
-            shape: const CircleBorder(),
-            child: IconButton(
-              icon: const BackButtonIcon(),
-              color: RxColors.bone,
-              onPressed: () => Navigator.of(context).maybePop(),
+          start: 12,
+          child: Tap(
+            label: MaterialLocalizations.of(context).backButtonTooltip,
+            onTap: () => Navigator.of(context).maybePop(),
+            child: Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(color: const Color(0x99081020), shape: BoxShape.circle, border: Border.all(color: const Color(0x4DFFFFFF))),
+              child: const IconTheme(data: IconThemeData(color: RxColors.bone, size: 22), child: BackButtonIcon()),
             ),
           ),
         ),
-        // free-only games played online (dice): one button, a person or the platform's player
-        if (practice && g.inApp && g.id == 'discs3')
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Container(
-              padding: EdgeInsets.fromLTRB(RxSpace.l, RxSpace.m, RxSpace.l, RxSpace.m + MediaQuery.of(context).padding.bottom),
-              decoration: const BoxDecoration(color: RxColors.ink, border: Border(top: BorderSide(color: RxColors.line))),
-              child: RxButton(key: const ValueKey('play_free'), label: s.t('play_free_online'), icon: Icons.sports_esports_rounded, loading: _busy, onPressed: () => _create(g, free: true)),
-            ),
-          ),
-        // Start button, always in reach
-        if (!practice)
+        // Start, always in reach
         Positioned(
           left: 0,
           right: 0,
           bottom: 0,
           child: Container(
-            padding: EdgeInsets.fromLTRB(RxSpace.l, RxSpace.m, RxSpace.l, RxSpace.m + MediaQuery.of(context).padding.bottom),
-            decoration: const BoxDecoration(color: RxColors.ink, border: Border(top: BorderSide(color: RxColors.line))),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(s.t('warning_false'), maxLines: 2, overflow: TextOverflow.ellipsis, style: RxText.body(11, color: RxColors.muted)),
-              const SizedBox(height: 8),
-              Row(children: [
-                // free games: no dinars, a person or (after a short wait) a platform player
-                if (const ['tawla', 'domino', 'cards51'].contains(g.id)) ...[
-                  SizedBox(
-                    width: 118,
-                    child: RxButton(key: const ValueKey('play_free'), label: s.t('play_free'), secondary: true, icon: Icons.sports_esports_rounded, onPressed: _busy ? null : () => _create(g, free: true)),
-                  ),
-                  const SizedBox(width: 10),
-                ],
+            padding: EdgeInsets.fromLTRB(18, 26, 18, 16 + MediaQuery.of(context).padding.bottom),
+            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0, 0.32], colors: [look.ground.withAlpha(0), look.ground])),
+            child: Row(children: [
+              // free games: no dinars, a person or (after a short wait) a platform player
+              if (g.inApp) ...[
+                SizedBox(width: 112, child: SolidButton(key: const ValueKey('play_free'), label: s.t('play_free'), outlined: true, height: 60, onTap: _busy ? null : () => _create(g, free: true))),
+                const SizedBox(width: 10),
+              ],
+              if (!g.practiceOnly)
                 Expanded(
-                  child: RxButton(label: _rival != null ? '${s.t('invite_send')} · ${fmtIqd(stake)}' : '${s.t('start_challenge')} · ${fmtIqd(stake)}', loading: _busy, onPressed: () => _create(g)),
+                  child: SolidButton(
+                    label: '${_rival != null ? s.t('invite_send') : s.t(g.inApp ? 'find_match' : 'start_challenge')}  ${fmtIqd(stake)}',
+                    color: look.accent,
+                    ink: look.ink,
+                    height: 60,
+                    fontSize: 18,
+                    loading: _busy,
+                    onTap: () => _create(g),
+                  ),
                 ),
-              ]),
             ]),
           ),
         ),
@@ -425,64 +325,64 @@ class _GameScreenState extends State<GameScreen> {
   }
 }
 
-class _Pick extends StatelessWidget {
-  const _Pick({required this.label, required this.active, required this.onTap, this.sub});
-  final String label;
-  final String? sub;
-  final bool active;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final color = active ? RxColors.ink : RxColors.bone;
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: active ? RxColors.bone : RxColors.surface,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: active ? RxColors.bone : RxColors.line),
+/// How the game is played: its description and numbered steps, on a paper-like sheet.
+Future<void> showRules(BuildContext context, GameInfo g) {
+  const ink = Color(0xFF22190F);
+  final s = context.s;
+  final steps = g.steps(s.isAr);
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: const Color(0xFFF7F0E0),
+    builder: (ctx) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              GameGlyph(g.id, size: 54),
+              const SizedBox(width: 12),
+              Expanded(child: Text('${s.t('how_play')} ${g.name(s.isAr)}', style: RxText.display(26, color: ink))),
+            ]),
+            const SizedBox(height: 14),
+            if (g.description(s.isAr).isNotEmpty) Text(g.description(s.isAr), style: RxText.body(14.5, color: ink, weight: FontWeight.w600)),
+            for (final (i, t) in steps.indexed)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SizedBox(width: 32, child: Text('${i + 1}', style: RxText.display(25, color: const Color(0xFFB83A10)).copyWith(height: 1.1))),
+                  Expanded(child: Text(t, style: RxText.body(15, color: ink, weight: FontWeight.w600))),
+                ]),
+              ),
+          ]),
         ),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(label, style: RxText.body(14, color: color, weight: FontWeight.w700)),
-          if (sub != null) Text(sub!, style: RxText.body(11, color: active ? fade(RxColors.ink, 0.6) : RxColors.muted)),
-        ]),
       ),
-    );
-  }
+    ),
+  );
 }
 
-class _Seg2 extends StatelessWidget {
-  const _Seg2({required this.label, required this.icon, required this.active, required this.onTap});
+class _Label extends StatelessWidget {
+  const _Label(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(text, style: RxText.body(15, weight: FontWeight.w800)));
+}
+
+class _Other extends StatelessWidget {
+  const _Other({required this.label, required this.child, required this.onTap});
   final String label;
-  final IconData icon;
-  final bool active;
+  final Widget child;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          color: active ? RxColors.bone : const Color(0x0DFFFFFF),
-          border: Border.all(color: active ? RxColors.bone : const Color(0x22FFFFFF)),
+  Widget build(BuildContext context) => Expanded(
+        child: Tap(
+          onTap: onTap,
+          child: Column(children: [
+            child,
+            const SizedBox(height: 5),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12.5, weight: FontWeight.w700)),
+          ]),
         ),
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icon, size: 18, color: active ? RxColors.ink : RxColors.bone),
-          const SizedBox(width: 6),
-          Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: RxText.body(13.5, color: active ? RxColors.ink : RxColors.bone, weight: FontWeight.w800))),
-        ]),
-      ),
-    );
-  }
+      );
 }

@@ -5,12 +5,12 @@ import 'package:flutter/material.dart';
 
 /// RivalX design tokens: a deep night base, warm flare for play and gold for UT.
 class RxColors {
-  static const ink = Color(0xFF0B0C10);
-  static const surface = Color(0xFF15171D);
-  static const surface2 = Color(0xFF1F222B);
-  static const line = Color(0xFF272B35);
-  static const bone = Color(0xFFF4F1EA);
-  static const muted = Color(0xFF8E94A0);
+  static const ink = Color(0xFF0A1322);
+  static const surface = Color(0xFF13223A);
+  static const surface2 = Color(0xFF1B2E4D);
+  static const line = Color(0xFF253C61);
+  static const bone = Color(0xFFF6F1E6);
+  static const muted = Color(0xFFA7B6CE);
   static const flare = Color(0xFFFF4A1C);
   static const flare2 = Color(0xFFFF8A3D);
   static const win = Color(0xFF34D17A);
@@ -74,7 +74,7 @@ ThemeData buildTheme() {
   final base = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
-    scaffoldBackgroundColor: Colors.black,
+    scaffoldBackgroundColor: RxColors.ink,
     colorScheme: const ColorScheme.dark(
       primary: RxColors.flare,
       onPrimary: RxColors.ink,

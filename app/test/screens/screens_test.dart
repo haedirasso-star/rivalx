@@ -17,7 +17,12 @@ import 'package:rivalx/domino/controller.dart';
 import 'package:rivalx/domino/table_screen.dart';
 import 'package:rivalx/widgets/rematch.dart';
 import 'package:rivalx/domino/sfx.dart';
+import 'package:rivalx/screens/arena_screen.dart';
+import 'package:rivalx/screens/bets_screen.dart';
+import 'package:rivalx/screens/game_screen.dart';
 import 'package:rivalx/screens/home_screen.dart';
+import 'package:rivalx/screens/search_screen.dart';
+import 'package:rivalx/screens/shell.dart';
 import 'package:rivalx/screens/profile_screen.dart';
 import 'package:rivalx/screens/wallet_screen.dart';
 import 'package:rivalx/screens/withdraw_screen.dart';
@@ -91,9 +96,20 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
     case 'challenge_list':
       return {
         'challenges': [
-          {'id': 'c1', 'game': 'tawla', 'mode': 'single', 'stake': 100, 'status': 'open', 'creator': 'Ali_Star', 'createdAt': _now},
-          {'id': 'c2', 'game': 'cards51', 'mode': 'kon_101', 'stake': 250, 'status': 'open', 'creator': 'Noor', 'createdAt': _now},
-          {'id': 'c3', 'game': 'domino', 'mode': 'to_101', 'stake': 50, 'status': 'open', 'creator': 'Mustafa', 'createdAt': _now},
+          {'id': 'c1', 'game': 'tawla', 'mode': 'single', 'stake': 1000, 'status': 'open', 'prize': 1900, 'creator': {'userId': 'u_Ali_Star', 'username': 'Ali_Star'}, 'createdAt': _now},
+          {'id': 'c2', 'game': 'cards51', 'mode': 'kon_101', 'stake': 5000, 'status': 'open', 'prize': 9500, 'creator': {'userId': 'u_Noor', 'username': 'Noor'}, 'createdAt': _now},
+          {'id': 'c3', 'game': 'domino', 'mode': 'to_101', 'stake': 2000, 'status': 'open', 'prize': 3800, 'creator': {'userId': 'u_Mustafa', 'username': 'Mustafa'}, 'createdAt': _now},
+        ]
+      };
+    case 'my_bets':
+      return {
+        'summary': {'played': 3, 'won': 2, 'lost': 1, 'staked': 11000, 'net': 400, 'active': 1},
+        'items': [
+          {'id': 'b1', 'game': 'domino', 'mode': 'to_101', 'stake': 1000, 'prize': 1900, 'status': 'resolved', 'result': 'won', 'net': 900, 'rival': 'Ali_Star', 'at': _now - 3600000},
+          {'id': 'b2', 'game': 'discs3', 'mode': 'single', 'stake': 5000, 'prize': 9500, 'status': 'resolved', 'result': 'lost', 'net': -5000, 'rival': 'Noor', 'at': _now - 7200000},
+          {'id': 'b3', 'game': 'tawla', 'mode': 'single', 'stake': 5000, 'prize': 9500, 'status': 'resolved', 'result': 'won', 'net': 4500, 'rival': 'Zaid', 'at': _now - 90000000},
+          {'id': 'b4', 'game': 'cards51', 'mode': 'c51_101', 'stake': 2000, 'prize': 3800, 'status': 'open', 'result': 'active', 'net': 0, 'rival': '', 'at': _now - 60000},
+          {'id': 'b5', 'game': 'domino', 'mode': 'round_1', 'stake': 1000, 'prize': 1900, 'status': 'cancelled', 'result': 'refunded', 'net': 0, 'rival': '', 'at': _now - 95000000},
         ]
       };
     case 'matches_live':
@@ -177,13 +193,10 @@ void main() {
     await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
     await run(t, 1500);
     await shoot(t, 'home');
-    // the other sections, swiped to
-    for (final (i, n) in [(1, 'home_ours'), (3, 'home_live')]) {
-      final tc = t.widget<TabBar>(find.byType(TabBar)).controller!;
-      tc.animateTo(i);
-      await run(t, 900);
-      await shoot(t, n);
-    }
+    await t.drag(find.byType(ListView).first, const Offset(0, -620));
+    await run(t, 900);
+    await shoot(t, 'home_games');
+    await t.pumpWidget(const SizedBox());
     await t.pumpWidget(host(const Scaffold(body: WalletScreen())));
     await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
     await run(t, 1500);
@@ -192,6 +205,49 @@ void main() {
     await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
     await run(t, 800);
     await shoot(t, 'account');
+    await t.pumpWidget(const SizedBox());
+    await run(t, 2000);
+    AppState.fakeServer = null;
+  });
+
+  testWidgets('shell, game pages, arena, request and my bets', (t) async {
+    AppState.fakeServer = fake;
+    t.view.physicalSize = const Size(1170, 2532);
+    t.view.devicePixelRatio = 3;
+    Future<void> page(Widget w, String name) async {
+      await t.pumpWidget(host(w));
+      // bundled pictures decode outside the test clock
+      for (var i = 0; i < 3; i++) {
+        await t.runAsync(() => Future.delayed(const Duration(milliseconds: 250)));
+        await run(t, 400);
+      }
+      await shoot(t, name);
+    }
+
+    await page(const Shell(), 'shell');
+    await t.pumpWidget(const SizedBox());
+    for (final id in ['domino', 'discs3', 'tawla', 'cards51', 'cs2']) {
+      await page(GameScreen(key: ValueKey(id), gameId: id), 'game_$id');
+      await t.pumpWidget(const SizedBox());
+    }
+    await page(const GameScreen(gameId: 'discs3'), 'game_discs3');
+    await t.tap(find.byKey(const ValueKey('rules')));
+    await run(t, 600);
+    await shoot(t, 'rules');
+    await t.pumpWidget(const SizedBox());
+    await page(const ArenaScreen(), 'arena');
+    await t.tap(find.text('اقبل').first);
+    await run(t, 600);
+    await shoot(t, 'request');
+    await t.pumpWidget(const SizedBox());
+    await page(const ArenaScreen(), 'arena');
+    await t.tap(find.text('تحدٍّ جديد'));
+    await run(t, 600);
+    await shoot(t, 'new_challenge');
+    await t.pumpWidget(const SizedBox());
+    await page(const BetsScreen(), 'bets');
+    await t.pumpWidget(const SizedBox());
+    await page(const SearchScreen(id: 'x', game: 'domino', stake: 1000), 'search');
     await t.pumpWidget(const SizedBox());
     await run(t, 2000);
     AppState.fakeServer = null;

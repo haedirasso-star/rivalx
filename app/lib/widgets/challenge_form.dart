@@ -7,13 +7,18 @@ import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import 'common.dart';
+import 'look.dart';
 
 /// The entry, typed by hand: any whole amount of dinars, with a few quick picks and the prize.
 class StakeField extends StatefulWidget {
-  const StakeField({super.key, required this.value, required this.onChanged, this.fee = 5});
+  const StakeField({super.key, required this.value, required this.onChanged, this.fee = 5, this.min = 1000, this.picks = const [1000, 5000, 10000, 25000, 50000]});
   final int value;
   final ValueChanged<int> onChanged;
   final int fee;
+
+  /// The game's lowest entry and its quick amounts.
+  final int min;
+  final List<int> picks;
   @override
   State<StakeField> createState() => _StakeFieldState();
 }
@@ -52,29 +57,20 @@ class _StakeFieldState extends State<StakeField> {
         decoration: InputDecoration(hintText: s.t('stake_type_hint'), suffixText: s.t('iqd_short')),
       ),
       const SizedBox(height: 8),
-      Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
-        for (final q in const [1000, 5000, 10000, 25000, 50000])
-          GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              widget.onChanged(q);
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                color: v == q ? fade(RxColors.flare, 0.18) : const Color(0x10FFFFFF),
-                border: Border.all(color: v == q ? RxColors.flare : const Color(0x22FFFFFF)),
-              ),
-              child: Text(fmtIqd(q), style: RxText.mono(13, color: v == q ? RxColors.flare : RxColors.bone)),
-            ),
-          ),
+      Row(children: [
+        for (final (i, q) in widget.picks.take(5).indexed) ...[
+          if (i > 0) const SizedBox(width: 7),
+          Expanded(child: PickChip(label: fmtIqd(q), expand: true, active: v == q, onTap: () => widget.onChanged(q))),
+        ],
       ]),
+      if (v < widget.min) ...[
+        const SizedBox(height: 8),
+        Text('${s.t('min_stake')} ${fmtIqd(widget.min)} ${s.t('iqd_short')}', style: RxText.body(13, color: RxColors.gold, weight: FontWeight.w800)),
+      ],
       const SizedBox(height: 12),
       Row(children: [
         Text('${s.t('prize')}  ', style: RxText.body(13, color: RxColors.muted)),
-        CoinAmount(prize, size: 16, color: RxColors.flare),
+        CoinAmount(prize, size: 17, color: RxColors.gold),
         const Spacer(),
         Text('${s.t('wd_balance')} ', style: RxText.body(12, color: RxColors.muted)),
         CoinAmount(app.coins, size: 13, color: v > app.coins ? RxColors.flare : RxColors.muted),

@@ -37,9 +37,12 @@ class GameInfo {
   List<String> steps(bool ar) => ((ar ? raw['steps_ar'] : raw['steps_en']) as List? ?? const []).whereType<String>().toList();
 
   List<int> get stakes {
-    final list = (raw['stakes'] as List? ?? const []).whereType<num>().map((n) => n.toInt()).where((n) => n > 0).toList();
-    return list.isEmpty ? const [50, 100, 250, 500, 1000] : list;
+    final list = (raw['stakes'] as List? ?? const []).whereType<num>().map((n) => n.toInt()).where((n) => n >= minStake).toList();
+    return list.isEmpty ? [minStake, minStake * 2, minStake * 5, minStake * 10, minStake * 20] : list;
   }
+
+  /// The lowest entry in dinars (the server refuses less).
+  int get minStake => (raw['min_stake'] as num?)?.toInt() ?? (id == 'discs3' ? 5000 : 1000);
 
   List<GameMode> get modes => (raw['modes'] as List? ?? const [])
       .whereType<Map>()
@@ -75,7 +78,6 @@ Map<String, dynamic> _builtin(String id, String ar, String en) => {
       'icon': '$_img$id/icon.png',
       'poster': '$_img$id/poster.jpg',
       'banner': '$_img$id/background.jpg',
-      'stakes': [50, 100, 250, 500, 1000],
     };
 
 final builtinGames = [

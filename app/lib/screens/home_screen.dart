@@ -38,10 +38,12 @@ class _HomeScreenState extends State<HomeScreen> {
   LastGame? _last;
   bool _replaying = false;
   Timer? _poll;
+  final _matches = HomeMatches();
 
   @override
   void initState() {
     super.initState();
+    _matches.start();
     Future.microtask(() {
       if (mounted) _load();
     });
@@ -56,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _poll?.cancel();
+    _matches.dispose();
     super.dispose();
   }
 
@@ -137,7 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: RefreshIndicator(
             color: RxColors.flare,
             backgroundColor: RxColors.surface,
-            onRefresh: _load,
+            onRefresh: () => Future.wait([_load(), _matches.load()]),
             child: ListView(padding: const EdgeInsets.fromLTRB(0, 14, 0, 120), children: [
               // football and our games, a story each
               Padding(
@@ -148,12 +151,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 ]),
               ),
               const SizedBox(height: 16),
-              Reveal(index: n++, child: _Hero(banners: app.banners, onGame: (id) => _push(GameScreen(gameId: id)), onSports: () => widget.onNavigate(2))),
+              Reveal(index: n++, child: _Hero(matches: _matches, banners: app.banners, onGame: (id) => _push(GameScreen(gameId: id)), onSports: () => widget.onNavigate(2))),
               const SizedBox(height: 14),
 
               // a match waiting for me comes before everything else
               for (final c in _mine.take(2))
                 Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: ChallengeTile(challenge: c, onTap: () => _push(ChallengeScreen(id: c['id'] as String)))),
+
+              // football: live and coming matches, then the channel
+              SportsStrip(matches: _matches, onAll: () => widget.onNavigate(2)),
+              const TotvLiveCard(),
 
               if (_mine.isEmpty && last != null && lastGame != null)
                 Padding(
@@ -205,9 +212,6 @@ class _HomeScreenState extends State<HomeScreen> {
               for (final g in own) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 14), child: _GameCard(game: g, onTap: () => _push(GameScreen(gameId: g.id)))),
               const SizedBox(height: 10),
 
-              // TOTV Live: appears and hides by itself (online settings + the channel's own switch)
-              const TotvLiveCard(),
-              const SportsStrip(),
 
               if (_live.isNotEmpty) ...[
                 Padding(
@@ -393,10 +397,11 @@ class _Shortcut extends StatelessWidget {
       );
 }
 
-/// The big picture: football, our games, then the banners from the dashboard; it moves on by
+/// The big picture: real matches (live, then the next ones), our games, then the banners from the dashboard; it moves on by
 /// itself and can be swiped.
 class _Hero extends StatefulWidget {
-  const _Hero({required this.banners, required this.onGame, required this.onSports});
+  const _Hero({required this.matches, required this.banners, required this.onGame, required this.onSports});
+  final HomeMatches matches;
   final List<Map<String, dynamic>> banners;
   final void Function(String game) onGame;
   final VoidCallback onSports;
@@ -427,11 +432,14 @@ class _HeroState extends State<_Hero> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: widget.matches, builder: (context, _) => _slides(context));
+
+  Widget _slides(BuildContext context) {
     final s = context.s;
     final app = AppScope.of(context);
+    final games = widget.matches.banner;
     final slides = <({Widget art, String title, String sub, String cta, VoidCallback? go})>[
-      (art: Image.asset(ballArt, fit: BoxFit.cover, alignment: const Alignment(-1, 0.3)), title: s.t('slide_ball'), sub: s.t('slide_ball_sub'), cta: s.t('watch_word'), go: widget.onSports),
+      if (games.isEmpty) (art: Image.asset(ballArt, fit: BoxFit.cover, alignment: const Alignment(-1, 0.3)), title: s.t('slide_ball'), sub: s.t('slide_ball_sub'), cta: s.t('watch_word'), go: widget.onSports),
       for (final id in const ['discs3', 'domino'])
         if (app.game(id)?.enabled ?? false)
           (art: DriftImage(url: app.game(id)!.background), title: s.t('slide_$id'), sub: s.t('slide_${id}_sub'), cta: s.t('play_word'), go: () => widget.onGame(id)),
@@ -444,7 +452,8 @@ class _HeroState extends State<_Hero> {
           go: '${b['link'] ?? ''}'.startsWith('game:') ? () => widget.onGame('${b['link']}'.substring(5)) : null,
         ),
     ];
-    _count = slides.length;
+    _count = games.length + slides.length;
+    if (_index >= _count) _index = 0;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: ClipRRect(
@@ -454,10 +463,11 @@ class _HeroState extends State<_Hero> {
           child: Stack(children: [
             PageView.builder(
               controller: _page,
-              itemCount: slides.length,
+              itemCount: _count,
               onPageChanged: (i) => setState(() => _index = i),
               itemBuilder: (_, i) {
-                final h = slides[i];
+                if (i < games.length) return MatchSlide(key: ValueKey('slide_${games[i].$1.id}'), m: games[i].$1, league: games[i].$2, active: i == _index);
+                final h = slides[i - games.length];
                 return GestureDetector(
                   onTap: h.go,
                   child: Stack(fit: StackFit.expand, children: [
@@ -488,7 +498,7 @@ class _HeroState extends State<_Hero> {
               bottom: 14,
               child: IgnorePointer(
                 child: Row(children: [
-                  for (var i = 0; i < slides.length; i++)
+                  for (var i = 0; i < _count; i++)
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 250),
                       margin: const EdgeInsetsDirectional.only(end: 6),

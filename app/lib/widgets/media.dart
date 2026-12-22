@@ -82,8 +82,11 @@ class _PromoVideoState extends State<PromoVideo> {
 
 /// A picture that slowly zooms and drifts (the "Ken Burns" effect), so still art feels alive.
 class DriftImage extends StatefulWidget {
-  const DriftImage({super.key, required this.url, this.seconds = 14});
+  const DriftImage({super.key, this.url = '', this.seconds = 14, this.child});
   final String url;
+
+  /// Moves this instead of the picture at [url].
+  final Widget? child;
   final int seconds;
   @override
   State<DriftImage> createState() => _DriftImageState();
@@ -105,7 +108,7 @@ class _DriftImageState extends State<DriftImage> with SingleTickerProviderStateM
             final t = Curves.easeInOut.transform(_a.value);
             return Transform.scale(scale: 1.06 + t * 0.1, alignment: Alignment(-0.3 + t * 0.6, -0.2 + t * 0.3), child: ch);
           },
-          child: NetImage(widget.url),
+          child: widget.child ?? NetImage(widget.url),
         ),
       );
 }

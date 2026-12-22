@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
+import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/remote.dart';
 import '../core/theme.dart';
+import 'channel_video.dart';
 import 'common.dart';
 import 'media.dart';
 
@@ -50,6 +52,9 @@ class _TotvLiveCardState extends State<TotvLiveCard> with WidgetsBindingObserver
   }
 
   Future<void> _poll() async {
+    Future.microtask(() {
+      if (mounted) ChannelVideo.instance.refresh(AppScope.read(context));
+    });
     if (_cfg['show'] != true || !_url.startsWith('https://')) {
       if (mounted && _state != null) setState(() => _state = null);
       return;
@@ -80,10 +85,24 @@ class _TotvLiveCardState extends State<TotvLiveCard> with WidgetsBindingObserver
   @override
   Widget build(BuildContext context) {
     final st = _state;
+    final name = '${_cfg['name'] ?? 'TOTV Live'}';
+    final live = st != null && st['visible'] == true && st['on_air'] == true;
+    // nothing on air: the channel plays its own video
+    if (!live) {
+      return ListenableBuilder(
+        listenable: ChannelVideo.instance,
+        builder: (context, _) => ChannelVideo.instance.on
+            ? Padding(padding: const EdgeInsets.fromLTRB(RxSpace.l, 0, RxSpace.l, RxSpace.xl), child: ChannelVideoCard(name: name))
+            : _card(context, st, name),
+      );
+    }
+    return _card(context, st, name);
+  }
+
+  Widget _card(BuildContext context, Map<String, dynamic>? st, String name) {
     if (st == null || st['visible'] != true) return const SizedBox.shrink();
     final s = context.s;
     final onAir = st['on_air'] == true;
-    final name = '${_cfg['name'] ?? 'TOTV Live'}';
     final title = '${st['title'] ?? ''}'.trim();
     final poster = '${st['poster'] ?? _cfg['poster'] ?? ''}'.trim();
     return Padding(
@@ -186,6 +205,11 @@ class _TotvLivePlayerState extends State<TotvLivePlayer> {
       _stuck = 0;
       _hideSoon();
     } catch (_) {
+      if (mounted && ChannelVideo.instance.ready) {
+        // the broadcast does not answer: the channel's own video instead of a black screen
+        unawaited(Navigator.of(context).pushReplacement(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const ChannelVideoPage())));
+        return;
+      }
       if (mounted) setState(() => _failed = true);
     }
     if (mounted) setState(() {});

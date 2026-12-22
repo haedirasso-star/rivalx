@@ -9,7 +9,7 @@ import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../screens/buy_screen.dart';
 import '../widgets/common.dart';
-import '../widgets/media.dart' show LiveDot;
+import '../widgets/media.dart' show DriftImage, LiveDot;
 import 'odds.dart';
 import 'sports_data.dart';
 
@@ -1248,114 +1248,225 @@ class _StandingsScreenState extends State<StandingsScreen> {
   }
 }
 
-/// The home page strip: matches live now or today, with a link to the full section.
-class SportsStrip extends StatefulWidget {
-  const SportsStrip({super.key});
-  @override
-  State<SportsStrip> createState() => _SportsStripState();
-}
-
-class _SportsStripState extends State<SportsStrip> {
-  List<Match> _list = [];
-  Map<String, dynamic> _leagues = const {};
+/// The matches the home page shows: being played now, then the next ones to come.
+class HomeMatches extends ChangeNotifier {
+  List<(Match, Map<String, dynamic>)> list = const [];
+  bool loaded = false;
   Timer? _t;
+  bool _closed = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-    _t = Timer.periodic(const Duration(seconds: 60), (_) => _load());
+  void start() {
+    load();
+    _t ??= Timer.periodic(const Duration(seconds: 30), (_) => load());
   }
 
   @override
   void dispose() {
+    _closed = true;
     _t?.cancel();
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> load() async {
     try {
       final d = await SportsData.matches();
       final live = await SportsData.live();
-      final today = _day(DateTime.now());
+      final leagues = ((d['leagues'] ?? const {}) as Map).cast<String, dynamic>();
       final all = ((d['matches'] ?? const []) as List).cast<Map>().map((m) => Match(m.cast<String, dynamic>())).toList();
       for (final m in all) {
         m.liveRec = SportsData.liveOf(m, live);
       }
-      final pick = all.where((m) => m.isLive || _day(m.time) == today).toList()
-        ..sort((a, b) => (a.isLive == b.isLive) ? a.ts.compareTo(b.ts) : (a.isLive ? -1 : 1));
-      if (!mounted) return;
-      setState(() {
-        _list = pick.take(12).toList();
-        _leagues = ((d['leagues'] ?? const {}) as Map).cast<String, dynamic>();
-      });
-    } catch (_) {}
+      list = [for (final m in pick(all, DateTime.now())) (m, (leagues['${m.league}'] as Map?)?.cast<String, dynamic>() ?? const {})];
+    } catch (_) {
+      // keep what is shown
+    }
+    loaded = true;
+    if (!_closed) notifyListeners();
   }
+
+  /// Live first, then what has not been played yet, soonest first. Never a finished match.
+  static List<Match> pick(List<Match> all, DateTime now) {
+    final live = all.where((m) => m.isLive).toList();
+    final next = all.where((m) => !m.isLive && !m.isDone && !const {'PST', 'CANC', 'ABD'}.contains(m.state) && m.time.isAfter(now.subtract(const Duration(minutes: 10)))).toList()
+      ..sort((a, b) => a.ts.compareTo(b.ts));
+    return [...live, ...next].take(15).toList();
+  }
+
+  /// The moving banner: live matches, then the big ones coming up (filled with others when few).
+  List<(Match, Map<String, dynamic>)> get banner {
+    final live = list.where((x) => x.$1.isLive);
+    final next = list.where((x) => !x.$1.isLive);
+    final big = [...next.where((x) => x.$1.raw['imp'] == true), ...next.where((x) => x.$1.raw['imp'] != true)];
+    final out = [...live, ...big].take(5).toList();
+    out.sort((a, b) => a.$1.isLive == b.$1.isLive ? a.$1.ts.compareTo(b.$1.ts) : (a.$1.isLive ? -1 : 1));
+    return out;
+  }
+}
+
+String _whenWord(BuildContext context, DateTime at) {
+  final s = context.s;
+  final days = _day(at).difference(_day(DateTime.now())).inHours / 24;
+  final n = days.round();
+  if (n <= 0) return s.t('mx_today');
+  if (n == 1) return s.t('mx_tomorrow');
+  if (n == 2) return s.t('mx_after2');
+  return '${s.t('mx_in')} $n ${s.t('mx_days')}';
+}
+
+/// One match in the home banner: both teams face to face over the stadium, with the real
+/// kick-off time and a running clock, or the score while it is being played.
+class MatchSlide extends StatelessWidget {
+  const MatchSlide({super.key, required this.m, required this.league, required this.active});
+  final Match m;
+  final Map<String, dynamic> league;
+
+  /// On screen now: the teams come in from the sides.
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
     final s = context.s;
+    final live = m.isLive;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    Widget side(Map<String, dynamic> t, bool first) => Expanded(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: active ? 1 : 0),
+            duration: const Duration(milliseconds: 650),
+            curve: Curves.easeOutBack,
+            builder: (_, v, ch) => Opacity(
+              opacity: v.clamp(0.0, 1.0),
+              child: Transform.translate(offset: Offset((1 - v) * 70 * ((first == rtl) ? 1 : -1), 0), child: ch),
+            ),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _Logo(t['logo'], size: 68),
+              const SizedBox(height: 8),
+              Text(Match.team(t), maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: _b(16, color: Colors.white, weight: FontWeight.w800)),
+            ]),
+          ),
+        );
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MatchCenter(m: m, league: league))),
+        child: Stack(fit: StackFit.expand, children: [
+          DriftImage(seconds: 12, child: Image.asset('assets/home/matchday.jpg', fit: BoxFit.cover)),
+          const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0, .4, 1], colors: [Color(0x8C000000), Color(0x1F000000), Color(0xC7000000)]))),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
+            child: Column(children: [
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                if (live) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                    decoration: BoxDecoration(color: _live, borderRadius: BorderRadius.circular(8)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), const SizedBox(width: 5), Text(s.t('live_now'), style: _b(12, color: Colors.white, weight: FontWeight.w800))]),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Flexible(child: Text('${league['ar'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(13.5, color: Colors.white, weight: FontWeight.w700))),
+              ]),
+              Expanded(
+                child: Row(children: [
+                  side(m.home, true),
+                  SizedBox(
+                    width: 118,
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      if (live && m.scoreH != null) ...[
+                        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Text('${m.scoreH}', style: _s(38, color: Colors.white)),
+                          Padding(padding: const EdgeInsets.symmetric(horizontal: 9), child: Text('-', style: _s(28, color: Colors.white70))),
+                          Text('${m.scoreA}', style: _s(38, color: Colors.white)),
+                        ]),
+                        const SizedBox(height: 4),
+                        Text(m.halftime ? s.t('sp_ht') : (m.clock.isEmpty ? m.minute : m.clock), style: _b(14, color: Colors.white, weight: FontWeight.w800)),
+                      ] else ...[
+                        Text(_hhmm(m.time), style: _s(32, color: Colors.white)),
+                        const SizedBox(height: 4),
+                        Text('${m.time.day}/${m.time.month}', style: _b(13.5, color: Colors.white, weight: FontWeight.w700)),
+                      ],
+                    ]),
+                  ),
+                  side(m.away, false),
+                ]),
+              ),
+              if (!live)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                  decoration: BoxDecoration(color: const Color(0x8C000000), borderRadius: BorderRadius.circular(10)),
+                  child: m.time.difference(DateTime.now()).inHours < 24 && m.time.isAfter(DateTime.now())
+                      ? _Countdown(m.time, color: Colors.white)
+                      : Text(_whenWord(context, m.time), style: _b(13, color: Colors.white, weight: FontWeight.w800)),
+                ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The home page's football row: matches being played now and the ones to come.
+class SportsStrip extends StatelessWidget {
+  const SportsStrip({super.key, required this.matches, required this.onAll});
+  final HomeMatches matches;
+  final VoidCallback onAll;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: matches, builder: (context, _) => _row(context));
+
+  Widget _row(BuildContext context) {
+    final s = context.s;
+    final list = matches.list;
+    final anyLive = list.any((x) => x.$1.isLive);
     return Padding(
-      padding: const EdgeInsets.only(bottom: RxSpace.xl),
+      padding: const EdgeInsets.only(bottom: 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: RxSpace.l),
+          padding: const EdgeInsetsDirectional.only(start: 16, end: 8),
           child: Row(children: [
-            const Text('⚽', style: TextStyle(fontSize: 18)),
-            const SizedBox(width: 6),
-            Expanded(child: Text(s.t('sp_title'), style: _disp(18))),
-            TextButton(
-              key: const ValueKey('sports_all'),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SportsScreen())),
-              child: Text(s.t('see_all'), style: _b(13, color: _blue, weight: FontWeight.w800)),
-            ),
+            if (anyLive) ...[const LiveDot(size: 8), const SizedBox(width: 6)],
+            Expanded(child: Text(s.t('mx_matches'), style: _disp(22))),
+            TextButton(key: const ValueKey('sports_all'), onPressed: onAll, child: Text(s.t('see_all'), style: _b(14, color: _blue, weight: FontWeight.w800))),
           ]),
         ),
-        if (_list.isEmpty)
+        if (list.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: RxSpace.l),
-            child: GestureDetector(
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SportsScreen())),
-              child: _Card(child: Text(s.t('sp_open_section'), style: _b(13.5, color: _muted))),
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: GestureDetector(onTap: onAll, child: _Card(child: Text(s.t(matches.loaded ? 'mx_none' : 'mx_matches'), style: _b(13.5, color: _muted)))),
           )
         else
           SizedBox(
-            height: 112,
+            height: 124,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: RxSpace.l),
-              itemCount: _list.length,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: list.length,
               separatorBuilder: (_, __) => const SizedBox(width: 10),
               itemBuilder: (_, i) {
-                final m = _list[i];
-                final lg = (_leagues['${m.league}'] as Map?)?.cast<String, dynamic>() ?? const {};
+                final (m, lg) = list[i];
                 final live = m.isLive;
                 return GestureDetector(
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MatchCenter(m: m, league: lg))),
                   child: Container(
-                    width: 210,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(18),
-                      color: _card,
-                      border: Border.all(color: live ? fade(_blue, 0.6) : _line),
-                    ),
+                    width: 232,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: _card, border: Border.all(color: live ? fade(_live, 0.7) : _card)),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       Row(children: [
-                        if (live) ...[const LiveDot(size: 5), const SizedBox(width: 4)],
-                        Expanded(child: Text('${lg['ar'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(11, color: live ? _blue : _muted))),
-                        Text(live ? (m.clock.isEmpty ? s.t('live_now') : m.clock) : _hhmm(m.time), style: _m(11, color: live ? _blue : _muted)),
+                        if (live) ...[const LiveDot(size: 6), const SizedBox(width: 5)],
+                        Expanded(child: Text('${lg['ar'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(12, color: _muted))),
+                        const SizedBox(width: 6),
+                        Text(live ? (m.clock.isEmpty ? s.t('live_now') : m.clock) : '${_whenWord(context, m.time)} ${_hhmm(m.time)}', style: _b(12, color: live ? _live : _blue, weight: FontWeight.w800)),
                       ]),
                       const Spacer(),
                       for (final t in [(m.home, m.scoreH), (m.away, m.scoreA)])
                         Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          padding: const EdgeInsets.symmetric(vertical: 3),
                           child: Row(children: [
-                            _Logo(t.$1['logo'], size: 20),
-                            const SizedBox(width: 6),
-                            Expanded(child: Text(Match.team(t.$1), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(12.5, weight: FontWeight.w700))),
-                            if (t.$2 != null && (live || m.isDone)) Text('${t.$2}', style: _s(15, color: live ? _blue : _text)),
+                            _Logo(t.$1['logo'], size: 24),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text(Match.team(t.$1), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(14, weight: FontWeight.w700))),
+                            if (t.$2 != null && live) Text('${t.$2}', style: _s(17, color: _live)),
                           ]),
                         ),
                     ]),

@@ -65,6 +65,9 @@ jobs:
       - name: Bank (fixed UT supply, mint, roles, control panel, content)
         working-directory: server/modules
         run: node test/bank.mjs
+      - name: Channel video (upload in parts, play, replace, remove)
+        working-directory: server/modules
+        run: node test/channel.mjs
       - name: Dashboard staff (separate from players, setup code, invites, lockout)
         working-directory: server/modules
         run: node test/staff.mjs

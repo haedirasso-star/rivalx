@@ -139,9 +139,9 @@ ThemeData buildTheme() {
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleTextStyle: RxText.display(19),
-      iconTheme: const IconThemeData(color: RxColors.bone),
+      iconTheme: IconThemeData(color: RxColors.bone),
     ),
-    dividerTheme: const DividerThemeData(color: RxColors.line, thickness: 1, space: 1),
+    dividerTheme: DividerThemeData(color: RxColors.line, thickness: 1, space: 1),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: RxColors.surface2,
       contentTextStyle: RxText.body(14),
@@ -157,9 +157,9 @@ ThemeData buildTheme() {
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: RxColors.flare, width: 1.4)),
     ),
-    bottomSheetTheme: const BottomSheetThemeData(
+    bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: RxColors.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
       showDragHandle: true,
       dragHandleColor: RxColors.tint(0x55),
     ),

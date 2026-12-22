@@ -482,7 +482,7 @@ class _WalletCard extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(22),
-          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [RxColors.surface2, RxColors.surface]),
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [RxColors.surface2, RxColors.surface]),
           border: Border.all(color: RxColors.tint(0x22)),
         ),
         child: Row(children: [

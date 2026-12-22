@@ -17,6 +17,11 @@ var ST_LOCK_MS = 15 * 60 * 1000;
 var ST_RECOVERY_HASH = '3b81da5f19e85c12d502d06cdd091785556020fbf1a373722a09448a9a0662f3';
 var ST_OWNER_EMAIL = 'haedirasso@gmail.com';
 
+// Dashboard passwords: 8 to 64 characters, no spaces (kept simple; 5 wrong tries lock for 15 minutes)
+function stPasswordOk(p: string): boolean {
+  return p.length >= 8 && p.length <= 64 && !/\s/.test(p);
+}
+
 function stEmail(raw: string): string {
   var e = String(raw || '').replace(/\s/g, '').toLowerCase();
   if (!axEmailOk(e)) throw rxError(ERR.INVALID, 'bad email');
@@ -96,7 +101,7 @@ function stRecover(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunti
   var used = nk.storageRead([{ collection: ST_COLLECTION, key: '_recovery', userId: RX.SYSTEM_USER }]);
   var list: string[] = used.length ? used[0].value.used || [] : [];
   if (rxIndexOf(list, h) !== -1) return false; // each recovery code works once
-  if (!axStrongPassword(password)) throw rxError(ERR.INVALID, 'weak_password');
+  if (!stPasswordOk(password)) throw rxError(ERR.INVALID, 'weak_password');
   list.push(h);
   nk.storageWrite([{ collection: ST_COLLECTION, key: '_recovery', userId: RX.SYSTEM_USER, value: { used: list }, version: used.length ? used[0].version : '*', permissionRead: 0, permissionWrite: 0 }]);
   var rec = stRead(nk, email);
@@ -143,7 +148,7 @@ function stBeforeCustom(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   if (recovered) {
     // the owner's recovery code: new password set above
   } else if (code) {
-    if (!axStrongPassword(password)) throw rxError(ERR.INVALID, 'weak_password');
+    if (!stPasswordOk(password)) throw rxError(ERR.INVALID, 'weak_password');
     var setupHash = String((ctx.env && ctx.env['RIVALX_SETUP_HASH']) || '').toLowerCase();
     var ownerEmail = String((ctx.env && ctx.env['RIVALX_OWNER_EMAIL']) || '').replace(/\s/g, '').toLowerCase();
     if (rec && !rec.value.disabled && rec.value.inviteHash && rec.value.inviteExp > now && stCodeHash(nk, email, code) === rec.value.inviteHash) {

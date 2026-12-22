@@ -124,7 +124,7 @@
     <div class="field hide" id="fCode"><label>رمز الإعداد أو الدعوة</label><input id="lCode" class="ltr" autocomplete="one-time-code" placeholder="XXXX-XXXX"></div>
     <div class="field"><label id="lPassLbl">كلمة المرور</label><input id="lPass" type="password" class="ltr" autocomplete="current-password"></div>
     <div class="field hide" id="fPass2"><label>تأكيد كلمة المرور</label><input id="lPass2" type="password" class="ltr" autocomplete="new-password">
-      <span class="muted" style="font-size:12px">8 أحرف على الأقل، فيها حرف كبير وصغير ورقم ورمز.</span></div>
+      <span class="muted" style="font-size:12px">8 أحرف أو أكثر.</span></div>
     <details style="margin-bottom:12px"><summary class="muted" style="cursor:pointer;font-size:13px">إعدادات الخادم</summary>
       <div class="field" style="margin-top:10px"><label>عنوان الخادم</label><input id="lServer" class="ltr" placeholder="https://..."></div>
       <div class="field"><label>مفتاح الخادم</label><input id="lKey" class="ltr"></div></details>
@@ -239,9 +239,9 @@ function setFirst(on) {
   $('#lBtn').textContent = on ? 'تفعيل الحساب والدخول' : 'دخول';
   $('#lFirst').textContent = on ? 'لديّ كلمة مرور، رجوع للدخول' : 'أول دخول؟ لديّ رمز إعداد أو دعوة';
 }
-const strong = (p) => p.length >= 8 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p) && /[^A-Za-z0-9]/.test(p);
+const strong = (p) => p.length >= 8 && !/\s/.test(p);
 function authError(m) {
-  if (m.includes('weak_password')) return 'كلمة المرور ضعيفة: 8 أحرف على الأقل مع حرف كبير وصغير ورقم ورمز';
+  if (m.includes('weak_password')) return 'كلمة المرور قصيرة: 8 أحرف أو أكثر بدون مسافات';
   if (m.includes('wrong code')) return 'الرمز غير صحيح أو انتهت صلاحيته';
   if (m.includes('wrong email or password')) return 'البريد أو كلمة المرور غير صحيحة';
   if (m.includes('too many attempts')) return 'محاولات خاطئة كثيرة. انتظر 15 دقيقة';
@@ -255,7 +255,7 @@ async function login() {
   if (!email || !pass) return;
   const vars = { password: pass };
   if (first) {
-    if (!strong(pass)) return toast('كلمة المرور ضعيفة: 8 أحرف على الأقل مع حرف كبير وصغير ورقم ورمز', true);
+    if (!strong(pass)) return toast('كلمة المرور قصيرة: 8 أحرف أو أكثر بدون مسافات', true);
     if (pass !== $('#lPass2').value) return toast('كلمتا المرور غير متطابقتين', true);
     vars.code = $('#lCode').value.trim();
     if (!vars.code) return toast('اكتب الرمز', true);

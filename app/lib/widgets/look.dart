@@ -74,9 +74,9 @@ class SolidButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: outlined ? RxColors.tint(0x1A) : color,
+              color: outlined ? RxColors.surface2 : color,
               borderRadius: BorderRadius.circular(14),
-              border: outlined ? Border.all(color: RxColors.tint(0x55), width: 1.4) : null,
+              border: outlined ? Border.all(color: RxColors.line) : null,
             ),
             child: loading
                 ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: outlined ? RxColors.bone : ink))
@@ -100,9 +100,9 @@ class PickChip extends StatelessWidget {
           height: 42,
           padding: EdgeInsets.symmetric(horizontal: expand ? 4 : 15),
           decoration: BoxDecoration(
-            color: active ? RxColors.bone : RxColors.tint(0x17),
+            color: active ? RxColors.bone : RxColors.surface2,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: active ? RxColors.bone : RxColors.tint(0x3D), width: 1.4),
+            border: Border.all(color: active ? RxColors.bone : RxColors.line),
           ),
           child: Center(
             widthFactor: expand ? null : 1,

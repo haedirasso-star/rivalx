@@ -117,7 +117,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               borderRadius: BorderRadius.circular(24),
               color: RxColors.surface,
               border: Border.all(color: RxColors.tint(0x14)),
-              boxShadow: rxCardShadow,
             ),
             padding: const EdgeInsets.all(18),
             child: Column(children: [

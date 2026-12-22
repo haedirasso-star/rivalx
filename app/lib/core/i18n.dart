@@ -755,8 +755,8 @@ class Strings {
       'r_correction': 'تصحيح',
     },
     'en': {
-      'mb_plus': 'More',
-      'mb_minus': 'Less',
+      'mb_plus': 'Plus',
+      'mb_minus': 'Minus',
       'night': 'Night mode',
       'night_on': 'Black',
       'night_off': 'White',

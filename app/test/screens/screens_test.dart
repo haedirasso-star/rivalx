@@ -227,6 +227,19 @@ void main() {
     }
 
     await page(const Shell(), 'shell');
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    SportsData.seed({
+      'leagues': {
+        'l1': {'ar': 'الدوري الإنجليزي الممتاز'},
+        'l2': {'ar': 'الدوري الإسباني'},
+      },
+      'matches': [
+        {'id': 1, 'lg': 'l1', 'ts': now - 3000, 'st': '2H', 'min': 61, 'gh': 2, 'ga': 1, 'h': {'ar': 'ليفربول'}, 'a': {'ar': 'تشيلسي'}},
+        {'id': 2, 'lg': 'l1', 'ts': now + 5400, 'st': 'NS', 'h': {'ar': 'أرسنال'}, 'a': {'ar': 'توتنهام'}},
+        {'id': 3, 'lg': 'l2', 'ts': now + 7200, 'st': 'NS', 'h': {'ar': 'برشلونة'}, 'a': {'ar': 'فالنسيا'}},
+        {'id': 4, 'lg': 'l2', 'ts': now - 9000, 'st': 'FT', 'gh': 0, 'ga': 0, 'h': {'ar': 'إشبيلية'}, 'a': {'ar': 'بيتيس'}},
+      ],
+    });
     await t.tap(find.text('كرة القدم').last);
     await run(t, 600);
     await shoot(t, 'football');

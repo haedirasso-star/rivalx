@@ -591,8 +591,9 @@ class _Logo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final u = SportsData.url('${path ?? ''}');
-    if (u.isEmpty) return SizedBox(width: size, height: size);
-    return Image.network(u, width: size, height: size, fit: BoxFit.contain, errorBuilder: (_, __, ___) => SizedBox(width: size, height: size));
+    final none = Icon(Icons.shield_rounded, size: size, color: const Color(0xFF7A828C));
+    if (u.isEmpty) return none;
+    return Image.network(u, width: size, height: size, fit: BoxFit.contain, errorBuilder: (_, __, ___) => none);
   }
 }
 

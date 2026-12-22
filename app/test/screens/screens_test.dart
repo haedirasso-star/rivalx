@@ -18,6 +18,7 @@ import 'package:rivalx/domino/controller.dart';
 import 'package:rivalx/domino/table_screen.dart';
 import 'package:rivalx/widgets/rematch.dart';
 import 'package:rivalx/domino/sfx.dart';
+import 'package:rivalx/main.dart' show RivalXApp;
 import 'package:rivalx/screens/arena_screen.dart';
 import 'package:rivalx/screens/bets_screen.dart';
 import 'package:rivalx/screens/game_screen.dart';
@@ -273,6 +274,25 @@ void main() {
     await page(const Scaffold(body: WalletScreen()), 'white_wallet');
     await t.pumpWidget(const SizedBox());
     await page(const ArenaScreen(), 'white_arena');
+    await t.pumpWidget(const SizedBox());
+    RxColors.dark = true;
+    // the switch in the account page changes the whole app at once
+    await t.pumpWidget(AppScope(
+      state: AppState()
+        ..lang = 'ar'
+        ..profile = Map<String, dynamic>.from(_profile),
+      child: const RivalXApp(home: Scaffold(body: ProfileScreen())),
+    ));
+    await run(t, 600);
+    await t.scrollUntilVisible(find.byKey(const ValueKey('night')), 200, scrollable: find.byType(Scrollable).first);
+    await run(t, 300);
+    await t.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await run(t, 300);
+    await shoot(t, 'night_on');
+    await t.tap(find.byKey(const ValueKey('night')));
+    await run(t, 600);
+    expect(RxColors.dark, isFalse);
+    await shoot(t, 'night_off');
     await t.pumpWidget(const SizedBox());
     RxColors.dark = true;
     await t.pumpWidget(const SizedBox());

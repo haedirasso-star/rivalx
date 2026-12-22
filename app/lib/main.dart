@@ -31,7 +31,8 @@ void main() {
 }
 
 class RivalXApp extends StatefulWidget {
-  const RivalXApp({super.key});
+  const RivalXApp({super.key, this.home = const SplashScreen()});
+  final Widget home;
   @override
   State<RivalXApp> createState() => _RivalXAppState();
 }
@@ -75,7 +76,7 @@ class _RivalXAppState extends State<RivalXApp> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: const SplashScreen(),
+      home: widget.home,
     );
   }
 }

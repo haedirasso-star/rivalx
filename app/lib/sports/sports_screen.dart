@@ -327,11 +327,11 @@ class _SportsScreenState extends State<SportsScreen> {
     return Scaffold(
       backgroundColor: _bg,
       appBar: AppBar(
-        backgroundColor: _card,
+        backgroundColor: _bg,
         surfaceTintColor: Colors.transparent,
         foregroundColor: _text,
-        titleSpacing: 4,
-        title: Text(s.t('sp_title'), style: _disp(19)),
+        titleSpacing: 16,
+        title: Text(s.t('football'), style: _disp(22)),
         actions: const [BalancePill(), SizedBox(width: 12)],
       ),
       body: RefreshIndicator(
@@ -560,7 +560,9 @@ class MatchRow extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 8),
                 child: Column(children: [
                   if (showScore)
-                    Directionality(textDirection: TextDirection.ltr, child: Text('${m.scoreH} : ${m.scoreA}', style: _s(26, color: live ? _live : _text)))
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          for (final x in ['${m.scoreH}', ':', '${m.scoreA}']) Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(x, style: _s(26, color: live ? _live : _text))),
+                        ])
                   else
                     Text('VS', style: _disp(22, color: _muted.withAlpha(150))),
                   if (!showScore) Padding(padding: const EdgeInsets.only(top: 2), child: Text('${m.time.day}/${m.time.month}', style: _b(11.5, color: _muted))),

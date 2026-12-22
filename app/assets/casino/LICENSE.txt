@@ -1,4 +1,0 @@
-Roulette wheel centre, felt and chips: from react-casino-roulette by Ivan Admaers
-(https://github.com/IvanAdmaers/react-casino-roulette), MIT License, Copyright (c) Ivan Admaers.
-Blackjack table layout ideas from Steellgold/blackjack (https://github.com/steellgold/blackjack), MIT License,
-Copyright (c) 2025 Gaëtan H.

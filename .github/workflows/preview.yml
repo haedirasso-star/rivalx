@@ -1,0 +1,52 @@
+name: Web preview (dice game)
+
+# Builds the dice game's table as a web page (lib/preview/discs_preview.dart: you against the
+# computer, no server) so the design can be checked in a browser without building the APK.
+# The site (pages.yml) serves it at /preview/dice/.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "app/lib/discs/table_view.dart"
+      - "app/lib/discs/engine.dart"
+      - "app/lib/preview/**"
+      - "app/lib/widgets/dice3d.dart"
+      - "app/assets/discs/**"
+      - ".github/workflows/preview.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: web-preview
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Web project folder
+        run: |
+          flutter create . --org app.rivalx --project-name rivalx --platforms web
+          rm -f test/widget_test.dart
+      - run: flutter pub get
+      - name: Build the preview
+        run: flutter build web --release -t lib/preview/discs_preview.dart --base-href /rivalx/preview/dice/
+      - name: Publish (release web-preview, picked up by the site)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd build/web && zip -qr ../../preview-dice.zip . && cd ../..
+          ls -l preview-dice.zip
+          gh release view web-preview -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create web-preview -R "$GITHUB_REPOSITORY" --title "Web previews" --notes "Browser previews of game designs (built by preview.yml)." --prerelease
+          gh release upload web-preview preview-dice.zip -R "$GITHUB_REPOSITORY" --clobber

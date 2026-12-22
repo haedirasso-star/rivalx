@@ -68,9 +68,6 @@ jobs:
       - name: Fruit slots (free fun points, server-drawn spins, payback about 97%)
         working-directory: server/modules
         run: node test/slots_rtp.mjs && node test/slots.mjs
-      - name: Free roulette and blackjack tables (fun points, seats, server deals and spins)
-        working-directory: server/modules
-        run: node test/casino_rules.mjs && node test/casino.mjs
       - name: Domino (search, server-dealt match over websockets, anti-cheat, payout)
         working-directory: server/modules
         run: node test/domino.mjs

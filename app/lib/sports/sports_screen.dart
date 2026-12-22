@@ -1359,7 +1359,7 @@ class MatchSlide extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
                     decoration: BoxDecoration(color: _live, borderRadius: BorderRadius.circular(8)),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), const SizedBox(width: 5), Text(s.t('live_now'), style: _b(12, color: Colors.white, weight: FontWeight.w800))]),
+                    child: Text(s.t('live_now'), style: _b(12, color: Colors.white, weight: FontWeight.w800)),
                   ),
                   const SizedBox(width: 8),
                 ],
@@ -1378,7 +1378,7 @@ class MatchSlide extends StatelessWidget {
                           Text('${m.scoreA}', style: _s(38, color: Colors.white)),
                         ]),
                         const SizedBox(height: 4),
-                        Text(m.halftime ? s.t('sp_ht') : (m.clock.isEmpty ? m.minute : m.clock), style: _b(14, color: Colors.white, weight: FontWeight.w800)),
+                        Text(m.halftime ? s.t('sp_ht') : (m.clock.isNotEmpty ? m.clock : (m.minute.isEmpty ? '' : "${m.minute}'")), textDirection: TextDirection.ltr, style: _b(14, color: Colors.white, weight: FontWeight.w800)),
                       ] else ...[
                         Text(_hhmm(m.time), style: _s(32, color: Colors.white)),
                         const SizedBox(height: 4),

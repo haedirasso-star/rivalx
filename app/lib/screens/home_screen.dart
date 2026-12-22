@@ -154,13 +154,16 @@ class _HomeScreenState extends State<HomeScreen> {
               Reveal(index: n++, child: _Hero(matches: _matches, banners: app.banners, onGame: (id) => _push(GameScreen(gameId: id)), onSports: () => widget.onNavigate(2))),
               const SizedBox(height: 14),
 
-              // a match waiting for me comes before everything else
-              for (final c in _mine.take(2))
+              // a match of mine being played comes before everything else
+              for (final c in _mine.where((c) => c['status'] == 'live').take(2))
                 Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: ChallengeTile(challenge: c, onTap: () => _push(ChallengeScreen(id: c['id'] as String)))),
 
               // football: live and coming matches, then the channel
               SportsStrip(matches: _matches, onAll: () => widget.onNavigate(2)),
               const TotvLiveCard(),
+
+              for (final c in _mine.where((c) => c['status'] != 'live').take(2))
+                Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: ChallengeTile(challenge: c, onTap: () => _push(ChallengeScreen(id: c['id'] as String)))),
 
               if (_mine.isEmpty && last != null && lastGame != null)
                 Padding(

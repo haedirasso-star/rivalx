@@ -34,7 +34,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for g in dice slots; do
+          for g in dice; do
             if gh release download web-preview -R "$GITHUB_REPOSITORY" -p "preview-$g.zip" -D /tmp --clobber; then
               mkdir -p "site/preview/$g" && unzip -qo "/tmp/preview-$g.zip" -d "site/preview/$g"
             else

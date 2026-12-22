@@ -1,2 +1,0 @@
-Slot symbols (cherry, lemon, orange, grapes, melon, bell, star, gem, seven): rendered for RivalX in
-Blender from tool/render_slot_symbols.py. Owned by the project.

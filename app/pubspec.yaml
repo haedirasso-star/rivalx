@@ -38,7 +38,6 @@ flutter:
     - assets/audio/
     - assets/scenes/
     - assets/pay/
-    - assets/slots/
     - assets/discs/
   fonts:
     - family: Anton

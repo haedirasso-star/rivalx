@@ -1,8 +1,7 @@
 name: Web preview (games)
 
 # Builds game designs as web pages (lib/preview/*_preview.dart, no server) so they can be checked
-# in a browser without building the APK. The site (pages.yml) serves them at /preview/dice/ and
-# /preview/slots/.
+# in a browser without building the APK. The site (pages.yml) serves them at /preview/dice/.
 
 on:
   workflow_dispatch:
@@ -11,8 +10,6 @@ on:
       - "app/lib/discs/table_view.dart"
       - "app/lib/discs/engine.dart"
       - "app/lib/preview/**"
-      - "app/lib/slots/machine_view.dart"
-      - "app/assets/slots/**"
       - "app/lib/widgets/dice3d.dart"
       - "app/assets/discs/**"
       - ".github/workflows/preview.yml"
@@ -45,15 +42,12 @@ jobs:
         run: |
           flutter build web --release -t lib/preview/discs_preview.dart --base-href /rivalx/preview/dice/
           mv build/web build/web_dice
-          flutter build web --release -t lib/preview/slots_preview.dart --base-href /rivalx/preview/slots/
-          mv build/web build/web_slots
       - name: Publish (release web-preview, picked up by the site)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd build/web_dice && zip -qr ../../preview-dice.zip .)
-          (cd build/web_slots && zip -qr ../../preview-slots.zip .)
           ls -l preview-*.zip
           gh release view web-preview -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create web-preview -R "$GITHUB_REPOSITORY" --title "Web previews" --notes "Browser previews of game designs (built by preview.yml)." --prerelease
-          gh release upload web-preview preview-dice.zip preview-slots.zip -R "$GITHUB_REPOSITORY" --clobber
+          gh release upload web-preview preview-dice.zip -R "$GITHUB_REPOSITORY" --clobber

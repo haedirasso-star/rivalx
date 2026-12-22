@@ -188,7 +188,7 @@ class Panel extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: accent != null ? fade(accent!, 0.7) : RxColors.line),
       ),
-      child: child,
+      child: Material(type: MaterialType.transparency, child: child),
     );
     if (onTap == null) return box;
     return _Pressable(onTap: onTap!, child: box);

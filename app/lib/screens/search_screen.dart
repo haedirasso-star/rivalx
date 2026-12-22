@@ -181,8 +181,8 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _radar = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))..repeat();
-  Timer? _poll;
+  late final AnimationController _radar = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..repeat();
+  Timer? _poll, _tick;
   final _since = DateTime.now();
   bool _busy = false;
   bool _done = false;
@@ -193,6 +193,9 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
   void initState() {
     super.initState();
     _poll = Timer.periodic(const Duration(seconds: 3), (_) => _check());
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
     AppScope.read(context).rpc('bot_offer', {}).then((o) {
       if (mounted) setState(() => _offer = o);
     }).catchError((_) => null);
@@ -227,6 +230,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
   @override
   void dispose() {
     _poll?.cancel();
+    _tick?.cancel();
     _radar.dispose();
     super.dispose();
   }

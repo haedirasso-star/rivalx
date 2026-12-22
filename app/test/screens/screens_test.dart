@@ -13,6 +13,7 @@ import 'package:rivalx/core/app_state.dart';
 import 'package:rivalx/core/i18n.dart';
 import 'package:rivalx/core/theme.dart';
 import 'package:rivalx/discs/discs_screen.dart';
+import 'package:rivalx/discs/table_view.dart';
 import 'package:rivalx/domino/controller.dart';
 import 'package:rivalx/domino/table_screen.dart';
 import 'package:rivalx/widgets/rematch.dart';
@@ -400,14 +401,14 @@ void main() {
   });
 
   testWidgets('marboot: the table, a throw from the cup, discs move', (t) async {
-    t.view.physicalSize = const Size(2532, 1170);
+    t.view.physicalSize = const Size(1170, 2532);
     t.view.devicePixelRatio = 3;
     await t.pumpWidget(host(const DiscsScreen(need: 1, myName: 'Haedir', myAvatar: '', botName: 'Pro Bot')));
     await run(t, 300);
     await shoot(t, 'marboot_start');
     // let both sides throw a few times
     for (var i = 0; i < 6; i++) {
-      final cup = find.byKey(const ValueKey('my_cup'));
+      final cup = find.byType(ThrowButton);
       expect(cup, findsOneWidget);
       await t.tap(cup, warnIfMissed: false);
       await run(t, 300);

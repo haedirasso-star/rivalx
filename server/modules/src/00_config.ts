@@ -9,8 +9,10 @@ var RX = {
   WELCOME_COINS: 0, // coins come only from the treasury (no free coins)
   DAILY_COINS: 0,
   RAKE_PERCENT: 5, // the platform's commission on every pot; it goes to the owner's profits wallet
-  ALLOWED_STAKES: [0, 50, 100, 250, 500, 1000], // suggested amounts shown as buttons
+  ALLOWED_STAKES: [0, 1000, 2000, 5000, 10000, 25000], // suggested amounts shown as buttons
   STAKE_MIN: 1, // a player may enter any whole amount in this range
+  GAME_MIN: 1000, // the lowest entry of a game, in dinars (each game can have its own: min_stake)
+  GAME_MIN_DICE: 5000, // the dice game
   STAKE_MAX: 10000000, // dinars; the player types any amount
   NEAR_STAKE_PERCENT: 25, // the server pairs stakes this close (and at least 5 UT apart)
 

@@ -322,6 +322,7 @@ function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
       if (c.stake === stake) return JSON.stringify({ matched: false, challenge: chView(c, userId, false) }); // already searching
       continue;
     }
+    if (c.stake !== 0 && c.stake < ctMinStake(picked.game)) continue; // opened before the lowest entry went up
     if (c.stake === stake) exact.push(c);
     else if (stake === 0 || c.stake === 0) continue; // free games never meet dinar games
     else if (!exactOnly && chNearStake(c.stake, stake)) near.push(c);
@@ -505,4 +506,57 @@ function rpcChallengeRematch(ctx: nkruntime.Context, logger: nkruntime.Logger, n
   }
   var inv = JSON.parse(rpcChallengeCreate(ctx, logger, nk, JSON.stringify({ game: old.game, mode: old.mode || '', stake: stake, invite: other })));
   return JSON.stringify({ matched: false, challenge: inv, invited: true });
+}
+
+// "My bets": the player's own games, newest first, with what each one won or lost and the totals.
+function chOutcome(ch: Challenge, userId: string): { result: string; net: number } {
+  if (ch.status === 'resolved' && ch.winnerId) {
+    if (ch.winnerId === userId) return { result: 'won', net: rxPrize(ch.stake, 2) - ch.stake };
+    return { result: 'lost', net: -ch.stake };
+  }
+  if (ch.status === 'void' || ch.status === 'cancelled') return { result: 'refunded', net: 0 };
+  return { result: 'active', net: 0 };
+}
+
+function rpcMyBets(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var userId = rxRequireUser(ctx);
+  var rows = nk.sqlQuery(
+    "SELECT value::text AS v, version FROM storage WHERE collection = $1 AND user_id = $2 AND (value->>'creatorId' = $3 OR value->>'opponentId' = $3) ORDER BY create_time DESC LIMIT 500",
+    [CH_COLLECTION, RX.SYSTEM_USER, userId]
+  );
+  var items: any[] = [];
+  var sum = { played: 0, won: 0, lost: 0, staked: 0, net: 0, active: 0 };
+  for (var i = 0; i < rows.length; i++) {
+    var ch = JSON.parse(String(rows[i]['v'])) as Challenge;
+    if (ch.status === 'open' || ch.status === 'live') {
+      try {
+        ch = chApply(nk, logger, ch, String(rows[i]['version']));
+      } catch (e) {}
+    }
+    var o = chOutcome(ch, userId);
+    if (o.result === 'won' || o.result === 'lost') {
+      sum.played++;
+      if (o.result === 'won') sum.won++;
+      else sum.lost++;
+      sum.staked += ch.stake;
+      sum.net += o.net;
+    }
+    if (o.result === 'active') sum.active++;
+    if (items.length < 100) {
+      var iMade = ch.creatorId === userId;
+      items.push({
+        id: ch.id,
+        game: ch.game,
+        mode: ch.mode || '',
+        stake: ch.stake,
+        prize: rxPrize(ch.stake, 2),
+        status: ch.status,
+        result: o.result,
+        net: o.net,
+        rival: iMade ? ch.opponentName || ch.inviteName || '' : ch.creatorName,
+        at: ch.resolvedAt || ch.acceptedAt || ch.createdAt,
+      });
+    }
+  }
+  return JSON.stringify({ items: items, summary: sum });
 }

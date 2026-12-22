@@ -193,6 +193,7 @@ function ctCheckChallenge(nk: nkruntime.Nakama, gameId: string, modeId: string, 
     // 0 = a free game (no dinars), allowed for the games the server plays
     if (stake !== 0 && g.fixedStakes && g.stakes && g.stakes.length && rxIndexOf(g.stakes, stake) === -1) throw rxError(ERR.INVALID, 'stake not allowed');
     if (stake < RX.STAKE_MIN && !(stake === 0 && g.type === 'realtime')) throw rxError(ERR.INVALID, 'stake not allowed');
+    if (stake !== 0 && stake < ctMinStake(g)) throw rxError(ERR.INVALID, 'min_stake:' + ctMinStake(g));
     var modes = g.modes || [];
     if (!modeId) return { game: g, mode: modes.length ? modes[0] : null };
     for (var m = 0; m < modes.length; m++) if (modes[m].id === modeId) return { game: g, mode: modes[m] };
@@ -242,11 +243,31 @@ function ctLoad(nk: nkruntime.Nakama): { value: { [k: string]: any }; version: s
         else games.push(def);
       }
     }
+    for (var fx = 0; fx < games.length; fx++) ctFixStakes(games[fx]);
     v.games = games;
     return { value: v, version: objs[0].version };
   }
   return { value: CONTENT_DEFAULT, version: '*' };
 }
+
+// The lowest entry of a game in dinars: its own min_stake (set in the dashboard), or the house rule.
+function ctMinStake(g: { [k: string]: any }): number {
+  var m = Math.floor(Number(g.min_stake));
+  if (m >= 1) return m;
+  return g.id === 'discs3' ? RX.GAME_MIN_DICE : RX.GAME_MIN;
+}
+
+// Writes the lowest entry on the game and drops quick amounts under it.
+function ctFixStakes(g: { [k: string]: any }): void {
+  var min = ctMinStake(g);
+  g.min_stake = min;
+  if (g.fixedStakes) return;
+  var keep: number[] = [];
+  var list = g.stakes || [];
+  for (var i = 0; i < list.length; i++) if (Number(list[i]) >= min) keep.push(Number(list[i]));
+  g.stakes = keep.length >= 3 ? keep : [min, min * 2, min * 5, min * 10, min * 20];
+}
+for (var ctI = 0; ctI < CONTENT_DEFAULT.games.length; ctI++) ctFixStakes(CONTENT_DEFAULT.games[ctI]);
 
 function ctHttpsOrEmpty(v: any): boolean {
   var s = String(v || '');
@@ -282,6 +303,7 @@ function ctValidate(c: { [k: string]: any }): void {
     }
     if (g.android_package && !/^[a-zA-Z0-9_.]{3,120}$/.test(String(g.android_package))) throw rxError(ERR.INVALID, 'game ' + g.id + ': android package looks wrong');
     if (!ctHttpsOrEmpty(g.store_url)) throw rxError(ERR.INVALID, 'game ' + g.id + ': store link must be https');
+    if (g.min_stake !== undefined && g.min_stake !== '' && !(Number(g.min_stake) >= 1 && Number(g.min_stake) <= RX.STAKE_MAX)) throw rxError(ERR.INVALID, 'game ' + g.id + ': the lowest entry must be 1 or more');
     var stakes = g.stakes || [];
     for (var s = 0; s < stakes.length; s++) if (!rxStakeAllowed(Number(stakes[s]))) throw rxError(ERR.INVALID, 'game ' + g.id + ': entry ' + stakes[s] + ' is not allowed');
   }

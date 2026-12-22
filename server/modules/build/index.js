@@ -8,8 +8,10 @@ var RX = {
     WELCOME_COINS: 0, // coins come only from the treasury (no free coins)
     DAILY_COINS: 0,
     RAKE_PERCENT: 5, // the platform's commission on every pot; it goes to the owner's profits wallet
-    ALLOWED_STAKES: [0, 50, 100, 250, 500, 1000], // suggested amounts shown as buttons
+    ALLOWED_STAKES: [0, 1000, 2000, 5000, 10000, 25000], // suggested amounts shown as buttons
     STAKE_MIN: 1, // a player may enter any whole amount in this range
+    GAME_MIN: 1000, // the lowest entry of a game, in dinars (each game can have its own: min_stake)
+    GAME_MIN_DICE: 5000, // the dice game
     STAKE_MAX: 10000000, // dinars; the player types any amount
     NEAR_STAKE_PERCENT: 25, // the server pairs stakes this close (and at least 5 UT apart)
     // Ludo realtime match
@@ -4329,6 +4331,8 @@ function rpcChallengeQuick(ctx, logger, nk, payload) {
                 return JSON.stringify({ matched: false, challenge: chView(c, userId, false) }); // already searching
             continue;
         }
+        if (c.stake !== 0 && c.stake < ctMinStake(picked.game))
+            continue; // opened before the lowest entry went up
         if (c.stake === stake)
             exact.push(c);
         else if (stake === 0 || c.stake === 0)
@@ -4536,6 +4540,60 @@ function rpcChallengeRematch(ctx, logger, nk, payload) {
     }
     var inv = JSON.parse(rpcChallengeCreate(ctx, logger, nk, JSON.stringify({ game: old.game, mode: old.mode || '', stake: stake, invite: other })));
     return JSON.stringify({ matched: false, challenge: inv, invited: true });
+}
+// "My bets": the player's own games, newest first, with what each one won or lost and the totals.
+function chOutcome(ch, userId) {
+    if (ch.status === 'resolved' && ch.winnerId) {
+        if (ch.winnerId === userId)
+            return { result: 'won', net: rxPrize(ch.stake, 2) - ch.stake };
+        return { result: 'lost', net: -ch.stake };
+    }
+    if (ch.status === 'void' || ch.status === 'cancelled')
+        return { result: 'refunded', net: 0 };
+    return { result: 'active', net: 0 };
+}
+function rpcMyBets(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var rows = nk.sqlQuery("SELECT value::text AS v, version FROM storage WHERE collection = $1 AND user_id = $2 AND (value->>'creatorId' = $3 OR value->>'opponentId' = $3) ORDER BY create_time DESC LIMIT 500", [CH_COLLECTION, RX.SYSTEM_USER, userId]);
+    var items = [];
+    var sum = { played: 0, won: 0, lost: 0, staked: 0, net: 0, active: 0 };
+    for (var i = 0; i < rows.length; i++) {
+        var ch = JSON.parse(String(rows[i]['v']));
+        if (ch.status === 'open' || ch.status === 'live') {
+            try {
+                ch = chApply(nk, logger, ch, String(rows[i]['version']));
+            }
+            catch (e) { }
+        }
+        var o = chOutcome(ch, userId);
+        if (o.result === 'won' || o.result === 'lost') {
+            sum.played++;
+            if (o.result === 'won')
+                sum.won++;
+            else
+                sum.lost++;
+            sum.staked += ch.stake;
+            sum.net += o.net;
+        }
+        if (o.result === 'active')
+            sum.active++;
+        if (items.length < 100) {
+            var iMade = ch.creatorId === userId;
+            items.push({
+                id: ch.id,
+                game: ch.game,
+                mode: ch.mode || '',
+                stake: ch.stake,
+                prize: rxPrize(ch.stake, 2),
+                status: ch.status,
+                result: o.result,
+                net: o.net,
+                rival: iMade ? ch.opponentName || ch.inviteName || '' : ch.creatorName,
+                at: ch.resolvedAt || ch.acceptedAt || ch.createdAt,
+            });
+        }
+    }
+    return JSON.stringify({ items: items, summary: sum });
 }
 // Accounts, profile, daily reward, wallet history and leaderboards.
 function rxAfterAuthEmail(ctx, logger, nk, data, request) {
@@ -6474,6 +6532,8 @@ function ctCheckChallenge(nk, gameId, modeId, stake) {
             throw rxError(ERR.INVALID, 'stake not allowed');
         if (stake < RX.STAKE_MIN && !(stake === 0 && g.type === 'realtime'))
             throw rxError(ERR.INVALID, 'stake not allowed');
+        if (stake !== 0 && stake < ctMinStake(g))
+            throw rxError(ERR.INVALID, 'min_stake:' + ctMinStake(g));
         var modes = g.modes || [];
         if (!modeId)
             return { game: g, mode: modes.length ? modes[0] : null };
@@ -6536,11 +6596,35 @@ function ctLoad(nk) {
                     games.push(def);
             }
         }
+        for (var fx = 0; fx < games.length; fx++)
+            ctFixStakes(games[fx]);
         v.games = games;
         return { value: v, version: objs[0].version };
     }
     return { value: CONTENT_DEFAULT, version: '*' };
 }
+// The lowest entry of a game in dinars: its own min_stake (set in the dashboard), or the house rule.
+function ctMinStake(g) {
+    var m = Math.floor(Number(g.min_stake));
+    if (m >= 1)
+        return m;
+    return g.id === 'discs3' ? RX.GAME_MIN_DICE : RX.GAME_MIN;
+}
+// Writes the lowest entry on the game and drops quick amounts under it.
+function ctFixStakes(g) {
+    var min = ctMinStake(g);
+    g.min_stake = min;
+    if (g.fixedStakes)
+        return;
+    var keep = [];
+    var list = g.stakes || [];
+    for (var i = 0; i < list.length; i++)
+        if (Number(list[i]) >= min)
+            keep.push(Number(list[i]));
+    g.stakes = keep.length >= 3 ? keep : [min, min * 2, min * 5, min * 10, min * 20];
+}
+for (var ctI = 0; ctI < CONTENT_DEFAULT.games.length; ctI++)
+    ctFixStakes(CONTENT_DEFAULT.games[ctI]);
 function ctHttpsOrEmpty(v) {
     var s = String(v || '');
     return s === '' || (s.indexOf('https://') === 0 && s.length <= 500);
@@ -6592,6 +6676,8 @@ function ctValidate(c) {
             throw rxError(ERR.INVALID, 'game ' + g.id + ': android package looks wrong');
         if (!ctHttpsOrEmpty(g.store_url))
             throw rxError(ERR.INVALID, 'game ' + g.id + ': store link must be https');
+        if (g.min_stake !== undefined && g.min_stake !== '' && !(Number(g.min_stake) >= 1 && Number(g.min_stake) <= RX.STAKE_MAX))
+            throw rxError(ERR.INVALID, 'game ' + g.id + ': the lowest entry must be 1 or more');
         var stakes = g.stakes || [];
         for (var s = 0; s < stakes.length; s++)
             if (!rxStakeAllowed(Number(stakes[s])))
@@ -8892,6 +8978,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_playthrough', rpcAdminPlaythrough);
     initializer.registerRpc('quick_bot', rpcQuickBot);
     initializer.registerRpc('challenge_rematch', rpcChallengeRematch);
+    initializer.registerRpc('my_bets', rpcMyBets);
     initializer.registerRpc('bot_offer', rpcBotOffer);
     initializer.registerRpc('admin_bots', rpcAdminBots);
     initializer.registerRpc('admin_live', rpcAdminLive);

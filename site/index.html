@@ -1179,7 +1179,7 @@ RENDER.transfers = async () => {
 };
 
 // Content
-const STAKES = [0, 50, 100, 250, 500, 1000];
+const STAKES = [1000, 2000, 3000, 5000, 10000, 20000, 25000, 50000, 100000];
 RENDER.content = async () => {
   const c = await call('content_get');
   S.content = c.content; S.contentVersion = c.version;
@@ -1236,7 +1236,8 @@ RENDER.content = async () => {
           <div class="field"><label>رابط اللعبة في المتجر (إذا لم تكن مثبتة)</label><input data-g="${gi}.store_url" class="ltr" value="${esc(g.store_url || '')}" placeholder="https://play.google.com/store/apps/details?id=..."></div>
         </div>` : ''}
         <div class="field"><label>كيف تظهر في التطبيق</label><div class="preview" data-prev="${gi}"></div></div>
-        <div class="field"><label>مبالغ الدخول المسموحة</label><div class="chips">${STAKES.map((v) => `<span class="chip ${(g.stakes || []).includes(v) ? 'on' : ''}" data-stake="${gi}:${v}">${v || 'مجاني'}</span>`).join('')}</div></div>
+        <div class="field"><label>أقل مبلغ دخول (د.ع)</label><input data-g="${gi}.min_stake" type="number" min="1" class="ltr" value="${esc(String(g.min_stake || (g.id === 'discs3' ? 5000 : 1000)))}"></div>
+        <div class="field"><label>أزرار المبالغ السريعة</label><div class="chips">${STAKES.map((v) => `<span class="chip ${(g.stakes || []).includes(v) ? 'on' : ''}" data-stake="${gi}:${v}">${v || 'مجاني'}</span>`).join('')}</div></div>
         <div class="field"><label>أنواع المباريات</label>
           ${(g.modes || []).map((m, mi) => `<div class="row" style="margin-bottom:6px">
             <input data-m="${gi}.${mi}.id" class="ltr" style="width:130px" value="${esc(m.id)}" placeholder="id">
@@ -1262,7 +1263,7 @@ RENDER.content = async () => {
   const bind = () => {
     $('#main').querySelectorAll('[data-p]').forEach((el) => (el.oninput = () => setPath(draft, el.dataset.p, el.value.trim())));
     $('#main').querySelectorAll('[data-b]').forEach((el) => (el.oninput = el.onchange = () => setPath(draft.banners, el.dataset.b, el.value.trim())));
-    $('#main').querySelectorAll('[data-g]').forEach((el) => (el.oninput = el.onchange = () => { setPath(draft.games, el.dataset.g, el.type === 'checkbox' ? el.checked : el.value.trim()); preview(Number(el.dataset.g.split('.')[0])); }));
+    $('#main').querySelectorAll('[data-g]').forEach((el) => (el.oninput = el.onchange = () => { setPath(draft.games, el.dataset.g, el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value.trim()); preview(Number(el.dataset.g.split('.')[0])); }));
     $('#main').querySelectorAll('[data-gal]').forEach((el) => (el.oninput = () => {
       const gi = Number(el.dataset.gal);
       draft.games[gi].gallery = el.value.split('\n').map((x) => x.trim()).filter(Boolean).map((line) => {
@@ -1275,13 +1276,13 @@ RENDER.content = async () => {
     $('#main').querySelectorAll('[data-m]').forEach((el) => (el.oninput = () => setPath(draft.games, el.dataset.m.replace(/^(\d+)\./, '$1.modes.'), el.type === 'number' ? Number(el.value) : el.value.trim())));
     $('#main').querySelectorAll('[data-stake]').forEach((el) => (el.onclick = () => {
       const [gi, v] = el.dataset.stake.split(':').map(Number); const s = new Set(draft.games[gi].stakes || []);
-      s.has(v) ? s.delete(v) : s.add(v); draft.games[gi].stakes = STAKES.filter((x) => s.has(x)); el.classList.toggle('on');
+      s.has(v) ? s.delete(v) : s.add(v); draft.games[gi].stakes = [...s].sort((a, b) => a - b); el.classList.toggle('on');
     }));
     $('#main').querySelectorAll('[data-mdel]').forEach((el) => (el.onclick = () => { const [gi, mi] = el.dataset.mdel.split('.').map(Number); draft.games[gi].modes.splice(mi, 1); draw(); }));
     $('#main').querySelectorAll('[data-madd]').forEach((el) => (el.onclick = () => { const gi = Number(el.dataset.madd); (draft.games[gi].modes ||= []).push({ id: 'mode_' + (draft.games[gi].modes.length + 1), name_ar: '', name_en: '', players: 2 }); draw(); }));
     $('#main').querySelectorAll('[data-bdel]').forEach((el) => (el.onclick = () => { draft.banners.splice(Number(el.dataset.bdel), 1); draw(); }));
     $('#badd').onclick = () => { (draft.banners ||= []).push({ image: '', title_ar: '', title_en: '', link: '' }); draw(); };
-    $('#gadd').onclick = async () => { const id = await ask('معرّف اللعبة بالإنجليزي (حروف صغيرة)، مثل callofduty', true); if (!id) return; draft.games.push({ id, name_ar: id, name_en: id, type: 'challenge', enabled: false, icon: '', poster: '', banner: '', modes: [], stakes: [50, 100], description_ar: '', description_en: '', steps_ar: [], steps_en: [] }); draw(); };
+    $('#gadd').onclick = async () => { const id = await ask('معرّف اللعبة بالإنجليزي (حروف صغيرة)، مثل callofduty', true); if (!id) return; draft.games.push({ id, name_ar: id, name_en: id, type: 'challenge', enabled: false, icon: '', poster: '', banner: '', modes: [], min_stake: 1000, stakes: [1000, 2000, 5000], description_ar: '', description_en: '', steps_ar: [], steps_en: [] }); draw(); };
     $('#csave').onclick = async () => {
       try { const r = await call('content_set', { content: draft, version: S.contentVersion }); S.contentVersion = r.version; S.content = JSON.parse(JSON.stringify(draft)); toast('حُفظ. سيظهر في التطبيق عند فتحه.'); }
       catch (e) { toast(e.message, true); }

@@ -118,6 +118,7 @@ const res = pa.st.last;
 assert.strictEqual(res.phase, 'result', 'the round was dealt, played and settled');
 assert(res.dealer.indexOf('??') === -1, 'the dealer card is shown at the end');
 const sa = res.seats[seatA], sb = res.seats[seatB];
+if (!sa || !sa.result) console.log('DEBUG', JSON.stringify({ seatA, seatB, aFirst, res, b: pb.st.last }));
 assert(['win', 'blackjack', 'push', 'lose', 'bust'].includes(sa.result));
 assert.strictEqual(res.points, beforeA - 10 + sa.payout);
 assert.strictEqual(pb.st.last.points, beforeB - 100 + sb.payout);

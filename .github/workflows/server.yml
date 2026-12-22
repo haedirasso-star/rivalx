@@ -65,6 +65,9 @@ jobs:
       - name: Dashboard staff (separate from players, setup code, invites, lockout)
         working-directory: server/modules
         run: node test/staff.mjs
+      - name: Fruit slots (free fun points, server-drawn spins, payback about 97%)
+        working-directory: server/modules
+        run: node test/slots_rtp.mjs && node test/slots.mjs
       - name: Domino (search, server-dealt match over websockets, anti-cheat, payout)
         working-directory: server/modules
         run: node test/domino.mjs

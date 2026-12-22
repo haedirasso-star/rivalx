@@ -8,6 +8,7 @@ import '../core/app_state.dart';
 import '../core/games.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../slots/slots_screen.dart';
 import '../sports/sports_screen.dart';
 import '../widgets/totv_live.dart';
 import '../widgets/common.dart';
@@ -312,6 +313,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 ),
               ),
             ),
+            const SizedBox(height: RxSpace.m),
+            // free fruit slots, for fun (fun points, never dinars)
+            Reveal(index: n++, child: const Padding(padding: EdgeInsets.symmetric(horizontal: RxSpace.l), child: SlotsTile())),
             const SizedBox(height: RxSpace.xl),
           ],
 

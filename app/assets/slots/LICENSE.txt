@@ -1,0 +1,3 @@
+Fruit, bell, star and gem pictures: Noto Emoji by Google (https://github.com/googlefonts/noto-emoji),
+images under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+Resized to 256 px for RivalX. The red 7 is drawn in code.

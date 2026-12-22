@@ -52,6 +52,8 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('quick_bot', rpcQuickBot);
   initializer.registerRpc('challenge_rematch', rpcChallengeRematch);
   initializer.registerRpc('bot_offer', rpcBotOffer);
+  initializer.registerRpc('slots_state', rpcSlotsState);
+  initializer.registerRpc('slots_spin', rpcSlotsSpin);
   initializer.registerRpc('admin_bots', rpcAdminBots);
   initializer.registerRpc('admin_live', rpcAdminLive);
   initializer.registerRpc('admin_match_view', rpcAdminMatchView);

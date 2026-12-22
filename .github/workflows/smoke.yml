@@ -38,6 +38,8 @@ jobs:
               s, v = req('/v2/rpc/email_verify?unwrap', {'code': r['devCode']}, bearer); print('verify', s, v)
           for rpc in ['profile_get', 'wallet_info', 'bot_offer', 'challenge_list']:
               s, r = req(f'/v2/rpc/{rpc}?unwrap', {}, bearer); print(rpc, s, str(r)[:160]); assert s == 200, r
+          s, r = req('/v2/rpc/content_get?unwrap', {}, bearer); mins = {g['id']: g.get('min_stake') for g in r['content']['games']}; print('lowest entries', s, mins); assert all(mins.values()), mins
+          s, r = req('/v2/rpc/my_bets?unwrap', {}, bearer); print('my bets', s, r); assert s == 200, r
           s, r = req('/v2/rpc/challenge_quick?unwrap', {'game': 'tawla', 'mode': 'single', 'stake': 0}, bearer); print('free tawla search', s, str(r)[:160])
           if s == 200 and r.get('challenge'): req('/v2/rpc/challenge_cancel?unwrap', {'id': r['challenge']['id']}, bearer)
           s, g = req('/v2/account/authenticate/google?create=true', {'token': 'x.y.z'}, basic); print('google guard', s, g.get('message')); assert s != 200

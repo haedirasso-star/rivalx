@@ -90,4 +90,18 @@ for (let i = 0; i < 5; i++) await staff(lockEmail, 'Bad!Guess' + i);
 assert.match((await staff(lockEmail, 'Lock!Pass123')).body.message, /too many attempts/);
 ok('five wrong passwords lock the account for 15 minutes');
 
+// Owner recovery: a one-time code for the owner's email gives a new password, even with an owner already there.
+assert.match((await staff(`thief_${tag}@rivalx.test`, PASS, 'TEST-RECO-VERY-0001')).body.message, /wrong code/);
+assert.match((await staff('owner@rivalx.test', 'weak', 'TEST-RECO-VERY-0001')).body.message, /weak_password/);
+const NEW = 'N3w!Owner' + tag;
+const rec = await staff('owner@rivalx.test', NEW, 'test-reco-very-0001');
+assert.strictEqual(rec.status, 200, JSON.stringify(rec.body));
+assert.deepStrictEqual((await rpc(S(rec), 'admin_me')).roles, ['owner']);
+assert.match((await staff('owner@rivalx.test', PASS)).body.message, /wrong email or password/);
+assert.strictEqual((await staff('owner@rivalx.test', NEW)).status, 200);
+assert.match((await staff('owner@rivalx.test', 'An0ther!Pass', 'TEST-RECO-VERY-0001')).body.message, /wrong code/);
+const team = await rpc(S(rec), 'staff_list');
+assert(!JSON.stringify(team).includes('_recovery'), 'the recovery record is not a staff member');
+ok('owner recovery code: new password once, only for the owner email, never again');
+
 passed('staff checks');

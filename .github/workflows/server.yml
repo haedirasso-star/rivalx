@@ -48,7 +48,7 @@ jobs:
           docker run -d --name nakama --network host \
             -v ${{ github.workspace }}/server/modules/build:/nakama/data/modules \
             --entrypoint /bin/sh heroiclabs/nakama:3.25.0 -ecx \
-            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --database.address nakama:test@127.0.0.1:5432/nakama --runtime.js_entrypoint index.js --session.token_expiry_sec 7200 --runtime.env RIVALX_DEV=1 --runtime.env RIVALX_LEDGER_KEY=ci-ledger-key-0123456789abcdef --runtime.env RIVALX_OWNERS=treasurer@rivalx.test --runtime.env RIVALX_SETUP_HASH=5f0e3013883c4aac2ba428608e2af8bdd65f28104f9da45a3682d468f0e47781"
+            "/nakama/nakama migrate up --database.address nakama:test@127.0.0.1:5432/nakama && exec /nakama/nakama --database.address nakama:test@127.0.0.1:5432/nakama --runtime.js_entrypoint index.js --session.token_expiry_sec 7200 --runtime.env RIVALX_DEV=1 --runtime.env RIVALX_LEDGER_KEY=ci-ledger-key-0123456789abcdef --runtime.env RIVALX_OWNERS=treasurer@rivalx.test --runtime.env RIVALX_SETUP_HASH=5f0e3013883c4aac2ba428608e2af8bdd65f28104f9da45a3682d468f0e47781 --runtime.env RIVALX_OWNER_EMAIL=owner@rivalx.test --runtime.env RIVALX_RECOVERY_HASH=e8f111c2e38fd53b6e991c6e9e5c96918789124f7a474e1078bc8c7696298c58"
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:7350/healthcheck && break; sleep 2; done
       - name: Accounts (sign-up rules, email verification, password reset)
         working-directory: server/modules

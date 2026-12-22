@@ -11,6 +11,11 @@ var ST_COLLECTION = 'staff';
 var ST_INVITE_MS = 7 * 24 * 3600 * 1000;
 var ST_MAX_FAILS = 5;
 var ST_LOCK_MS = 15 * 60 * 1000;
+// Owner recovery: a one-time code (only its SHA-256 is here, of the code without dashes, upper case)
+// gives the owner's email a new password and the owner role, even when an owner already exists.
+// RIVALX_RECOVERY_HASH in the server settings replaces the built-in one.
+var ST_RECOVERY_HASH = '3b81da5f19e85c12d502d06cdd091785556020fbf1a373722a09448a9a0662f3';
+var ST_OWNER_EMAIL = 'haedirasso@gmail.com';
 
 function stEmail(raw: string): string {
   var e = String(raw || '').replace(/\s/g, '').toLowerCase();
@@ -33,7 +38,7 @@ function stAll(nk: nkruntime.Nakama): { [k: string]: any }[] {
   do {
     var page = nk.storageList(RX.SYSTEM_USER, ST_COLLECTION, 100, cursor);
     var objs = page.objects || [];
-    for (var i = 0; i < objs.length; i++) out.push(objs[i].value);
+    for (var i = 0; i < objs.length; i++) if (objs[i].key !== '_recovery') out.push(objs[i].value);
     cursor = page.cursor || undefined;
   } while (cursor);
   return out;
@@ -81,6 +86,42 @@ function stFail(nk: nkruntime.Nakama, email: string, rec: { value: { [k: string]
   } catch (e) {}
 }
 
+// The owner's one-time recovery code. Returns true when it was used (the owner then has the new password).
+function stRecover(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, email: string, code: string, password: string): boolean {
+  var want = String((ctx.env && ctx.env['RIVALX_RECOVERY_HASH']) || ST_RECOVERY_HASH).toLowerCase();
+  var owner = String((ctx.env && ctx.env['RIVALX_OWNER_EMAIL']) || ST_OWNER_EMAIL).replace(/\s/g, '').toLowerCase();
+  if (!want || email !== owner) return false;
+  var h = nk.sha256Hash(String(code).replace(/[\s-]/g, '').toUpperCase());
+  if (h !== want) return false;
+  var used = nk.storageRead([{ collection: ST_COLLECTION, key: '_recovery', userId: RX.SYSTEM_USER }]);
+  var list: string[] = used.length ? used[0].value.used || [] : [];
+  if (rxIndexOf(list, h) !== -1) return false; // each recovery code works once
+  if (!axStrongPassword(password)) throw rxError(ERR.INVALID, 'weak_password');
+  list.push(h);
+  nk.storageWrite([{ collection: ST_COLLECTION, key: '_recovery', userId: RX.SYSTEM_USER, value: { used: list }, version: used.length ? used[0].version : '*', permissionRead: 0, permissionWrite: 0 }]);
+  var rec = stRead(nk, email);
+  var now = Date.now();
+  var v = rec ? rec.value : {};
+  v.email = email;
+  v.name = v.name || 'Owner';
+  var roles: string[] = v.roles || [];
+  if (rxIndexOf(roles, 'owner') === -1) roles.push('owner');
+  v.roles = roles;
+  v.hash = nk.bcryptHash(password);
+  v.disabled = false;
+  v.inviteHash = '';
+  v.inviteExp = 0;
+  v.fails = 0;
+  v.lockUntil = 0;
+  v.username = v.username || stUsername(nk, email);
+  v.createdAt = v.createdAt || now;
+  v.by = 'recovery';
+  v.recoveredAt = now;
+  stWrite(nk, email, v, rec ? rec.version : '*');
+  logger.warn('RivalX: owner account recovered for %s', email);
+  return true;
+}
+
 // Dashboard sign-in. Replaces the "custom" authentication players are not allowed to use.
 function stBeforeCustom(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, data: nkruntime.AuthenticateCustomRequest): nkruntime.AuthenticateCustomRequest | void {
   var acc: any = data.account || {};
@@ -94,10 +135,14 @@ function stBeforeCustom(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   acc.id = 'staff:' + email;
 
   var rec = stRead(nk, email);
-  if (rec && rec.value.lockUntil && rec.value.lockUntil > Date.now()) throw rxError(ERR.PERMISSION, 'too many attempts, try again in 15 minutes');
+  var recovered = !!code && stRecover(ctx, logger, nk, email, code, password);
+  if (recovered) rec = stRead(nk, email);
+  else if (rec && rec.value.lockUntil && rec.value.lockUntil > Date.now()) throw rxError(ERR.PERMISSION, 'too many attempts, try again in 15 minutes');
   var now = Date.now();
 
-  if (code) {
+  if (recovered) {
+    // the owner's recovery code: new password set above
+  } else if (code) {
     if (!axStrongPassword(password)) throw rxError(ERR.INVALID, 'weak_password');
     var setupHash = String((ctx.env && ctx.env['RIVALX_SETUP_HASH']) || '').toLowerCase();
     var ownerEmail = String((ctx.env && ctx.env['RIVALX_OWNER_EMAIL']) || '').replace(/\s/g, '').toLowerCase();

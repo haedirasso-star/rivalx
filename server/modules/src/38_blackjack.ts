@@ -472,15 +472,34 @@ function blackjackMatchSignal(ctx: nkruntime.Context, logger: nkruntime.Logger, 
   return { state: state, data: '' };
 }
 
-// A table with a free seat, or a new one.
+// A table with a free seat, or a new one. Open tables are remembered in storage and checked
+// directly (a new table can take a moment to show up in the match search).
 function rpcBlackjackTable(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   rxRequireUser(ctx);
-  var list = nk.matchList(50, true, null, null, null, '') || [];
-  for (var i = 0; i < list.length; i++) {
+  for (var attempt = 0; attempt < 3; attempt++) {
+    var objs = nk.storageRead([{ collection: 'blackjack', key: 'tables', userId: RX.SYSTEM_USER }]);
+    var ids: string[] = objs.length ? objs[0].value.ids || [] : [];
+    var alive: string[] = [];
+    for (var i = 0; i < ids.length; i++) {
+      var m: nkruntime.Match | null = null;
+      try {
+        m = nk.matchGet(ids[i]);
+      } catch (e) {}
+      if (!m) continue;
+      alive.push(ids[i]);
+      try {
+        var l = JSON.parse(m.label || '{}');
+        if (l.game === 'blackjack' && l.free > 0) return JSON.stringify({ matchId: ids[i] });
+      } catch (e) {}
+    }
+    var id = nk.matchCreate('blackjack', {});
+    alive.push(id);
     try {
-      var l = JSON.parse(list[i].label || '{}');
-      if (l.game === 'blackjack' && l.free > 0) return JSON.stringify({ matchId: list[i].matchId });
-    } catch (e) {}
+      nk.storageWrite([{ collection: 'blackjack', key: 'tables', userId: RX.SYSTEM_USER, value: { ids: alive.slice(-20) }, version: objs.length ? objs[0].version : '*', permissionRead: 0, permissionWrite: 0 }]);
+      return JSON.stringify({ matchId: id });
+    } catch (e) {
+      // another player opened a table at the same moment: look again (this one closes by itself)
+    }
   }
-  return JSON.stringify({ matchId: nk.matchCreate('blackjack', {}) });
+  throw rxError(ERR.FAILED_PRECONDITION, 'busy, try again');
 }

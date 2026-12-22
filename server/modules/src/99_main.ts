@@ -54,6 +54,9 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('bot_offer', rpcBotOffer);
   initializer.registerRpc('slots_state', rpcSlotsState);
   initializer.registerRpc('slots_spin', rpcSlotsSpin);
+  initializer.registerRpc('roulette_info', rpcRouletteInfo);
+  initializer.registerRpc('roulette_spin', rpcRouletteSpin);
+  initializer.registerRpc('blackjack_table', rpcBlackjackTable);
   initializer.registerRpc('admin_bots', rpcAdminBots);
   initializer.registerRpc('admin_live', rpcAdminLive);
   initializer.registerRpc('admin_match_view', rpcAdminMatchView);
@@ -140,6 +143,15 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
     matchLoop: discsMatchLoop,
     matchTerminate: discsMatchTerminate,
     matchSignal: discsMatchSignal,
+  });
+  initializer.registerMatch('blackjack', {
+    matchInit: blackjackMatchInit,
+    matchJoinAttempt: blackjackMatchJoinAttempt,
+    matchJoin: blackjackMatchJoin,
+    matchLeave: blackjackMatchLeave,
+    matchLoop: blackjackMatchLoop,
+    matchTerminate: blackjackMatchTerminate,
+    matchSignal: blackjackMatchSignal,
   });
   initializer.registerMatch('cards51', {
     matchInit: cardsMatchInit,

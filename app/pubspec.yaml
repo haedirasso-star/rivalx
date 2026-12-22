@@ -39,6 +39,8 @@ flutter:
     - assets/scenes/
     - assets/pay/
     - assets/slots/
+    - assets/cards/
+    - assets/casino/
   fonts:
     - family: Anton
       fonts:

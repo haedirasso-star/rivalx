@@ -2181,6 +2181,619 @@ function rpcSlotsSpin(ctx, logger, nk, payload) {
     }
     throw rxError(ERR.FAILED_PRECONDITION, 'busy, try again');
 }
+// Shared fun points for the free casino-style games (fruit slots, roulette, blackjack).
+// They live in the slots wallet (see 36_slots.ts): never bought, never withdrawn, never dinars.
+// Adds delta (negative to take) to a player's fun points. Returns the new balance, or -1 when a
+// take would go below zero. Retries when another write saved first.
+function funAdjust(nk, userId, delta) {
+    for (var attempt = 0; attempt < 5; attempt++) {
+        var w = slWallet(nk, userId);
+        slTopUp(w);
+        var next = (w.value.points || 0) + delta;
+        if (next < 0)
+            return -1;
+        w.value.points = next;
+        if (delta > 0 && delta > (w.value.best || 0))
+            w.value.best = delta;
+        try {
+            slSave(nk, userId, w);
+            return next;
+        }
+        catch (e) {
+            // version clash: read again
+        }
+    }
+    throw rxError(ERR.FAILED_PRECONDITION, 'busy, try again');
+}
+function funPoints(nk, userId) {
+    var w = slWallet(nk, userId);
+    return w.value.points || 0;
+}
+// ───────────────────────── European roulette (single zero) ─────────────────────────
+// The server spins: the app only turns the wheel to the number it is given.
+// Pays: number 35:1, dozen and column 2:1, red/black, odd/even, 1-18/19-36 1:1.
+// With one zero about 97.3% of what is played comes back.
+var RL_RED = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36];
+var RL_CHIPS = [10, 100, 500]; // the chip pictures in the app
+var RL_MAX_BETS = 40;
+var RL_MAX_ON_ONE = 1000;
+function rlColor(n) {
+    if (n === 0)
+        return 'green';
+    return rxIndexOf(RL_RED, n) !== -1 ? 'red' : 'black';
+}
+// how many times the stake comes back on top of it, or -1 if the bet loses
+function rlPays(type, value, n) {
+    switch (type) {
+        case 'n':
+            return n === value ? 35 : -1;
+        case 'red':
+            return n !== 0 && rlColor(n) === 'red' ? 1 : -1;
+        case 'black':
+            return n !== 0 && rlColor(n) === 'black' ? 1 : -1;
+        case 'odd':
+            return n !== 0 && n % 2 === 1 ? 1 : -1;
+        case 'even':
+            return n !== 0 && n % 2 === 0 ? 1 : -1;
+        case 'low':
+            return n >= 1 && n <= 18 ? 1 : -1;
+        case 'high':
+            return n >= 19 && n <= 36 ? 1 : -1;
+        case 'dozen':
+            return n !== 0 && Math.ceil(n / 12) === value ? 2 : -1;
+        case 'col':
+            return n !== 0 && ((n - 1) % 3) + 1 === value ? 2 : -1;
+    }
+    return -1;
+}
+function rlCheckBets(raw) {
+    if (!raw || !raw.length || raw.length > RL_MAX_BETS)
+        throw rxError(ERR.INVALID, 'bad bets');
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+        var b = raw[i] || {};
+        var type = String(b.type || '');
+        var value = Math.floor(Number(b.value || 0));
+        var amount = Math.floor(Number(b.amount));
+        if (!(amount > 0) || amount > RL_MAX_ON_ONE || amount % 5 !== 0)
+            throw rxError(ERR.INVALID, 'bad bets');
+        if (type === 'n') {
+            if (!(value >= 0 && value <= 36))
+                throw rxError(ERR.INVALID, 'bad bets');
+        }
+        else if (type === 'dozen' || type === 'col') {
+            if (!(value >= 1 && value <= 3))
+                throw rxError(ERR.INVALID, 'bad bets');
+        }
+        else if (rxIndexOf(['red', 'black', 'odd', 'even', 'low', 'high'], type) === -1) {
+            throw rxError(ERR.INVALID, 'bad bets');
+        }
+        else
+            value = 0;
+        out.push({ type: type, value: value, amount: amount });
+    }
+    return out;
+}
+// The result of bets on a number: what each bet returns (stake included) and the total.
+function rlSettle(bets, n) {
+    var wins = [];
+    var back = 0;
+    for (var i = 0; i < bets.length; i++) {
+        var p = rlPays(bets[i].type, bets[i].value, n);
+        if (p < 0)
+            continue;
+        var r = bets[i].amount * (p + 1);
+        wins.push({ type: bets[i].type, value: bets[i].value, amount: bets[i].amount, back: r });
+        back += r;
+    }
+    return { wins: wins, back: back };
+}
+function rpcRouletteSpin(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var bets = rlCheckBets(rxParse(payload).bets);
+    var total = 0;
+    for (var i = 0; i < bets.length; i++)
+        total += bets[i].amount;
+    if (funAdjust(nk, userId, -total) < 0)
+        throw rxError(ERR.FAILED_PRECONDITION, 'not enough fun points');
+    var n = rxRandomInt(nk, 0, 36);
+    var res = rlSettle(bets, n);
+    var points = res.back > 0 ? funAdjust(nk, userId, res.back) : funPoints(nk, userId);
+    return JSON.stringify({ number: n, color: rlColor(n), bet: total, wins: res.wins, back: res.back, points: points });
+}
+function rpcRouletteInfo(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var w = slWallet(nk, userId);
+    if (slTopUp(w) || w.version === '*')
+        slSave(nk, userId, w);
+    return JSON.stringify({ points: w.value.points, chips: RL_CHIPS, red: RL_RED, maxOnOne: RL_MAX_ON_ONE });
+}
+// Blackjack tables (بلاك جاك): free, for fun points only (see 37_roulette.ts), never dinars.
+// A table has 5 seats. Anyone can open a table and watch, sit in a free seat, bet, and stand up
+// at any time (a hand already dealt is then played out as "stand"). The server deals from a
+// 6-deck shoe, runs the turn clock and the dealer, and pays: win 1:1, blackjack 3:2, push back.
+// Dealer stands on all 17s. Double down on the first two cards.
+var BJ_SEATS = 5;
+var BJ_TICK = 2; // ticks a second
+var BJ_BET_MS = 12000;
+var BJ_TURN_MS = 20000;
+var BJ_RESULT_MS = 5000;
+var BJ_EMPTY_MS = 60000;
+var BJ_DECKS = 6;
+var BJ_BETS = [10, 100, 500]; // the chip pictures in the app
+var BJOP = { SIT: 61, LEAVE_SEAT: 62, BET: 63, HIT: 64, STAND: 65, DOUBLE: 66, STATE: 70, ERROR: 71 };
+// ───────── rules (pure, tested offline) ─────────
+function bjNewShoe(rand) {
+    var ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+    var suits = ['S', 'H', 'D', 'C'];
+    var shoe = [];
+    for (var d = 0; d < BJ_DECKS; d++)
+        for (var r = 0; r < ranks.length; r++)
+            for (var s = 0; s < suits.length; s++)
+                shoe.push(ranks[r] + suits[s]);
+    for (var i = shoe.length - 1; i > 0; i--) {
+        var j = rand(i + 1);
+        var t = shoe[i];
+        shoe[i] = shoe[j];
+        shoe[j] = t;
+    }
+    return shoe;
+}
+function bjValue(card) {
+    var r = card.substr(0, card.length - 1);
+    if (r === 'A')
+        return 11;
+    if (r === 'J' || r === 'Q' || r === 'K')
+        return 10;
+    return parseInt(r, 10);
+}
+// best total of a hand and whether an ace still counts 11
+function bjTotal(cards) {
+    var total = 0;
+    var aces = 0;
+    for (var i = 0; i < cards.length; i++) {
+        var v = bjValue(cards[i]);
+        if (v === 11)
+            aces++;
+        total += v;
+    }
+    while (total > 21 && aces > 0) {
+        total -= 10;
+        aces--;
+    }
+    return { total: total, soft: aces > 0 };
+}
+function bjIsBlackjack(cards) {
+    return cards.length === 2 && bjTotal(cards).total === 21;
+}
+// what a hand gets back (stake included) against the dealer's final cards
+function bjSettleHand(cards, bet, dealer) {
+    var me = bjTotal(cards).total;
+    var dl = bjTotal(dealer).total;
+    var myBj = bjIsBlackjack(cards);
+    var dlBj = bjIsBlackjack(dealer);
+    if (me > 21)
+        return { result: 'bust', payout: 0 };
+    if (myBj && !dlBj)
+        return { result: 'blackjack', payout: bet + Math.floor((bet * 3) / 2) };
+    if (dlBj && !myBj)
+        return { result: 'lose', payout: 0 };
+    if (myBj && dlBj)
+        return { result: 'push', payout: bet };
+    if (dl > 21 || me > dl)
+        return { result: 'win', payout: bet * 2 };
+    if (me === dl)
+        return { result: 'push', payout: bet };
+    return { result: 'lose', payout: 0 };
+}
+// the dealer draws to 17 and stands on all 17s
+function bjDealerPlay(dealer, draw) {
+    var out = dealer.slice();
+    while (bjTotal(out).total < 17)
+        out.push(draw());
+    return out;
+}
+// ───────── table ─────────
+function bjRandom(nk) {
+    return function (max) {
+        // two random bytes: fair for any shoe size up to 65536
+        for (;;) {
+            var hex = nk.uuidv4().replace(/-/g, '');
+            var v = parseInt(hex.substr(0, 4), 16);
+            var limit = 65536 - (65536 % max);
+            if (v < limit)
+                return v % max;
+        }
+    };
+}
+function bjDraw(nk, state) {
+    if (state.shoe.length < 20)
+        state.shoe = bjNewShoe(bjRandom(nk));
+    return state.shoe.pop();
+}
+function bjLabel(state) {
+    var free = 0;
+    for (var i = 0; i < BJ_SEATS; i++)
+        if (!state.seats[i])
+            free++;
+    return JSON.stringify({ game: 'blackjack', free: free });
+}
+function blackjackMatchInit(ctx, logger, nk, params) {
+    var seats = [];
+    for (var i = 0; i < BJ_SEATS; i++)
+        seats.push(null);
+    var state = {
+        seats: seats,
+        dealer: [],
+        reveal: false,
+        shoe: bjNewShoe(bjRandom(nk)),
+        phase: 'waiting',
+        turn: -1,
+        deadline: 0,
+        presences: {},
+        points: {},
+        emptySince: Date.now(),
+        round: 0,
+    };
+    return { state: state, tickRate: BJ_TICK, label: bjLabel(state) };
+}
+function blackjackMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
+    var n = 0;
+    for (var k in state.presences)
+        n++;
+    if (n >= 30)
+        return { state: state, accept: false, rejectMessage: 'table full' };
+    return { state: state, accept: true };
+}
+function blackjackMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
+    for (var i = 0; i < presences.length; i++) {
+        state.presences[presences[i].userId] = presences[i];
+        state.points[presences[i].userId] = funPoints(nk, presences[i].userId);
+    }
+    bjBroadcast(dispatcher, state);
+    return { state: state };
+}
+function blackjackMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
+    for (var i = 0; i < presences.length; i++) {
+        delete state.presences[presences[i].userId];
+        bjStandUp(nk, state, presences[i].userId);
+    }
+    dispatcher.matchLabelUpdate(bjLabel(state));
+    bjBroadcast(dispatcher, state);
+    return { state: state };
+}
+function bjSeatOf(state, userId) {
+    for (var i = 0; i < BJ_SEATS; i++) {
+        var s = state.seats[i];
+        if (s && s.userId === userId && !s.away)
+            return i;
+    }
+    return -1;
+}
+// a player leaves their seat: a bet not dealt yet comes back, a dealt hand plays out as stand
+function bjStandUp(nk, state, userId) {
+    var i = bjSeatOf(state, userId);
+    if (i < 0)
+        return;
+    var s = state.seats[i];
+    if (state.phase === 'waiting' || state.phase === 'betting' || s.cards.length === 0) {
+        if (s.bet > 0)
+            state.points[userId] = funAdjust(nk, userId, s.bet);
+        state.seats[i] = null;
+    }
+    else {
+        s.away = true;
+    }
+}
+function bjInHand(s) {
+    return !!s && s.bet > 0 && s.cards.length > 0;
+}
+function bjNextTurn(state) {
+    for (var i = 0; i < BJ_SEATS; i++) {
+        var s = state.seats[i];
+        if (bjInHand(s) && !s.done) {
+            state.turn = i;
+            state.deadline = Date.now() + BJ_TURN_MS;
+            return;
+        }
+    }
+    state.turn = -1;
+    state.phase = 'dealer';
+}
+function bjDeal(nk, state) {
+    state.round++;
+    state.dealer = [];
+    state.reveal = false;
+    var any = false;
+    for (var i = 0; i < BJ_SEATS; i++) {
+        var s = state.seats[i];
+        if (s && s.bet > 0) {
+            s.cards = [];
+            s.done = false;
+            s.doubled = false;
+            s.result = '';
+            s.payout = 0;
+            any = true;
+        }
+    }
+    if (!any) {
+        state.phase = 'waiting';
+        return;
+    }
+    for (var round = 0; round < 2; round++) {
+        for (var j = 0; j < BJ_SEATS; j++) {
+            var p = state.seats[j];
+            if (p && p.bet > 0)
+                p.cards.push(bjDraw(nk, state));
+        }
+        state.dealer.push(bjDraw(nk, state));
+    }
+    // dealer blackjack ends the round at once; a player blackjack waits for the settle
+    if (bjIsBlackjack(state.dealer)) {
+        for (var d = 0; d < BJ_SEATS; d++) {
+            var q = state.seats[d];
+            if (bjInHand(q))
+                q.done = true;
+        }
+    }
+    else {
+        for (var b = 0; b < BJ_SEATS; b++) {
+            var r = state.seats[b];
+            if (bjInHand(r) && bjIsBlackjack(r.cards))
+                r.done = true;
+        }
+    }
+    state.phase = 'playing';
+    bjNextTurn(state);
+}
+function bjFinishRound(nk, state) {
+    state.reveal = true;
+    var live = false;
+    for (var i = 0; i < BJ_SEATS; i++) {
+        var s = state.seats[i];
+        if (bjInHand(s) && bjTotal(s.cards).total <= 21)
+            live = true;
+    }
+    if (live && !bjIsBlackjack(state.dealer)) {
+        state.dealer = bjDealerPlay(state.dealer, function () {
+            return bjDraw(nk, state);
+        });
+    }
+    for (var j = 0; j < BJ_SEATS; j++) {
+        var p = state.seats[j];
+        if (!bjInHand(p))
+            continue;
+        var seat = p;
+        var r = bjSettleHand(seat.cards, seat.bet, state.dealer);
+        seat.result = r.result;
+        seat.payout = r.payout;
+        state.points[seat.userId] = r.payout > 0 ? funAdjust(nk, seat.userId, r.payout) : funPoints(nk, seat.userId);
+    }
+    state.phase = 'result';
+    state.deadline = Date.now() + BJ_RESULT_MS;
+}
+function bjNewRound(state) {
+    for (var i = 0; i < BJ_SEATS; i++) {
+        var s = state.seats[i];
+        if (!s)
+            continue;
+        if (s.away) {
+            state.seats[i] = null;
+            continue;
+        }
+        s.bet = 0;
+        s.cards = [];
+        s.done = false;
+        s.doubled = false;
+        s.result = '';
+        s.payout = 0;
+    }
+    state.dealer = [];
+    state.reveal = false;
+    state.turn = -1;
+    state.phase = 'waiting';
+}
+function blackjackMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
+    var changed = false;
+    var now = Date.now();
+    for (var m = 0; m < messages.length; m++) {
+        var msg = messages[m];
+        var userId = msg.sender.userId;
+        var body = {};
+        try {
+            body = JSON.parse(nk.binaryToString(msg.data) || '{}');
+        }
+        catch (e) { }
+        var err = '';
+        try {
+            err = bjHandle(nk, state, userId, msg.opCode, body);
+        }
+        catch (e) {
+            err = String((e && e.message) || e);
+        }
+        if (err)
+            dispatcher.broadcastMessage(BJOP.ERROR, JSON.stringify({ code: err }), [msg.sender]);
+        else
+            changed = true;
+    }
+    // the clock
+    if (state.phase === 'betting' && now >= state.deadline) {
+        bjDeal(nk, state);
+        changed = true;
+    }
+    else if (state.phase === 'playing') {
+        var t = state.turn >= 0 ? state.seats[state.turn] : null;
+        if (t && (t.away || now >= state.deadline)) {
+            t.done = true; // away or out of time: stand
+            bjNextTurn(state);
+            changed = true;
+        }
+    }
+    if (state.phase === 'dealer') {
+        bjFinishRound(nk, state);
+        changed = true;
+    }
+    else if (state.phase === 'result' && now >= state.deadline) {
+        bjNewRound(state);
+        changed = true;
+    }
+    if (changed) {
+        dispatcher.matchLabelUpdate(bjLabel(state));
+        bjBroadcast(dispatcher, state);
+    }
+    // close a table nobody watches
+    var watchers = 0;
+    for (var k in state.presences)
+        watchers++;
+    if (watchers > 0)
+        state.emptySince = now;
+    else if (now - state.emptySince > BJ_EMPTY_MS && state.phase === 'waiting')
+        return null;
+    return { state: state };
+}
+// One player's action. Returns an error code, or '' when it was applied.
+function bjHandle(nk, state, userId, op, body) {
+    var mine = bjSeatOf(state, userId);
+    if (op === BJOP.SIT) {
+        if (mine >= 0)
+            return 'already seated';
+        var seat = Math.floor(Number(body.seat));
+        if (!(seat >= 0 && seat < BJ_SEATS) || state.seats[seat])
+            return 'seat taken';
+        state.seats[seat] = { userId: userId, name: rxUsername(nk, userId), bet: 0, cards: [], doubled: false, done: false, away: false, result: '', payout: 0 };
+        return '';
+    }
+    if (op === BJOP.LEAVE_SEAT) {
+        if (mine < 0)
+            return 'not seated';
+        bjStandUp(nk, state, userId);
+        return '';
+    }
+    if (mine < 0)
+        return 'not seated';
+    var s = state.seats[mine];
+    if (op === BJOP.BET) {
+        if (state.phase !== 'waiting' && state.phase !== 'betting')
+            return 'round in play';
+        var amount = Math.floor(Number(body.amount));
+        if (rxIndexOf(BJ_BETS, amount) === -1)
+            return 'bad bet';
+        if (s.bet + amount > 1000)
+            return 'bad bet';
+        var left = funAdjust(nk, userId, -amount);
+        if (left < 0)
+            return 'not enough fun points';
+        state.points[userId] = left;
+        s.bet += amount;
+        if (state.phase === 'waiting') {
+            state.phase = 'betting';
+            state.deadline = Date.now() + BJ_BET_MS;
+        }
+        return '';
+    }
+    if (op === 67) {
+        // clear my bet before the deal
+        if (state.phase !== 'waiting' && state.phase !== 'betting')
+            return 'round in play';
+        if (s.bet > 0)
+            state.points[userId] = funAdjust(nk, userId, s.bet);
+        s.bet = 0;
+        return '';
+    }
+    if (state.phase !== 'playing' || state.turn !== mine)
+        return 'not your turn';
+    if (op === BJOP.HIT) {
+        s.cards.push(bjDraw(nk, state));
+        if (bjTotal(s.cards).total >= 21) {
+            s.done = true;
+            bjNextTurn(state);
+        }
+        else
+            state.deadline = Date.now() + BJ_TURN_MS;
+        return '';
+    }
+    if (op === BJOP.STAND) {
+        s.done = true;
+        bjNextTurn(state);
+        return '';
+    }
+    if (op === BJOP.DOUBLE) {
+        if (s.cards.length !== 2)
+            return 'cannot double';
+        var after = funAdjust(nk, userId, -s.bet);
+        if (after < 0)
+            return 'not enough fun points';
+        state.points[userId] = after;
+        s.bet *= 2;
+        s.doubled = true;
+        s.cards.push(bjDraw(nk, state));
+        s.done = true;
+        bjNextTurn(state);
+        return '';
+    }
+    return 'unknown';
+}
+function bjBroadcast(dispatcher, state) {
+    var seats = [];
+    for (var i = 0; i < BJ_SEATS; i++) {
+        var s = state.seats[i];
+        if (!s) {
+            seats.push(null);
+            continue;
+        }
+        var t = bjTotal(s.cards);
+        seats.push({ userId: s.userId, name: s.name, bet: s.bet, cards: s.cards, total: t.total, soft: t.soft, done: s.done, doubled: s.doubled, away: s.away, result: s.result, payout: s.payout });
+    }
+    var dealer = state.reveal ? state.dealer : state.dealer.length ? [state.dealer[0], '??'] : [];
+    var dt = bjTotal(state.reveal ? state.dealer : state.dealer.slice(0, 1));
+    var left = state.deadline ? Math.max(0, state.deadline - Date.now()) : 0;
+    for (var k in state.presences) {
+        var p = state.presences[k];
+        var view = {
+            seats: seats,
+            dealer: dealer,
+            dealerTotal: state.dealer.length ? dt.total : 0,
+            phase: state.phase,
+            turn: state.turn,
+            msLeft: state.phase === 'betting' || state.phase === 'playing' || state.phase === 'result' ? left : 0,
+            round: state.round,
+            bets: BJ_BETS,
+            me: p.userId,
+            points: state.points[p.userId] || 0,
+        };
+        dispatcher.broadcastMessage(BJOP.STATE, JSON.stringify(view), [p]);
+    }
+}
+function blackjackMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSeconds) {
+    // bets not dealt yet go back
+    for (var i = 0; i < BJ_SEATS; i++) {
+        var s = state.seats[i];
+        if (s && s.bet > 0 && s.cards.length === 0) {
+            try {
+                funAdjust(nk, s.userId, s.bet);
+            }
+            catch (e) { }
+        }
+    }
+    return { state: state };
+}
+function blackjackMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
+    return { state: state, data: '' };
+}
+// A table with a free seat, or a new one.
+function rpcBlackjackTable(ctx, logger, nk, payload) {
+    rxRequireUser(ctx);
+    var list = nk.matchList(50, true, null, null, null, '') || [];
+    for (var i = 0; i < list.length; i++) {
+        try {
+            var l = JSON.parse(list[i].label || '{}');
+            if (l.game === 'blackjack' && l.free > 0)
+                return JSON.stringify({ matchId: list[i].matchId });
+        }
+        catch (e) { }
+    }
+    return JSON.stringify({ matchId: nk.matchCreate('blackjack', {}) });
+}
 // The bank. UT has a fixed supply: the owner mints an amount once into the RESERVE, and from then on
 // every unit only moves between accounts, never appears or disappears:
 //
@@ -9048,6 +9661,9 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('bot_offer', rpcBotOffer);
     initializer.registerRpc('slots_state', rpcSlotsState);
     initializer.registerRpc('slots_spin', rpcSlotsSpin);
+    initializer.registerRpc('roulette_info', rpcRouletteInfo);
+    initializer.registerRpc('roulette_spin', rpcRouletteSpin);
+    initializer.registerRpc('blackjack_table', rpcBlackjackTable);
     initializer.registerRpc('admin_bots', rpcAdminBots);
     initializer.registerRpc('admin_live', rpcAdminLive);
     initializer.registerRpc('admin_match_view', rpcAdminMatchView);
@@ -9130,6 +9746,15 @@ function InitModule(ctx, logger, nk, initializer) {
         matchLoop: discsMatchLoop,
         matchTerminate: discsMatchTerminate,
         matchSignal: discsMatchSignal,
+    });
+    initializer.registerMatch('blackjack', {
+        matchInit: blackjackMatchInit,
+        matchJoinAttempt: blackjackMatchJoinAttempt,
+        matchJoin: blackjackMatchJoin,
+        matchLeave: blackjackMatchLeave,
+        matchLoop: blackjackMatchLoop,
+        matchTerminate: blackjackMatchTerminate,
+        matchSignal: blackjackMatchSignal,
     });
     initializer.registerMatch('cards51', {
         matchInit: cardsMatchInit,

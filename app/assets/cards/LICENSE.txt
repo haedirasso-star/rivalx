@@ -1,0 +1,2 @@
+Playing cards: Vector Playing Cards (https://github.com/notpeter/Vector-Playing-Cards), from Byron Knoll's
+vector-playing-cards. Public domain (or WTFPL where public domain is not recognised). Rendered to PNG for RivalX.

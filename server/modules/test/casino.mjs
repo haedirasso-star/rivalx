@@ -69,7 +69,7 @@ const t1 = await rpc(A, 'blackjack_table');
 const t2 = await rpc(B, 'blackjack_table');
 assert.strictEqual(t1.matchId, t2.matchId, 'both sit at the table with free seats');
 const matchId = t1.matchId;
-async function join(S, seat) {
+async function join(S) {
   const s = await socket(S);
   const st = { last: null, errors: [] };
   s.on((m) => {
@@ -79,7 +79,8 @@ async function join(S, seat) {
     if (Number(d.op_code) === 71) st.errors.push(body.code);
     if (Number(d.op_code) !== 70) return;
     st.last = body;
-    if (body.phase === 'playing' && body.turn === seat && body.seats[seat] && body.seats[seat].userId === body.me && !body.seats[seat].done) {
+    const t = body.seats[body.turn];
+    if (body.phase === 'playing' && t && t.userId === body.me && !t.done) {
       s.raw({ match_data_send: { match_id: matchId, op_code: '65', data: b64({}) } });
     }
   });
@@ -87,15 +88,20 @@ async function join(S, seat) {
   const send = (op, body) => s.raw({ match_data_send: { match_id: matchId, op_code: String(op), data: b64(body || {}) } });
   return { s, st, send };
 }
-const pa = await join(A, 0);
-const pb = await join(B, 1);
+const pa = await join(A);
+const pb = await join(B);
 await sleep(600);
 pa.send(61, { seat: 0 });
 pb.send(61, { seat: 0 });
 await sleep(800);
-assert(pb.st.errors.includes('seat taken'), 'one person per seat');
-pb.send(61, { seat: 1 });
+// one of them got seat 0, the other was told it is taken
+const uidA = pa.st.last.me;
+const aFirst = pa.st.last.seats[0] && pa.st.last.seats[0].userId === uidA;
+const late = aFirst ? pb : pa;
+assert(late.st.errors.includes('seat taken'), 'one person per seat');
+late.send(61, { seat: 1 });
 await sleep(800);
+const seatA = aFirst ? 0 : 1, seatB = aFirst ? 1 : 0;
 const beforeA = pa.st.last.points;
 const beforeB = pb.st.last.points;
 pa.send(63, { amount: 7 });
@@ -111,7 +117,7 @@ while (!(pa.st.last && pa.st.last.phase === 'result') && Date.now() - t0 < 60000
 const res = pa.st.last;
 assert.strictEqual(res.phase, 'result', 'the round was dealt, played and settled');
 assert(res.dealer.indexOf('??') === -1, 'the dealer card is shown at the end');
-const sa = res.seats[0], sb = res.seats[1];
+const sa = res.seats[seatA], sb = res.seats[seatB];
 assert(['win', 'blackjack', 'push', 'lose', 'bust'].includes(sa.result));
 assert.strictEqual(res.points, beforeA - 10 + sa.payout);
 assert.strictEqual(pb.st.last.points, beforeB - 100 + sb.payout);
@@ -125,7 +131,7 @@ await sleep(600);
 pa.send(62, {});
 await sleep(800);
 assert.strictEqual(pa.st.last.points, now, 'a bet not dealt comes back');
-assert.strictEqual(pa.st.last.seats[0], null);
+assert.strictEqual(pa.st.last.seats[seatA], null);
 ok('standing up before the deal returns the bet and frees the seat');
 pa.s.close();
 pb.s.close();

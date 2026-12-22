@@ -102,7 +102,7 @@ class _RematchPanelState extends State<RematchPanel> {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xF21B1E26), Color(0xF2121418)]),
+        color: RxColors.surface,
         border: Border.all(color: RxColors.gold.withAlpha(110)),
         boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 8))],
       ),
@@ -114,7 +114,7 @@ class _RematchPanelState extends State<RematchPanel> {
           Container(
             height: 48,
             alignment: Alignment.center,
-            decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0x26FFFFFF))),
+            decoration: BoxDecoration(color: RxColors.tint(0x14), borderRadius: BorderRadius.circular(14), border: Border.all(color: RxColors.tint(0x26))),
             child: Text(s.t('free_game'), style: RxText.display(18, color: RxColors.win)),
           )
         else
@@ -127,7 +127,7 @@ class _RematchPanelState extends State<RematchPanel> {
                 height: 48,
                 margin: const EdgeInsets.symmetric(horizontal: 10),
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0x26FFFFFF))),
+                decoration: BoxDecoration(color: RxColors.tint(0x14), borderRadius: BorderRadius.circular(14), border: Border.all(color: RxColors.tint(0x26))),
                 child: _stake == 0
                     ? Text(s.t('free_game'), style: RxText.display(18, color: RxColors.win))
                     : Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.ltr, children: [
@@ -163,7 +163,7 @@ class _Round extends StatelessWidget {
         child: Container(
           width: 44,
           height: 44,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0x1FFFFFFF), border: Border.all(color: const Color(0x33FFFFFF))),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: RxColors.tint(0x1F), border: Border.all(color: RxColors.tint(0x33))),
           child: Icon(icon, color: RxColors.bone),
         ),
       );

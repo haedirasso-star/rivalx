@@ -103,7 +103,7 @@ class _TotvLiveCardState extends State<TotvLiveCard> with WidgetsBindingObserver
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(22),
-            color: RxColors.surface2,
+            color: RxDark.surface2,
             border: Border.all(color: onAir ? const Color(0xAAFF2D46) : const Color(0x22FFFFFF), width: 1.4),
             boxShadow: onAir ? [BoxShadow(color: const Color(0xFFFF2D46).withAlpha(45), blurRadius: 22, offset: const Offset(0, 8))] : null,
           ),
@@ -123,20 +123,20 @@ class _TotvLiveCardState extends State<TotvLiveCard> with WidgetsBindingObserver
                     decoration: BoxDecoration(color: onAir ? const Color(0xFFFF2D46) : const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(20)),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       if (onAir) ...[const LiveDot(size: 7), const SizedBox(width: 5)],
-                      Text(onAir ? s.t('live_now') : s.t('live_off'), style: RxText.body(12, color: Colors.white, weight: FontWeight.w800)),
+                      Text(onAir ? s.t('live_now') : s.t('live_off'), style: RxTextDark.body(12, color: Colors.white, weight: FontWeight.w800)),
                     ]),
                   ),
                   const Spacer(),
-                  Text(name, style: RxText.display(16)),
+                  Text(name, style: RxTextDark.display(16)),
                 ]),
                 const Spacer(),
-                if (title.isNotEmpty) Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: RxText.display(20)),
+                if (title.isNotEmpty) Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: RxTextDark.display(20)),
                 const SizedBox(height: 6),
                 if (onAir)
                   Row(children: [
                     const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 22),
                     const SizedBox(width: 6),
-                    Text(s.t('live_watch'), style: RxText.body(14, weight: FontWeight.w800)),
+                    Text(s.t('live_watch'), style: RxTextDark.body(14, weight: FontWeight.w800)),
                   ]),
               ]),
             ),
@@ -243,7 +243,7 @@ class _TotvLivePlayerState extends State<TotvLivePlayer> {
                 ? AspectRatio(aspectRatio: c.value.aspectRatio == 0 ? 16 / 9 : c.value.aspectRatio, child: VideoPlayer(c))
                 : _failed
                     ? Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(context.s.t('live_off'), style: RxText.body(15)),
+                        Text(context.s.t('live_off'), style: RxTextDark.body(15)),
                         const SizedBox(height: 12),
                         TextButton(onPressed: _open, child: Text(context.s.t('retry'))),
                       ])
@@ -264,7 +264,7 @@ class _TotvLivePlayerState extends State<TotvLivePlayer> {
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.only(top: 9),
-                      child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(15, weight: FontWeight.w800)),
+                      child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(15, weight: FontWeight.w800)),
                     ),
                   ),
                 ]),

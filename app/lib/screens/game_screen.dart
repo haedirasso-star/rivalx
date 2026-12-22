@@ -148,7 +148,7 @@ class _GameScreenState extends State<GameScreen> {
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                        FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(g.name(ar), maxLines: 1, style: RxText.display(32).copyWith(height: 1.15))),
+                        FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(g.name(ar), maxLines: 1, style: RxText.display(32))),
                         Text('${s.t('min_stake')} ${fmtIqd(g.minStake)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(13.5, weight: FontWeight.w600)),
                       ]),
                     ),
@@ -158,9 +158,9 @@ class _GameScreenState extends State<GameScreen> {
                       child: Container(
                         width: 60,
                         height: 60,
-                        decoration: BoxDecoration(color: const Color(0x59081020), borderRadius: BorderRadius.circular(19), border: Border.all(color: const Color(0x66FFFFFF), width: 1.4)),
+                        decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: RxColors.line)),
                         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                          const Icon(Icons.info_rounded, size: 23, color: RxColors.bone),
+                          Icon(Icons.info_rounded, size: 23, color: RxColors.bone),
                           Text(s.t('how_word'), style: RxText.body(12, weight: FontWeight.w800)),
                         ]),
                       ),
@@ -286,8 +286,8 @@ class _GameScreenState extends State<GameScreen> {
             child: Container(
               width: 46,
               height: 46,
-              decoration: BoxDecoration(color: const Color(0x99081020), shape: BoxShape.circle, border: Border.all(color: const Color(0x4DFFFFFF))),
-              child: const IconTheme(data: IconThemeData(color: RxColors.bone, size: 22), child: BackButtonIcon()),
+              decoration: BoxDecoration(color: const Color(0x99000000), shape: BoxShape.circle, border: Border.all(color: const Color(0x4DFFFFFF))),
+              child: IconTheme(data: IconThemeData(color: Colors.white, size: 22), child: BackButtonIcon()),
             ),
           ),
         ),
@@ -325,15 +325,15 @@ class _GameScreenState extends State<GameScreen> {
   }
 }
 
-/// How the game is played: its description and numbered steps, on a paper-like sheet.
+/// How the game is played: its description and numbered steps, on a sheet.
 Future<void> showRules(BuildContext context, GameInfo g) {
-  const ink = Color(0xFF22190F);
+  final ink = RxColors.bone;
   final s = context.s;
   final steps = g.steps(s.isAr);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: const Color(0xFFF7F0E0),
+    backgroundColor: RxColors.surface,
     builder: (ctx) => SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
@@ -351,7 +351,7 @@ Future<void> showRules(BuildContext context, GameInfo g) {
               Padding(
                 padding: const EdgeInsets.only(top: 14),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  SizedBox(width: 32, child: Text('${i + 1}', style: RxText.display(25, color: const Color(0xFFB83A10)).copyWith(height: 1.1))),
+                  SizedBox(width: 32, child: Text('${i + 1}', style: RxText.display(25, color: RxColors.flare2))),
                   Expanded(child: Text(t, style: RxText.body(15, color: ink, weight: FontWeight.w600))),
                 ]),
               ),

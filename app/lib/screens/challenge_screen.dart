@@ -307,7 +307,7 @@ class _CopyRow extends StatelessWidget {
       Expanded(child: Text(label, style: RxText.body(14, color: RxColors.muted))),
       Directionality(textDirection: TextDirection.ltr, child: Text(value, style: RxText.mono(22))),
       IconButton(
-        icon: const Icon(Icons.copy_rounded, size: 18, color: RxColors.muted),
+        icon: Icon(Icons.copy_rounded, size: 18, color: RxColors.muted),
         onPressed: () {
           Clipboard.setData(ClipboardData(text: value));
           HapticFeedback.selectionClick();
@@ -328,7 +328,7 @@ class _Deadline extends StatelessWidget {
     final hh = t.hour.toString().padLeft(2, '0');
     final mm = t.minute.toString().padLeft(2, '0');
     return Row(children: [
-      const Icon(Icons.schedule, size: 16, color: RxColors.muted),
+      Icon(Icons.schedule, size: 16, color: RxColors.muted),
       const SizedBox(width: 6),
       Text('${context.s.t('deadline')}  ', style: RxText.body(13, color: RxColors.muted)),
       Directionality(textDirection: TextDirection.ltr, child: Text('$hh:$mm', style: RxText.mono(14))),

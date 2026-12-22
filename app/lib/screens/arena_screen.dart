@@ -91,7 +91,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: RxColors.line)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.receipt_long_rounded, size: 20, color: RxColors.gold),
+                Icon(Icons.receipt_long_rounded, size: 20, color: RxColors.gold),
                 const SizedBox(width: 8),
                 Text(s.t('bets_title'), style: RxText.body(13.5, weight: FontWeight.w800)),
               ]),
@@ -107,7 +107,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: RxColors.surface, border: Border.all(color: RxColors.line)),
             child: Row(children: [
-              const Icon(Icons.person_search_rounded, color: RxColors.flare2),
+              Icon(Icons.person_search_rounded, color: RxColors.flare2),
               const SizedBox(width: 10),
               Expanded(child: Text(s.t('find_rival_hint'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(14.5, color: RxColors.muted, weight: FontWeight.w600))),
             ]),
@@ -164,7 +164,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
       body: widget.standalone ? body : SafeArea(bottom: false, child: body),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, widget.standalone ? 8 : 92),
+        padding: EdgeInsets.fromLTRB(16, 0, 16, widget.standalone ? 8 : 76),
         child: SizedBox(width: double.infinity, child: SolidButton(label: s.t('new_challenge'), onTap: () => _create())),
       ),
     );
@@ -250,7 +250,7 @@ class ChallengeTile extends StatelessWidget {
           ),
           Container(
             padding: const EdgeInsets.fromLTRB(14, 9, 9, 9),
-            color: const Color(0x40000000),
+            color: RxColors.tint(0x0A),
             child: Row(children: [
               Avatar(name: creator, size: 30, ring: Colors.transparent),
               const SizedBox(width: 8),

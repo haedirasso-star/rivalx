@@ -176,7 +176,7 @@ class _WalletScreenState extends State<WalletScreen> {
           else if (shown.isEmpty)
             Panel(
               child: Column(children: [
-                const Icon(Icons.receipt_long_rounded, size: 40, color: RxColors.muted),
+                Icon(Icons.receipt_long_rounded, size: 40, color: RxColors.muted),
                 const SizedBox(height: 8),
                 Text(s.t('wallet_empty'), textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted)),
               ]),
@@ -270,7 +270,7 @@ class _BalanceCardState extends State<_BalanceCard> with SingleTickerProviderSta
                       left: -120 + t / 0.4 * 600,
                       child: Transform.rotate(
                         angle: 0.4,
-                        child: Container(width: 70, decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0x00FFFFFF), Color(0x33FFFFFF), Color(0x00FFFFFF)]))),
+                        child: Container(width: 70, decoration: BoxDecoration(gradient: LinearGradient(colors: const [Color(0x00FFFFFF), Color(0x33FFFFFF), Color(0x00FFFFFF)]))),
                       ),
                     );
                   },
@@ -284,7 +284,7 @@ class _BalanceCardState extends State<_BalanceCard> with SingleTickerProviderSta
                     Directionality(
                       textDirection: TextDirection.ltr,
                       child: Row(children: [
-                        Text('RIVALX', style: RxText.score(15, color: const Color(0xE6FFFFFF))),
+                        Text('RIVALX', style: RxText.brand(15, color: const Color(0xE6FFFFFF))),
                         const Spacer(),
                         if (widget.walletId.isNotEmpty)
                           GestureDetector(
@@ -382,7 +382,7 @@ class _Segmented extends StatelessWidget {
     return Container(
       height: 44,
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0x1FFFFFFF))),
+      decoration: BoxDecoration(color: RxColors.tint(0x14), borderRadius: BorderRadius.circular(16), border: Border.all(color: RxColors.tint(0x1F))),
       child: LayoutBuilder(builder: (context, box) {
         final w = box.maxWidth / options.length;
         final rtl = Directionality.of(context) == TextDirection.rtl;
@@ -397,8 +397,7 @@ class _Segmented extends StatelessWidget {
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x40FFFFFF), Color(0x1AFFFFFF)]),
-                border: Border.all(color: const Color(0x40FFFFFF)),
+                color: RxColors.bone,
               ),
             ),
           ),
@@ -409,7 +408,7 @@ class _Segmented extends StatelessWidget {
                   behavior: HitTestBehavior.opaque,
                   onTap: () => onChanged(o.$1),
                   child: Center(
-                    child: Text(o.$2, style: RxText.body(13, color: o.$1 == value ? Colors.white : RxColors.muted, weight: FontWeight.w800)),
+                    child: Text(o.$2, style: RxText.body(13, color: o.$1 == value ? RxColors.ink : RxColors.muted, weight: FontWeight.w800)),
                   ),
                 ),
               ),
@@ -455,12 +454,10 @@ class _MoneyButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        height: 56,
+        height: 50,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
-          border: Border.all(color: const Color(0x55FFFFFF)),
-          boxShadow: [BoxShadow(color: colors.first.withAlpha(50), blurRadius: 16, offset: const Offset(0, 6))],
+          borderRadius: BorderRadius.circular(14),
+          color: colors.first,
         ),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Icon(icon, color: ink, size: 20),
@@ -472,7 +469,7 @@ class _MoneyButton extends StatelessWidget {
   }
 }
 
-/// Send / receive: big glass buttons under the card.
+/// Send / receive: the main buttons under the card.
 class _Action extends StatelessWidget {
   const _Action({super.key, required this.icon, required this.label, required this.onTap, this.filled = false});
   final IconData icon;
@@ -484,16 +481,14 @@ class _Action extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        height: 56,
+        height: 50,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          gradient: filled
-              ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF22C58B), Color(0xFF0E7C5A)])
-              : const LinearGradient(colors: [Color(0x1AFFFFFF), Color(0x0AFFFFFF)]),
-          border: Border.all(color: filled ? const Color(0x55FFFFFF) : const Color(0x22FFFFFF)),
+          borderRadius: BorderRadius.circular(14),
+          color: filled ? const Color(0xFF16875F) : RxColors.surface2,
+          border: filled ? null : Border.all(color: RxColors.line),
         ),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text(label, style: RxText.body(15, color: Colors.white, weight: FontWeight.w800)),
+          Text(label, style: RxText.body(15, color: filled ? Colors.white : RxColors.bone, weight: FontWeight.w800)),
         ]),
       ),
     );

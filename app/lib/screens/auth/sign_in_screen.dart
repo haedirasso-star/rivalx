@@ -77,8 +77,8 @@ class _OrLine extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Row(children: [
-        const Expanded(child: Divider(color: RxColors.line)),
+        Expanded(child: Divider(color: RxColors.line)),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(text, style: RxText.body(13, color: RxColors.muted))),
-        const Expanded(child: Divider(color: RxColors.line)),
+        Expanded(child: Divider(color: RxColors.line)),
       ]);
 }

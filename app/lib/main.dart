@@ -15,11 +15,6 @@ final rxMessenger = GlobalKey<ScaffoldMessengerState>();
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.light,
-    systemNavigationBarColor: RxColors.ink,
-  ));
   final state = AppState();
   GoalAlerts.init(rxMessenger);
   // a phone notification that arrives while the app is open shows as a banner
@@ -35,12 +30,39 @@ void main() {
   runApp(AppScope(state: state, child: const RivalXApp()));
 }
 
-class RivalXApp extends StatelessWidget {
-  const RivalXApp({super.key});
+class RivalXApp extends StatefulWidget {
+  const RivalXApp({super.key, this.home = const SplashScreen()});
+  final Widget home;
+  @override
+  State<RivalXApp> createState() => _RivalXAppState();
+}
+
+class _RivalXAppState extends State<RivalXApp> {
+  bool? _was;
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    if (_was != app.night) {
+      _was = app.night;
+      // pages already open take the new colours too
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        void redraw(Element e) {
+          e.markNeedsBuild();
+          e.visitChildren(redraw);
+        }
+
+        (context as Element).visitChildren(redraw);
+      });
+    }
+    final bars = app.night ? Brightness.light : Brightness.dark;
+    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: bars,
+      systemNavigationBarColor: RxColors.ink,
+      systemNavigationBarIconBrightness: bars,
+    ));
     return MaterialApp(
       title: 'RivalX',
       debugShowCheckedModeBanner: false,
@@ -54,7 +76,7 @@ class RivalXApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: const SplashScreen(),
+      home: widget.home,
     );
   }
 }

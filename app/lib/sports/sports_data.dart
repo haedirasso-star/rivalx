@@ -38,6 +38,12 @@ class SportsData {
   }
 
   /// All matches (a few days around today) and the leagues. Kept for a minute.
+  /// Sample matches for the pictures in the tests.
+  static void seed(Map<String, dynamic> d) {
+    _cache = d;
+    _at = DateTime.now();
+  }
+
   static Future<Map<String, dynamic>> matches({bool force = false}) async {
     if (!force && _cache != null && DateTime.now().difference(_at).inSeconds < 60) return _cache!;
     try {

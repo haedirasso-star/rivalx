@@ -228,8 +228,8 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                       if (q <= _n('balance'))
                         ActionChip(
                           onPressed: () => setState(() => _amount.text = '$q'),
-                          backgroundColor: const Color(0x14FFFFFF),
-                          side: const BorderSide(color: Color(0x22FFFFFF)),
+                          backgroundColor: RxColors.tint(0x14),
+                          side: BorderSide(color: RxColors.tint(0x22)),
                           shape: const StadiumBorder(),
                           label: Text(fmtIqd(q), style: RxText.score(14)),
                         ),
@@ -261,8 +261,8 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(16),
-                              color: x['id'] == _method ? _blue.withAlpha(30) : const Color(0x0DFFFFFF),
-                              border: Border.all(color: x['id'] == _method ? _blue : const Color(0x22FFFFFF), width: 1.4),
+                              color: x['id'] == _method ? _blue.withAlpha(30) : RxColors.tint(0x0D),
+                              border: Border.all(color: x['id'] == _method ? _blue : RxColors.tint(0x22), width: 1.4),
                             ),
                             child: Row(children: [
                               Container(
@@ -270,7 +270,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                                 height: 40,
                                 padding: const EdgeInsets.all(3),
                                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-                                child: _logos[x['id']] != null ? Image.asset(_logos[x['id']]!, fit: BoxFit.contain) : const Icon(Icons.payments_rounded, color: RxColors.ink),
+                                child: _logos[x['id']] != null ? Image.asset(_logos[x['id']]!, fit: BoxFit.contain) : const Icon(Icons.payments_rounded, color: RxDark.ink),
                               ),
                               const SizedBox(width: 8),
                               Expanded(child: Text('${x['label']}', maxLines: 2, style: RxText.body(13, weight: FontWeight.w800))),

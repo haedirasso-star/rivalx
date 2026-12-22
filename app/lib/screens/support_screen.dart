@@ -26,7 +26,7 @@ class SupportScreen extends StatelessWidget {
           ),
           title: Text(title, style: RxText.body(15, weight: FontWeight.w800)),
           subtitle: Text(sub, style: RxText.body(12.5, color: RxColors.muted)),
-          trailing: onTap == null ? null : const Icon(Icons.chevron_left_rounded, color: RxColors.muted),
+          trailing: onTap == null ? null : Icon(Icons.chevron_left_rounded, color: RxColors.muted),
         );
     return Scaffold(
       appBar: AppBar(title: Text(s.t('support_title'))),

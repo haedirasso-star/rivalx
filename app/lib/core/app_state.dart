@@ -9,6 +9,7 @@ import 'firebase.dart';
 import 'games.dart';
 import 'nakama.dart';
 import 'remote.dart';
+import 'theme.dart';
 
 /// App-wide state: the signed-in session, the realtime socket, the player's profile and language.
 class AppState extends ChangeNotifier {
@@ -21,6 +22,14 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? profile;
   String lang = 'ar';
   bool ready = false;
+
+  /// Black is the app's look; the player can switch to white in the account page.
+  bool get night => RxColors.dark;
+  Future<void> setNight(bool on) async {
+    RxColors.dark = on;
+    notifyListeners();
+    await _prefs?.setBool('night', on);
+  }
 
   String get userId => session?.userId ?? (profile?['userId'] ?? '') as String;
 
@@ -80,6 +89,7 @@ class AppState extends ChangeNotifier {
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     lang = _prefs!.getString('lang') ?? 'ar';
+    RxColors.dark = _prefs!.getBool('night') ?? true;
     // The server address comes from the online settings (no new app needed when it moves);
     // the address built into the app is only the fallback.
     await RemoteConfig.load(_prefs!);

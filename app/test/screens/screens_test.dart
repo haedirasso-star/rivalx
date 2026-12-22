@@ -18,12 +18,15 @@ import 'package:rivalx/domino/controller.dart';
 import 'package:rivalx/domino/table_screen.dart';
 import 'package:rivalx/widgets/rematch.dart';
 import 'package:rivalx/domino/sfx.dart';
+import 'package:rivalx/main.dart' show RivalXApp;
 import 'package:rivalx/screens/arena_screen.dart';
 import 'package:rivalx/screens/bets_screen.dart';
 import 'package:rivalx/screens/game_screen.dart';
 import 'package:rivalx/screens/home_screen.dart';
 import 'package:rivalx/screens/search_screen.dart';
 import 'package:rivalx/screens/shell.dart';
+import 'package:rivalx/sports/sports_data.dart';
+import 'package:rivalx/sports/sports_screen.dart';
 import 'package:rivalx/screens/profile_screen.dart';
 import 'package:rivalx/screens/wallet_screen.dart';
 import 'package:rivalx/screens/withdraw_screen.dart';
@@ -43,9 +46,8 @@ Future<void> _font(String family, String path) async {
 
 Future<void> loadFonts() async {
   await _font('Anton', 'assets/fonts/Anton-Regular.ttf');
-  await _font('Cairo', 'assets/fonts/Cairo-Variable.ttf');
-  await _font('Lalezar', 'assets/fonts/Lalezar-Regular.ttf');
-  await _font('Roboto', 'assets/fonts/Cairo-Variable.ttf');
+  await _font('Noto Sans Arabic', 'assets/fonts/NotoSansArabic.ttf');
+  await _font('Roboto', 'assets/fonts/NotoSansArabic.ttf');
   await _font('MaterialIcons', 'test/fonts/MaterialIcons.otf');
 }
 
@@ -226,6 +228,73 @@ void main() {
     }
 
     await page(const Shell(), 'shell');
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    SportsData.seed({
+      'leagues': {
+        'l1': {'ar': 'الدوري الإنجليزي الممتاز'},
+        'l2': {'ar': 'الدوري الإسباني'},
+      },
+      'matches': [
+        {'id': 1, 'lg': 'l1', 'ts': now - 3000, 'st': '2H', 'min': 61, 'gh': 2, 'ga': 1, 'h': {'ar': 'ليفربول'}, 'a': {'ar': 'تشيلسي'}},
+        {'id': 2, 'lg': 'l1', 'ts': now + 5400, 'st': 'NS', 'h': {'ar': 'أرسنال'}, 'a': {'ar': 'توتنهام'}},
+        {'id': 3, 'lg': 'l2', 'ts': now + 7200, 'st': 'NS', 'h': {'ar': 'برشلونة'}, 'a': {'ar': 'فالنسيا'}},
+        {'id': 4, 'lg': 'l2', 'ts': now - 9000, 'st': 'FT', 'gh': 0, 'ga': 0, 'h': {'ar': 'إشبيلية'}, 'a': {'ar': 'بيتيس'}},
+      ],
+    });
+    await t.tap(find.text('كرة القدم').last);
+    await run(t, 600);
+    await shoot(t, 'football');
+    await t.pumpWidget(const SizedBox());
+    Match match() => Match({
+          'id': 'x1',
+          'lg': 'l1',
+          'ts': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 7200,
+          'h': {'ar': 'لاتسيو'},
+          'a': {'ar': 'إنتر'},
+        });
+    await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'match');
+    await t.drag(find.byType(CustomScrollView), const Offset(0, -900));
+    await run(t, 500);
+    await shoot(t, 'match_list');
+    await t.pumpWidget(const SizedBox());
+    await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'match');
+    await t.tap(find.text('فوز 1').first);
+    await run(t, 600);
+    await shoot(t, 'match_pick');
+    await t.pumpWidget(const SizedBox());
+    RxColors.dark = false;
+    await page(const Shell(), 'white_home');
+    await t.pumpWidget(const SizedBox());
+    await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'white_match');
+    await t.pumpWidget(const SizedBox());
+    await page(const Scaffold(body: ProfileScreen()), 'white_account');
+    await t.pumpWidget(const SizedBox());
+    await page(const GameScreen(gameId: 'domino'), 'white_game');
+    await t.pumpWidget(const SizedBox());
+    await page(const Scaffold(body: WalletScreen()), 'white_wallet');
+    await t.pumpWidget(const SizedBox());
+    await page(const ArenaScreen(), 'white_arena');
+    await t.pumpWidget(const SizedBox());
+    RxColors.dark = true;
+    // the switch in the account page changes the whole app at once
+    await t.pumpWidget(AppScope(
+      state: AppState()
+        ..lang = 'ar'
+        ..profile = Map<String, dynamic>.from(_profile),
+      child: const RivalXApp(home: Scaffold(body: ProfileScreen())),
+    ));
+    await run(t, 600);
+    await t.scrollUntilVisible(find.byKey(const ValueKey('night')), 200, scrollable: find.byType(Scrollable).first);
+    await run(t, 300);
+    await t.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await run(t, 300);
+    await shoot(t, 'night_on');
+    await t.tap(find.byKey(const ValueKey('night')));
+    await run(t, 600);
+    expect(RxColors.dark, isFalse);
+    await shoot(t, 'night_off');
+    await t.pumpWidget(const SizedBox());
+    RxColors.dark = true;
     await t.pumpWidget(const SizedBox());
     for (final id in ['domino', 'discs3', 'tawla', 'cards51', 'cs2']) {
       await page(GameScreen(key: ValueKey(id), gameId: id), 'game_$id');

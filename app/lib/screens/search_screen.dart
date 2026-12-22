@@ -291,7 +291,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     return PopScope(
       canPop: false,
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: RxColors.ink,
         body: Stack(fit: StackFit.expand, children: [
           SafeArea(
             child: Padding(
@@ -337,7 +337,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                   const SizedBox(height: RxSpace.l),
                   Container(
                     padding: const EdgeInsets.all(RxSpace.m),
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: const Color(0x14FFFFFF), border: Border.all(color: fade(RxColors.flare, 0.4))),
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: RxColors.tint(0x14), border: Border.all(color: fade(RxColors.flare, 0.4))),
                     child: Column(children: [
                       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                         const Icon(Icons.smart_toy_rounded, color: RxColors.flare, size: 20),
@@ -389,8 +389,8 @@ class _RadarPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 6
       ..strokeCap = StrokeCap.round;
-    canvas.drawCircle(c, r, line..color = const Color(0x17FFFFFF));
-    canvas.drawArc(Rect.fromCircle(center: c, radius: r), t * 2 * math.pi, 1.15, false, line..color = Colors.white);
+    canvas.drawCircle(c, r, line..color = RxColors.tint(0x17));
+    canvas.drawArc(Rect.fromCircle(center: c, radius: r), t * 2 * math.pi, 1.15, false, line..color = RxColors.bone);
   }
 
   @override

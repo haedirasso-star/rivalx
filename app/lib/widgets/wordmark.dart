@@ -13,7 +13,7 @@ class Wordmark extends StatelessWidget {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
-        Text('RIVAL', style: RxText.score(size)),
+        Text('RIVAL', style: RxText.brand(size)),
         SizedBox(width: size * 0.08),
         CustomPaint(size: Size(size * 0.78, size * 0.98), painter: _XPainter()),
       ]),

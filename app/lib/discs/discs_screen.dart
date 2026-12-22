@@ -62,7 +62,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   int _shaker = -1; // whose cup is shaking (-1 none)
   String? _result;
   int _resultSeat = 0;
-  Color _resultColor = RxColors.bone;
+  Color _resultColor = RxDark.bone;
   Timer? _botTimer;
   late final AnimationController _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
 
@@ -285,21 +285,21 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     final s = context.s;
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: RxColors.surface,
+      backgroundColor: RxDark.surface,
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(s.t('ds_rules_title'), style: RxText.display(20)),
+            Text(s.t('ds_rules_title'), style: RxTextDark.display(20)),
             const SizedBox(height: 10),
             const _RuleRow(pairs: [[6, 6], [5, 5], [3, 3]], text: '+2', color: Color(0xFF4ADE80)),
             const _RuleRow(pairs: [[5, 6]], text: '+1', color: Color(0xFF4ADE80)),
             const _RuleRow(pairs: [[1, 1], [2, 2], [4, 4]], text: '−2', color: Color(0xFFFF6B5A)),
             const _RuleRow(pairs: [[1, 2]], text: '−1', color: Color(0xFFFF6B5A)),
             const SizedBox(height: 8),
-            Text(s.t('ds_rule_free'), style: RxText.body(13.5, color: const Color(0xFFF5C451), weight: FontWeight.w800)),
+            Text(s.t('ds_rule_free'), style: RxTextDark.body(13.5, color: const Color(0xFFF5C451), weight: FontWeight.w800)),
             const SizedBox(height: 6),
-            Text(s.t('ds_rule_win'), style: RxText.body(14, weight: FontWeight.w700)),
+            Text(s.t('ds_rule_win'), style: RxTextDark.body(14, weight: FontWeight.w700)),
           ]),
         ),
       ),
@@ -322,11 +322,11 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
         SafeArea(
           child: LayoutBuilder(builder: (context, outer) {
             final top = Row(children: [
-              IconButton(onPressed: () => Navigator.of(context).pop(), icon: const BackButtonIcon(), color: RxColors.bone),
-              Expanded(child: Text(s.t('game_discs3'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(18))),
+              IconButton(onPressed: () => Navigator.of(context).pop(), icon: const BackButtonIcon(), color: RxDark.bone),
+              Expanded(child: Text(s.t('game_discs3'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.display(18))),
               const GameAudioBar(),
               const SizedBox(width: 8),
-              if (_need > 1) Directionality(textDirection: TextDirection.ltr, child: Text('${_e.wins[0]} - ${_e.wins[1]}', style: RxText.score(16))),
+              if (_need > 1) Directionality(textDirection: TextDirection.ltr, child: Text('${_e.wins[0]} - ${_e.wins[1]}', style: RxTextDark.score(16))),
               const SizedBox(width: 10),
               GestureDetector(
                 onTap: _rules,
@@ -334,7 +334,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(color: const Color(0x26FFFFFF), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x33FFFFFF))),
-                  child: const Icon(Icons.info_outline_rounded, size: 19, color: RxColors.bone),
+                  child: const Icon(Icons.info_outline_rounded, size: 19, color: RxDark.bone),
                 ),
               ),
             ]);
@@ -377,9 +377,9 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
                   padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
                   decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(16)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: RxColors.gold)),
+                    const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: RxDark.gold)),
                     const SizedBox(width: 12),
-                    Text(s.t('dom_waiting'), style: RxText.body(15, weight: FontWeight.w700)),
+                    Text(s.t('dom_waiting'), style: RxTextDark.body(15, weight: FontWeight.w700)),
                   ]),
                 ),
               ),
@@ -396,11 +396,11 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
                 info: Column(mainAxisSize: MainAxisSize.min, children: [
                   Text(
                     (_over!['winnerSeat'] as num? ?? -1).toInt() < 0 ? s.t('dom_refunded') : ((_over!['winnerSeat'] as num).toInt() == _seat ? s.t('dom_you_win') : s.t('dom_you_lose')),
-                    style: RxText.display(40, color: (_over!['winnerSeat'] as num? ?? -1).toInt() == _seat ? RxColors.gold : RxColors.bone),
+                    style: RxTextDark.display(40, color: (_over!['winnerSeat'] as num? ?? -1).toInt() == _seat ? RxDark.gold : RxDark.bone),
                   ),
                   if ((_over!['reason'] ?? 'finished') != 'finished') ...[
                     const SizedBox(height: 8),
-                    Text(s.t('dom_reason_${_over!['reason']}'), textAlign: TextAlign.center, style: RxText.body(14, color: RxColors.muted)),
+                    Text(s.t('dom_reason_${_over!['reason']}'), textAlign: TextAlign.center, style: RxTextDark.body(14, color: RxDark.muted)),
                   ],
                 ]),
                 panel: RematchPanel(game: 'discs3', matchId: widget.online!.matchId, stake: (_over!['stake'] as num? ?? 0).toInt()),
@@ -451,15 +451,15 @@ class _Player extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Row(children: [
         Container(
-          decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: active ? [BoxShadow(color: RxColors.gold.withAlpha(150), blurRadius: 16, spreadRadius: 1)] : null),
-          child: Avatar(name: name, avatar: avatar, size: 42, ring: active ? RxColors.gold : Colors.transparent),
+          decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: active ? [BoxShadow(color: RxDark.gold.withAlpha(150), blurRadius: 16, spreadRadius: 1)] : null),
+          child: Avatar(name: name, avatar: avatar, size: 42, ring: active ? RxDark.gold : Colors.transparent),
         ),
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(15, weight: FontWeight.w800))),
+            Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(15, weight: FontWeight.w800))),
             Text(active ? (me ? s.t('ds_your_turn') : s.t('dom_thinking')) : '${s.t('ds_holds')} $discs/3',
-                style: RxText.body(12, color: active ? RxColors.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
+                style: RxTextDark.body(12, color: active ? RxDark.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
           ]),
         ),
         for (var i = 0; i < 3; i++)
@@ -468,7 +468,7 @@ class _Player extends StatelessWidget {
             width: 15,
             height: 15,
             margin: const EdgeInsets.only(left: 4),
-            decoration: BoxDecoration(shape: BoxShape.circle, color: i < discs ? RxColors.gold : const Color(0x22FFFFFF), border: Border.all(color: const Color(0x55FFFFFF))),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: i < discs ? RxDark.gold : const Color(0x22FFFFFF), border: Border.all(color: const Color(0x55FFFFFF))),
           ),
       ]),
     );
@@ -489,7 +489,7 @@ class _RuleRow extends StatelessWidget {
               for (final p in pairs) Row(mainAxisSize: MainAxisSize.min, children: [DieFace(value: p[0], size: 24), const SizedBox(width: 3), DieFace(value: p[1], size: 24)]),
             ]),
           ),
-          Text(text, style: RxText.display(22, color: color)),
+          Text(text, style: RxTextDark.display(22, color: color)),
         ]),
       );
 }
@@ -515,11 +515,11 @@ class _Overlay extends StatelessWidget {
           duration: const Duration(milliseconds: 600),
           curve: Curves.elasticOut,
           builder: (_, t, ch) => Transform.scale(scale: t, child: ch),
-          child: Text(title, textAlign: TextAlign.center, style: RxText.display(38, color: won ? RxColors.gold : RxColors.bone)),
+          child: Text(title, textAlign: TextAlign.center, style: RxTextDark.display(38, color: won ? RxDark.gold : RxDark.bone)),
         ),
         if (wins != null) ...[
           const SizedBox(height: 10),
-          Directionality(textDirection: TextDirection.ltr, child: Text('${wins![0]} — ${wins![1]}', style: RxText.score(26))),
+          Directionality(textDirection: TextDirection.ltr, child: Text('${wins![0]} — ${wins![1]}', style: RxTextDark.score(26))),
         ],
         if (button != null) ...[const SizedBox(height: 24), RxButton(label: button!, onPressed: onTap)],
         if (onBack != null) ...[const SizedBox(height: 10), RxButton(label: s.t('dom_back'), secondary: true, onPressed: onBack)],

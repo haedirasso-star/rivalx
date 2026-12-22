@@ -92,7 +92,7 @@ class _IntroPainter extends CustomPainter {
     final fs = math.min(w * 0.30, h * 0.22);
 
     // measure the word
-    final letters = [for (var i = 0; i < _word.length; i++) _letter(_word[i], fs, i == 5 ? RxColors.flare : RxColors.bone)];
+    final letters = [for (var i = 0; i < _word.length; i++) _letter(_word[i], fs, i == 5 ? RxDark.flare : RxDark.bone)];
     final gap = fs * 0.01;
     final total = letters.fold<double>(0, (s, p) => s + p.width) + gap * (letters.length - 1);
     final lh = letters.first.height;
@@ -128,7 +128,7 @@ class _IntroPainter extends CustomPainter {
       canvas.rotate(-28 * math.pi / 180);
       final a = Offset(-len / 2, 0), b = Offset(-len / 2 + len * sIn, 0);
       final shader = ui.Gradient.linear(Offset(-len / 2, 0), Offset(len / 2, 0),
-          const [Color(0x00FF4A1C), RxColors.flare, Color(0xFFFFD2C2), RxColors.flare, Color(0x00FF4A1C)], const [0, 0.3, 0.5, 0.7, 1]);
+          const [Color(0x00FF4A1C), RxDark.flare, Color(0xFFFFD2C2), RxDark.flare, Color(0x00FF4A1C)], const [0, 0.3, 0.5, 0.7, 1]);
       final o = 1 - sOut;
       canvas.drawLine(a, b, Paint()
         ..shader = shader
@@ -181,7 +181,7 @@ class _IntroPainter extends CustomPainter {
       canvas.save();
       canvas.clipRect(cell);
       final o = 0.35 + 0.65 * p;
-      final faded = _letter(_word[i + 1], fs, _a(RxColors.bone, o));
+      final faded = _letter(_word[i + 1], fs, _a(RxDark.bone, o));
       faded.paint(canvas, Offset(xs[i + 1] + (-1.1 + 1.1 * p) * li.width, top));
       canvas.restore();
     }
@@ -193,7 +193,7 @@ class _IntroPainter extends CustomPainter {
     if (xp > 0) {
       final scale = 1 + (1 - _outBack(xp)) * 1.3;
       final rot = (1 - _outCubic(xp)) * -14 * math.pi / 180;
-      final xl = _letter('X', fs, _a(RxColors.flare, math.min(1, xp * 3)));
+      final xl = _letter('X', fs, _a(RxDark.flare, math.min(1, xp * 3)));
       canvas.save();
       canvas.translate(xc.dx, xc.dy);
       canvas.rotate(rot);
@@ -205,7 +205,7 @@ class _IntroPainter extends CustomPainter {
     final sp = _seg(t, _T.x + 0.04, 0.5);
     if (sp > 0 && sp < 1) {
       final spark = Paint()
-        ..color = _a(RxColors.flare, 1 - sp)
+        ..color = _a(RxDark.flare, 1 - sp)
         ..strokeWidth = 3
         ..strokeCap = StrokeCap.round;
       for (var i = 0; i < 10; i++) {
@@ -232,7 +232,7 @@ class _IntroPainter extends CustomPainter {
     final bw = _outCubic(_seg(t, _T.bar, 0.4));
     if (bw > 0) {
       final barW = total * 0.38 * bw;
-      canvas.drawRect(Rect.fromCenter(center: Offset(w / 2, top + lh + fs * 0.1 + 2), width: barW, height: 4), Paint()..color = RxColors.flare);
+      canvas.drawRect(Rect.fromCenter(center: Offset(w / 2, top + lh + fs * 0.1 + 2), width: barW, height: 4), Paint()..color = RxDark.flare);
     }
     final tg = _outCubic(_seg(t, _T.tag, 0.45));
     if (tg > 0) {
@@ -240,7 +240,7 @@ class _IntroPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: 'THE ARENA IS YOURS',
-          style: TextStyle(fontSize: tfs, fontWeight: FontWeight.w600, letterSpacing: tfs * (0.9 - 0.35 * tg), color: _a(RxColors.muted, tg), height: 1),
+          style: TextStyle(fontSize: tfs, fontWeight: FontWeight.w600, letterSpacing: tfs * (0.9 - 0.35 * tg), color: _a(RxDark.muted, tg), height: 1),
         ),
         textDirection: TextDirection.ltr,
       )..layout();

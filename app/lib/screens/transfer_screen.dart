@@ -58,7 +58,7 @@ class _WalletPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
               child: Row(children: [
-                IconButton(onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back_rounded, color: RxColors.bone)),
+                IconButton(onPressed: () => Navigator.of(context).maybePop(), icon: Icon(Icons.arrow_back_rounded, color: RxColors.bone)),
                 Expanded(child: Text(title, textAlign: TextAlign.center, style: RxText.display(19))),
                 const SizedBox(width: 48),
               ]),
@@ -219,9 +219,9 @@ class _SendScreenState extends State<SendScreen> {
             Container(
               padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
               decoration: BoxDecoration(
-                color: const Color(0x0FFFFFFF),
+                color: RxColors.tint(0x0F),
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: _to != null ? _green : (_lookupError != null ? RxColors.flare : const Color(0x22FFFFFF)), width: 1.4),
+                border: Border.all(color: _to != null ? _green : (_lookupError != null ? RxColors.flare : RxColors.tint(0x22)), width: 1.4),
               ),
               child: Directionality(
                 textDirection: TextDirection.ltr,
@@ -280,8 +280,8 @@ class _SendScreenState extends State<SendScreen> {
                 for (final q in const [50, 100, 250, 500])
                   ActionChip(
                     onPressed: () => setState(() => _amount = '$q'),
-                    backgroundColor: const Color(0x14FFFFFF),
-                    side: const BorderSide(color: Color(0x22FFFFFF)),
+                    backgroundColor: RxColors.tint(0x14),
+                    side: BorderSide(color: RxColors.tint(0x22)),
                     shape: const StadiumBorder(),
                     label: Text(_fmt(q), style: RxText.score(15)),
                   ),
@@ -360,7 +360,7 @@ class _NumPad extends StatelessWidget {
             child: SizedBox(
               height: 54,
               child: Center(
-                child: k == '<' ? const Icon(Icons.backspace_outlined, color: RxColors.bone, size: 22) : Text(k, style: RxText.score(26)),
+                child: k == '<' ? Icon(Icons.backspace_outlined, color: RxColors.bone, size: 22) : Text(k, style: RxText.score(26)),
               ),
             ),
           ),
@@ -819,7 +819,7 @@ class _ReceiptCard extends StatelessWidget {
         );
 
     return Container(
-      decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(26), border: Border.all(color: const Color(0x1AFFFFFF))),
+      decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(26), border: Border.all(color: RxColors.tint(0x1A))),
       clipBehavior: Clip.antiAlias,
       child: Column(children: [
         // top: tick, words, amount
@@ -861,8 +861,8 @@ class _ReceiptCard extends StatelessWidget {
               Directionality(
                 textDirection: TextDirection.ltr,
                 child: Row(children: [
-                  Text('RIVAL', style: RxText.score(15, color: RxColors.muted)),
-                  Text('X', style: RxText.score(16, color: RxColors.flare)),
+                  Text('RIVAL', style: RxText.brand(15, color: RxColors.muted)),
+                  Text('X', style: RxText.brand(16, color: RxColors.flare)),
                 ]),
               ),
               const Spacer(),

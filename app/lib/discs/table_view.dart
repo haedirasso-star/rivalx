@@ -121,9 +121,9 @@ class DiscsBoard extends StatelessWidget {
                 boxShadow: [BoxShadow(color: resultColor.withAlpha(70), blurRadius: 18)],
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (resultName.isNotEmpty) Text(resultName, style: RxText.body(14, color: const Color(0xCCFFFFFF), weight: FontWeight.w800)),
+                if (resultName.isNotEmpty) Text(resultName, style: RxTextDark.body(14, color: const Color(0xCCFFFFFF), weight: FontWeight.w800)),
                 if (resultName.isNotEmpty) const SizedBox(width: 8),
-                Flexible(child: Text(result!, textAlign: TextAlign.center, style: RxText.display(result!.length > 12 ? 17 : 22, color: resultColor))),
+                Flexible(child: Text(result!, textAlign: TextAlign.center, style: RxTextDark.display(result!.length > 12 ? 17 : 22, color: resultColor))),
               ]),
             ),
           ),
@@ -207,7 +207,7 @@ class _ThrowButtonState extends State<ThrowButton> with SingleTickerProviderStat
               alignment: Alignment.center,
               child: widget.busy
                   ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 3, color: Color(0xFF3A2408)))
-                  : Text(widget.label, style: RxText.display(24, color: on ? const Color(0xFF2B1A05) : const Color(0x88FFFFFF))),
+                  : Text(widget.label, style: RxTextDark.display(24, color: on ? const Color(0xFF2B1A05) : const Color(0x88FFFFFF))),
             ),
           );
         },

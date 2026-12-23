@@ -122,22 +122,34 @@ class _ChannelPreviewState extends State<ChannelPreview> with WidgetsBindingObse
       await c.initialize();
       await c.setVolume(0);
       await c.setLooping(true);
-      if (!widget.paused) await c.play();
+      if (_shown && !widget.paused) await c.play();
       if (mounted) setState(() {});
     } catch (_) {
       // the poster stays
     }
   }
 
+  bool _shown = true;
+
+  /// Plays only while it can be seen: not under a game table, not on another page.
+  void _apply() => _shown && !widget.paused ? _c?.play() : _c?.pause();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _shown = TickerMode.of(context);
+    _apply();
+  }
+
   @override
   void didUpdateWidget(ChannelPreview old) {
     super.didUpdateWidget(old);
-    if (old.paused != widget.paused) widget.paused ? _c?.pause() : _c?.play();
+    if (old.paused != widget.paused) _apply();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.resumed && !widget.paused) _c?.play();
+    if (s == AppLifecycleState.resumed) _apply();
     if (s == AppLifecycleState.paused) _c?.pause();
   }
 

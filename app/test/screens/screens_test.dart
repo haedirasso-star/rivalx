@@ -19,6 +19,9 @@ import 'package:rivalx/domino/table_screen.dart';
 import 'package:rivalx/widgets/rematch.dart';
 import 'package:rivalx/domino/sfx.dart';
 import 'package:rivalx/main.dart' show RivalXApp;
+import 'package:rivalx/widgets/game_audio.dart';
+import 'package:rivalx/widgets/table_kit.dart';
+import 'package:rivalx/core/match_link.dart';
 import 'package:rivalx/screens/arena_screen.dart';
 import 'package:rivalx/screens/bets_screen.dart';
 import 'package:rivalx/screens/game_screen.dart';
@@ -285,6 +288,60 @@ void main() {
     await page(const ArenaScreen(), 'white_arena');
     await t.pumpWidget(const SizedBox());
     RxColors.dark = true;
+    // lost connections, leaving, sound: the same on every table
+    {
+      final app = AppState()
+        ..lang = 'ar'
+        ..profile = Map<String, dynamic>.from(_profile);
+      final link = MatchLink(app: app, matchId: 'x', onData: (_) {}, onGone: (_) {})
+        ..online = true
+        ..everOnline = true
+        ..waits = [null, DateTime.now().add(const Duration(minutes: 2, seconds: 41))];
+      Widget table(MatchLink l) => Builder(
+            builder: (context) => Scaffold(
+              backgroundColor: const Color(0xFF0B2A20),
+              body: Stack(children: [
+                Center(
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    MicButton(link: l),
+                    const SizedBox(width: 12),
+                    GameAudioBar(link: l),
+                    TextButton(onPressed: () => askToLeave(context, l), child: const Text('leave')),
+                  ]),
+                ),
+                Positioned.fill(child: TableWatch(link: l)),
+              ]),
+            ),
+          );
+      await page(table(link), 'rival_away');
+      await t.tap(find.byKey(const ValueKey('ga_volume')));
+      await run(t, 600);
+      await shoot(t, 'sound_sheet');
+      await t.pumpWidget(const SizedBox());
+      await page(table(link), 'rival_away');
+      await t.tap(find.text('leave'));
+      await run(t, 600);
+      await shoot(t, 'leave_sheet');
+      await t.pumpWidget(const SizedBox());
+      link.online = false;
+      await page(table(link), 'me_away');
+      await t.pumpWidget(const SizedBox());
+      app.activeMatch = {'id': 'c1', 'matchId': 'm1', 'game': 'tawla', 'stake': 5000, 'prize': 9500, 'rival': 'Ali_Star'};
+      await t.pumpWidget(AppScope(state: app, child: const RivalXApp(home: Shell())));
+      await run(t, 900);
+      expect(find.byKey(const ValueKey('active_strip')), findsOneWidget);
+      await shoot(t, 'active_game');
+      await t.tapAt(const Offset(195, 80));
+      await run(t, 500);
+      await shoot(t, 'active_strip');
+      await t.pumpWidget(const SizedBox());
+      await run(t, 300);
+    }
+    await page(const BetsScreen(), 'bets_kinds');
+    await t.tap(find.byKey(const ValueKey('bets_kind_sport')));
+    await run(t, 300);
+    await shoot(t, 'bets_sport');
+    await t.pumpWidget(const SizedBox());
     // the switch in the account page changes the whole app at once
     await t.pumpWidget(AppScope(
       state: AppState()

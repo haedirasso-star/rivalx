@@ -6562,14 +6562,14 @@ var CONTENT_DEFAULT = {
                 'نبحث لك عن خصم بنفس النوع والمبلغ، وعند وجوده تبدأ المباراة مباشرة.',
                 'لكل لاعب 7 أحجار. العب حجراً يطابق أحد طرفي الخط؛ إن لم يكن معك سحبت من الكومة.',
                 'لديك 20 ثانية لكل دور. من ينهي أحجاره أولاً يأخذ نقاط ما بقي مع خصمه.',
-                'عند نهاية المباراة تنتقل الجائزة إلى الفائز تلقائياً. الخروج من المباراة أكثر من 45 ثانية يعني الخسارة.',
+                'عند نهاية المباراة تنتقل الجائزة إلى الفائز تلقائياً. إذا انقطع اتصالك تتوقف اللعبة وتنتظرك حتى 3 دقائق.',
             ],
             steps_en: [
                 'Pick the match type and the entry, then tap "Start challenge". Your entry is locked by the platform at once.',
                 'We find an opponent on the same type and entry, and the match starts right away.',
                 'Each player gets 7 tiles. Play a tile that matches either end of the line; with no match you draw from the boneyard.',
                 'You have 20 seconds a turn. Whoever empties their hand first scores the pips left in the other hand.',
-                'When the match ends the prize goes to the winner automatically. Leaving for more than 45 seconds loses the match.',
+                'When the match ends the prize goes to the winner automatically. If your connection drops the game stops and waits for you, up to 3 minutes.',
             ],
         },
         {
@@ -6584,14 +6584,14 @@ var CONTENT_DEFAULT = {
                 'نبحث لك عن خصم، وعند وجوده تبدأ المباراة مباشرة.',
                 'ارمِ الزهر، ثم اضغط على حجرك واختر مكانه، أو اسحبه بإصبعك. يجب أن تستعمل أكبر عدد ممكن من الزهر.',
                 'لديك 30 ثانية لكل دور. من يُخرج أحجاره الـ15 أولاً يفوز؛ وإذا لم يُخرج الخاسر أي حجر فهي "مارس" وتُحسب فوزين.',
-                'عند نهاية المباراة تنتقل الجائزة إلى الفائز تلقائياً. الخروج أكثر من 45 ثانية يعني الخسارة.',
+                'عند نهاية المباراة تنتقل الجائزة إلى الفائز تلقائياً. إذا انقطع اتصالك تتوقف اللعبة وتنتظرك حتى 3 دقائق.',
             ],
             steps_en: [
                 'Pick the match type and the entry, then tap "Start challenge". Your entry is locked by the platform at once.',
                 'We find an opponent and the match starts right away.',
                 'Roll the dice, then tap a checker and its new place, or drag it. You must use as many dice as you can.',
                 'You have 30 seconds a turn. The first to bear off all 15 wins; if the loser bore off none it is a mars and counts double.',
-                'When the match ends the prize goes to the winner automatically. Leaving for more than 45 seconds loses the match.',
+                'When the match ends the prize goes to the winner automatically. If your connection drops the game stops and waits for you, up to 3 minutes.',
             ],
         },
         {

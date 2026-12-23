@@ -41,11 +41,23 @@ class _PromoVideoState extends State<PromoVideo> {
       await c.setVolume(widget.muted ? 0 : 1);
       await c.setLooping(widget.onEnd == null);
       if (widget.onEnd != null) c.addListener(_watchEnd);
-      await c.play();
+      if (_shown) await c.play();
       if (mounted) setState(() => _ready = true);
     } catch (_) {
       // keep showing the picture
     }
+  }
+
+  bool _shown = true;
+
+  /// Stands still while its page is covered or on another tab.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final now = TickerMode.of(context);
+    if (now == _shown) return;
+    _shown = now;
+    now ? _c?.play() : _c?.pause();
   }
 
   void _watchEnd() {

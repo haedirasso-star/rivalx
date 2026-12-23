@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -40,56 +41,104 @@ class _Card extends StatelessWidget {
       );
 }
 
-/// What a price means: the outcome, how likely the app finds it, and what decides it.
-/// Football prices are for reading only; nothing can be staked on them.
+/// A tapped price: the match over a blurred stadium, the pick and its price, how likely the app
+/// finds it and what decides it. Football prices are for reading only; nothing can be staked.
 void showPick(BuildContext context, Match m, Market market, Pick pick) {
   HapticFeedback.selectionClick();
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    showDragHandle: false,
     backgroundColor: _card,
+    clipBehavior: Clip.antiAlias,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
     builder: (ctx) {
       final s = ctx.s;
       final chance = (pick.chance * 100).round();
-      Widget side(Map<String, dynamic> t) => Expanded(
-            child: Column(children: [
-              _Logo(t['logo'], size: 40),
-              const SizedBox(height: 6),
-              Text(Match.team(t), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(13.5, weight: FontWeight.w700)),
-            ]),
+      final t = m.time;
+      final when = '${t.day}.${t.month}.${t.year}  (${_hhmm(t)})';
+      Widget glass({required Widget child}) => Container(
+            constraints: const BoxConstraints(minHeight: 62),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            decoration: BoxDecoration(color: const Color(0x2EFFFFFF), borderRadius: BorderRadius.circular(15)),
+            child: child,
           );
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [side(m.home), Text('VS', style: _disp(20, color: _muted)), side(m.away)]),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(14)),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(pick.label(s.isAr), style: _b(16, weight: FontWeight.w800)),
-                    Text(market.title(s.isAr), style: _b(13, color: _muted)),
+      Widget side(Map<String, dynamic> team, {required bool first}) {
+        final name = Flexible(child: Text(Match.team(team), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(16.5, color: Colors.white, weight: FontWeight.w600)));
+        final logo = _Logo(team['logo'], size: 38);
+        return Expanded(
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: first ? [name, const SizedBox(width: 9), logo] : [logo, const SizedBox(width: 9), name]),
+        );
+      }
+
+      return SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Stack(children: [
+            Positioned.fill(
+              child: ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 14, sigmaY: 14), child: Transform.scale(scale: 1.2, child: Image.asset('assets/home/stadium.jpg', fit: BoxFit.cover))),
+            ),
+            const Positioned.fill(child: ColoredBox(color: Color(0x99101A24))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Center(child: Container(width: 38, height: 4, decoration: BoxDecoration(color: const Color(0x80FFFFFF), borderRadius: BorderRadius.circular(2)))),
+                const SizedBox(height: 14),
+                Row(children: [
+                  const Icon(Icons.sports_soccer_rounded, size: 18, color: Colors.white),
+                  const SizedBox(width: 7),
+                  Text(when, style: _b(13.5, color: Colors.white)),
+                ]),
+                const SizedBox(height: 18),
+                Row(children: [
+                  side(m.home, first: true),
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Text('VS', style: _b(21, color: Colors.white, weight: FontWeight.w700))),
+                  side(m.away, first: false),
+                ]),
+                const SizedBox(height: 22),
+                glass(
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(pick.label(s.isAr), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(16, color: Colors.white, weight: FontWeight.w700)),
+                        Text(market.title(s.isAr), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(13.5, color: const Color(0xCCFFFFFF))),
+                      ]),
+                    ),
+                    Text(MatchOdds.fmt(pick.price), style: _m(21, color: Colors.white)),
                   ]),
                 ),
-                Text(MatchOdds.fmt(pick.price), style: _m(22)),
+                const SizedBox(height: 12),
+                glass(
+                  child: Row(children: [
+                    Expanded(child: Text(s.t('odds_chance'), style: _b(14, color: Colors.white))),
+                    Text('$chance%', style: _m(18, color: Colors.white)),
+                  ]),
+                ),
               ]),
             ),
-            const SizedBox(height: 14),
-            Row(children: [
-              Expanded(child: Text(s.t('odds_chance'), style: _b(14))),
-              Text('$chance%', style: _m(16)),
-            ]),
-            const SizedBox(height: 6),
-            ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: pick.chance.clamp(0.0, 1.0), minHeight: 7, color: _blue, backgroundColor: _tile)),
-            const SizedBox(height: 14),
-            Text(market.about(s.isAr), style: _b(14.5)),
-            const SizedBox(height: 6),
-            Text(s.t('odds_note'), style: _b(12.5, color: _muted)),
           ]),
-        ),
+          Transform.translate(
+            offset: const Offset(0, -18),
+            child: Container(
+              decoration: BoxDecoration(color: _card, borderRadius: const BorderRadius.vertical(top: Radius.circular(20))),
+              padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
+              child: SafeArea(
+                top: false,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text(market.about(s.isAr), textAlign: TextAlign.center, style: _b(15)),
+                  const SizedBox(height: 14),
+                  Container(
+                    height: 52,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(14)),
+                    child: Text(s.t('odds_closed'), style: _b(16, color: _muted, weight: FontWeight.w700)),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(s.t('odds_note'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
+                ]),
+              ),
+            ),
+          ),
+        ]),
       );
     },
   );

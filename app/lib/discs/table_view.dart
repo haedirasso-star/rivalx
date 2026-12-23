@@ -158,8 +158,26 @@ class ThrowButton extends StatefulWidget {
 }
 
 class _ThrowButtonState extends State<ThrowButton> with SingleTickerProviderStateMixin {
-  late final AnimationController _glow = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
+  late final AnimationController _glow = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
   bool _down = false;
+
+  // glows only when it can be pressed
+  void _sync() {
+    if (widget.enabled == _glow.isAnimating) return;
+    widget.enabled ? _glow.repeat(reverse: true) : _glow.value = 0;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(ThrowButton old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
 
   @override
   void dispose() {

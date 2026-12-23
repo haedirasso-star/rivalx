@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../widgets/game_audio.dart';
+import '../widgets/table_kit.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../domino/controller.dart' show Emote, emoteIds, emoteGlyph;
@@ -127,13 +128,12 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
   void _tickClock() {
     final d = c.deadline;
     final v = c.view;
-    if (d == null || v == null || !v.myTurn) return;
+    if (d == null || v == null || !v.myTurn || (c.link?.rivalAway ?? false)) return;
     final sec = (d.difference(DateTime.now()).inMilliseconds / 1000).ceil();
     if (sec <= 5 && sec >= 1 && sec != _lastTick) {
       _lastTick = sec;
       _sfx.play('tick', volume: 0.6);
     }
-    if (mounted) setState(() {});
   }
 
   void _onEmote(Emote e) {
@@ -178,21 +178,9 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
   }
 
   Future<bool> _confirmLeave() async {
-    if (c.result != null || !c.online || (c.view?.spectator ?? false)) return true;
-    final s = context.s;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: RxDark.surface,
-        title: Text(s.t('dom_leave_title'), style: RxTextDark.display(18)),
-        content: Text(s.t('dom_leave_body'), style: RxTextDark.body(14)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.t('cancel'), style: RxTextDark.body(14))),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(s.t('dom_leave'), style: RxTextDark.body(14, color: RxDark.flare))),
-        ],
-      ),
-    );
-    return ok == true;
+    final link = c.link;
+    if (c.result != null || link == null || (c.view?.spectator ?? false)) return true;
+    return askToLeave(context, link);
   }
 
   Future<void> _back() async {
@@ -215,7 +203,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
         backgroundColor: const Color(0xFF0D1626),
         body: Stack(children: [
           // the owner's tawla scene behind the board, darkened so the board stays the focus
-          Positioned.fill(child: Image.asset('assets/scenes/tawla_bg.jpg', fit: BoxFit.cover)),
+          const Positioned.fill(child: RepaintBoundary(child: Image(image: ResizeImage(AssetImage('assets/scenes/tawla_bg.jpg'), width: 1280, policy: ResizeImagePolicy.fit), fit: BoxFit.cover))),
           const Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -298,8 +286,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
               ),
           if (v != null && v.phase == 'round_over' && c.result == null) Positioned.fill(child: _GameSummary(c: c, v: v)),
           if (c.result != null) Positioned.fill(child: _Result(c: c, onPlayAgain: widget.onPlayAgain)),
-          if (v != null && c.online && !c.opponentConnected && c.result == null)
-            Positioned(left: 0, right: 0, top: 10, child: Center(child: _Pill(text: s.t('dom_opponent_left'), color: RxDark.gold))),
+          if (c.result == null) Positioned.fill(child: TableWatch(link: c.link)),
         ]),
       ),
     );
@@ -355,7 +342,6 @@ class _Side extends StatelessWidget {
     final idx = me ? 0 : 1;
     final active = v.turn == seat && (v.phase == 'roll' || v.phase == 'move' || v.phase == 'confirm');
     final d = c.deadline;
-    final progress = active && d != null ? (d.difference(DateTime.now()).inMilliseconds / c.turnTotal.inMilliseconds).clamp(0.0, 1.0) : 0.0;
     final name = seat < c.names.length ? c.names[seat] : '';
     final avatar = seat < c.avatars.length ? c.avatars[seat] : '';
     return Padding(
@@ -369,7 +355,7 @@ class _Side extends StatelessWidget {
           ]),
         if (!me) ...[
           const SizedBox(height: 6),
-          Align(alignment: AlignmentDirectional.centerStart, child: GameAudioBar(matchId: c is OnlineTawla ? (c as OnlineTawla).matchId : null)),
+          Align(alignment: AlignmentDirectional.centerStart, child: GameAudioBar(link: c.link)),
         ]
         else
           const SizedBox(height: 8),
@@ -397,13 +383,7 @@ class _Side extends StatelessWidget {
               ),
             ),
             if (active)
-              SizedBox(
-                width: 64,
-                height: 64,
-                child: d == null
-                    ? DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF55E06E), width: 3)))
-                    : CircularProgressIndicator(value: progress, strokeWidth: 4, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : const Color(0xFF55E06E)),
-              ),
+              TurnRing(deadline: d, total: c.turnTotal, size: 64, stroke: 4, color: const Color(0xFF55E06E), frozen: c.link?.rivalAway ?? false),
             Avatar(name: name, avatar: avatar, size: 52, ring: const Color(0xFF2B5296)),
           ]),
         ),
@@ -433,11 +413,13 @@ class _Side extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 6),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          if (c.link != null) ...[MicButton(link: c.link, size: 40), const SizedBox(width: 8)],
           GestureDetector(
             onTap: onEmote,
             child: Container(
-              width: 54,
-              height: 36,
+              width: 44,
+              height: 38,
               decoration: BoxDecoration(
                 gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFFFD66B), Color(0xFFC8901E)]),
                 borderRadius: BorderRadius.circular(12),
@@ -447,6 +429,7 @@ class _Side extends StatelessWidget {
               child: const Icon(Icons.add_reaction_outlined, size: 21, color: Color(0xFF3A2400)),
             ),
           ),
+          ]),
         ] else
           const SizedBox(height: 8),
       ]),
@@ -493,7 +476,27 @@ class _DiceButton extends StatefulWidget {
 }
 
 class _DiceButtonState extends State<_DiceButton> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 800))..repeat(reverse: true);
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 800));
+
+  // breathes only when it is time to throw
+  void _sync() {
+    final on = widget.onRoll != null;
+    if (on == _a.isAnimating) return;
+    on ? _a.repeat(reverse: true) : _a.value = 0;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_DiceButton old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
   @override
   void dispose() {
     _a.dispose();

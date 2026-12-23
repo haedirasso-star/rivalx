@@ -298,11 +298,57 @@ class AppState extends ChangeNotifier {
   }
 
   Future<NakamaSocket> socket() async {
-    await ensureSession();
     final s = _socket;
     if (s != null && s.isOpen) return s;
-    _socket = await client.connectSocket(session!);
-    return _socket!;
+    // everyone who asks at the same moment gets the same line, never two
+    return _opening ??= _openSocket().whenComplete(() => _opening = null);
+  }
+
+  Future<NakamaSocket>? _opening;
+
+  Future<NakamaSocket> _openSocket() async {
+    await ensureSession();
+    final s = await client.connectSocket(session!);
+    _socket = s;
+    s.onMatchData.listen(_matchData.add);
+    s.onNotification.listen(_notes.add);
+    s.onClosed.listen((_) => _down.add(null));
+    return s;
+  }
+
+  final _matchData = StreamController<MatchData>.broadcast();
+  final _notes = StreamController<Map<String, dynamic>>.broadcast();
+  final _down = StreamController<void>.broadcast();
+
+  /// These go on over every reconnection; a listener never has to subscribe again.
+  Stream<MatchData> get matchData => _matchData.stream;
+  Stream<Map<String, dynamic>> get notifications => _notes.stream;
+  Stream<void> get socketDown => _down.stream;
+
+  void sendMatch(String matchId, int op, Map<String, dynamic> data) => _socket?.sendMatchData(matchId, op, data);
+  Future<void> leaveMatch(String matchId) async => _socket?.leaveMatch(matchId);
+
+  /// After the phone slept: drops the line if the server no longer answers on it, so whoever
+  /// needs it connects again at once instead of waiting for a timeout.
+  Future<void> checkSocket() async {
+    final s = _socket;
+    if (s != null && s.isOpen && !await s.alive()) await s.close();
+  }
+
+  /// A game still being played, or a search still waiting, that this player left behind.
+  Map<String, dynamic>? activeMatch, activeSearch;
+
+  Future<void> refreshActive() async {
+    if (isGuest || session == null) return;
+    try {
+      final r = await rpc('active_match');
+      final m = (r['match'] as Map?)?.cast<String, dynamic>();
+      final q = (r['search'] as Map?)?.cast<String, dynamic>();
+      if ('$m$q' == '$activeMatch$activeSearch') return;
+      activeMatch = m;
+      activeSearch = q;
+      notifyListeners();
+    } catch (_) {}
   }
 
   /// Address shown in settings, e.g. https://abc.trycloudflare.com

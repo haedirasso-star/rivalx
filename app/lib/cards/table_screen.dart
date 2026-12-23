@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../widgets/game_audio.dart';
+import '../widgets/table_kit.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../domino/controller.dart' show Emote, emoteIds, emoteGlyph;
@@ -202,13 +203,12 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
   void _tickClock() {
     final d = c.deadline;
     final v = c.view;
-    if (d == null || v == null || !v.myTurn) return;
+    if (d == null || v == null || !v.myTurn || (c.link?.rivalAway ?? false)) return;
     final sec = (d.difference(DateTime.now()).inMilliseconds / 1000).ceil();
     if (sec <= 5 && sec >= 1 && sec != _lastTick) {
       _lastTick = sec;
       _sfx.play('tick', volume: 0.6);
     }
-    if (mounted) setState(() {});
   }
 
   void _onEmote(Emote e) {
@@ -356,21 +356,9 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
   }
 
   Future<bool> _confirmLeave() async {
-    if (c.result != null || !c.online || (c.view?.spectator ?? false)) return true;
-    final s = context.s;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: RxDark.surface,
-        title: Text(s.t('dom_leave_title'), style: RxTextDark.display(18)),
-        content: Text(s.t('dom_leave_body'), style: RxTextDark.body(14)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.t('cancel'), style: RxTextDark.body(14))),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(s.t('dom_leave'), style: RxTextDark.body(14, color: RxDark.flare))),
-        ],
-      ),
-    );
-    return ok == true;
+    final link = c.link;
+    if (c.result != null || link == null || (c.view?.spectator ?? false)) return true;
+    return askToLeave(context, link);
   }
 
   Future<void> _back() async {
@@ -424,7 +412,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                       Row(children: [
                         IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxDark.bone),
                         Expanded(child: title),
-                        GameAudioBar(matchId: c is OnlineCards ? (c as OnlineCards).matchId : null),
+                        GameAudioBar(link: c.link),
                       ]),
                       Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Wrap(spacing: 6, runSpacing: 4, children: pills)),
                       if (v != null) _Strip(c: c, seat: v.other, view: v, compact: true),
@@ -442,7 +430,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                     IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxDark.bone),
                     Flexible(child: title),
                     const Spacer(),
-                    GameAudioBar(matchId: c is OnlineCards ? (c as OnlineCards).matchId : null),
+                    GameAudioBar(link: c.link),
                     const SizedBox(width: 6),
                     ...[for (final p in pills) Padding(padding: const EdgeInsetsDirectional.only(start: 6), child: p)],
                   ]),
@@ -470,8 +458,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
               ),
           if (v != null && (v.phase == 'round_over' || v.phase == 'game_over') && c.result == null) Positioned.fill(child: _RoundSummary(c: c, v: v)),
           if (c.result != null) Positioned.fill(child: _Result(c: c, onPlayAgain: widget.onPlayAgain)),
-          if (v != null && c.online && !c.opponentConnected && c.result == null)
-            Positioned(left: 0, right: 0, top: 90, child: Center(child: _Pill(text: s.t('dom_opponent_left'), color: RxDark.gold))),
+          if (c.result == null) Positioned.fill(child: TableWatch(link: c.link)),
         ]),
       ),
     );
@@ -749,19 +736,12 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
     }
     final me = v.seat;
     final d = c.deadline;
-    final progress = v.myTurn && d != null ? (d.difference(DateTime.now()).inMilliseconds / c.turnTotal.inMilliseconds).clamp(0.0, 1.0) : 0.0;
     final avatar = SizedBox(
       width: 54,
       height: 54,
       child: Stack(alignment: Alignment.center, children: [
         if (v.myTurn)
-          SizedBox(
-            width: 54,
-            height: 54,
-            child: d == null
-                ? const CircularProgressIndicator(strokeWidth: 3, color: RxDark.gold)
-                : CircularProgressIndicator(value: progress, strokeWidth: 3.5, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxDark.gold),
-          ),
+          TurnRing(deadline: d, total: c.turnTotal, size: 54, frozen: c.link?.rivalAway ?? false),
         Avatar(name: c.names[me], avatar: c.avatars[me], size: 44, ring: Colors.transparent),
       ]),
     );
@@ -773,6 +753,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
           Row(children: [
             avatar,
             const SizedBox(width: 6),
+            if (c.link != null) ...[MicButton(link: c.link, size: 40), const SizedBox(width: 6)],
             _RoundBtn(child: const Icon(Icons.add_reaction_outlined, size: 20, color: RxDark.bone), onTap: _pickEmote),
             const SizedBox(width: 6),
             _RoundBtn(child: const Icon(Icons.auto_awesome_motion_rounded, size: 20, color: RxDark.bone), onTap: _arrange),
@@ -796,17 +777,12 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
           height: 54,
           child: Stack(alignment: Alignment.center, children: [
             if (v.myTurn)
-              SizedBox(
-                width: 54,
-                height: 54,
-                child: d == null
-                    ? const CircularProgressIndicator(strokeWidth: 3, color: RxDark.gold)
-                    : CircularProgressIndicator(value: progress, strokeWidth: 3.5, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxDark.gold),
-              ),
+              TurnRing(deadline: d, total: c.turnTotal, size: 54, frozen: c.link?.rivalAway ?? false),
             Avatar(name: c.names[me], avatar: c.avatars[me], size: 44, ring: Colors.transparent),
           ]),
         ),
         const SizedBox(width: 6),
+        if (c.link != null) ...[MicButton(link: c.link, size: 40), const SizedBox(width: 6)],
         _RoundBtn(child: const Icon(Icons.add_reaction_outlined, size: 20, color: RxDark.bone), onTap: _pickEmote),
         const SizedBox(width: 6),
         _RoundBtn(child: const Icon(Icons.auto_awesome_motion_rounded, size: 20, color: RxDark.bone), onTap: _arrange),
@@ -1010,7 +986,25 @@ class _Pulse extends StatefulWidget {
 }
 
 class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+
+  void _sync() {
+    if (widget.enabled == _a.isAnimating) return;
+    widget.enabled ? _a.repeat(reverse: true) : _a.value = 1;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_Pulse old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
   @override
   void dispose() {
     _a.dispose();
@@ -1108,7 +1102,6 @@ class _Strip extends StatelessWidget {
     final idx = me ? 0 : 1;
     final active = v.turn == seat && (v.phase == 'draw' || v.phase == 'play');
     final d = c.deadline;
-    final progress = active && d != null ? (d.difference(DateTime.now()).inMilliseconds / c.turnTotal.inMilliseconds).clamp(0.0, 1.0) : 0.0;
     final name = seat < c.names.length ? c.names[seat] : '';
     final avatar = seat < c.avatars.length ? c.avatars[seat] : '';
     final status = active
@@ -1122,13 +1115,7 @@ class _Strip extends StatelessWidget {
           height: 48,
           child: Stack(alignment: Alignment.center, children: [
             if (active)
-              SizedBox(
-                width: 48,
-                height: 48,
-                child: d == null
-                    ? const CircularProgressIndicator(strokeWidth: 2.5, color: RxDark.gold)
-                    : CircularProgressIndicator(value: progress, strokeWidth: 3, backgroundColor: const Color(0x33FFFFFF), color: progress < 0.25 ? const Color(0xFFFF3B30) : RxDark.gold),
-              ),
+              TurnRing(deadline: d, total: c.turnTotal, size: 48, frozen: c.link?.rivalAway ?? false),
             Avatar(name: name, avatar: avatar, size: 38, ring: Colors.transparent),
           ]),
         ),

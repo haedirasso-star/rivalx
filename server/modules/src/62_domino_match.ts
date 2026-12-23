@@ -158,7 +158,7 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
       continue;
     }
     if (m.opCode === VOICE_OP) {
-      rxVoiceRelay(nk, dispatcher, m);
+      rxVoiceRelay(nk, dispatcher, m, state.presences);
       continue;
     }
     if (m.opCode === DOP.EMOTE) {

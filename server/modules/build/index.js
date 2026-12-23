@@ -2914,7 +2914,7 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             continue;
         }
         if (m.opCode === VOICE_OP) {
-            rxVoiceRelay(nk, dispatcher, m);
+            rxVoiceRelay(nk, dispatcher, m, state.presences);
             continue;
         }
         if (m.opCode === DOP.EMOTE) {
@@ -3198,7 +3198,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             continue;
         }
         if (m.opCode === VOICE_OP) {
-            rxVoiceRelay(nk, dispatcher, m);
+            rxVoiceRelay(nk, dispatcher, m, state.presences);
             continue;
         }
         if (m.opCode === TOP.EMOTE) {
@@ -3491,7 +3491,7 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             continue;
         }
         if (m.opCode === VOICE_OP) {
-            rxVoiceRelay(nk, dispatcher, m);
+            rxVoiceRelay(nk, dispatcher, m, state.presences);
             continue;
         }
         if (m.opCode === COP.EMOTE) {
@@ -3803,7 +3803,7 @@ function discsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             continue;
         }
         if (m.opCode === VOICE_OP) {
-            rxVoiceRelay(nk, dispatcher, m);
+            rxVoiceRelay(nk, dispatcher, m, state.presences);
             continue;
         }
         if (m.opCode === DSOP.EMOTE) {
@@ -8348,7 +8348,7 @@ function rpcPlayerSearch(ctx, logger, nk, payload) {
 //      (for the networks that cannot connect directly) when RIVALX_CF_TURN_KEY_ID and
 //      RIVALX_CF_TURN_TOKEN are set. Cloudflare gives 1,000 GB of relay a month for free.
 var VOICE_OP = 90;
-function rxVoiceRelay(nk, dispatcher, m) {
+function rxVoiceRelay(nk, dispatcher, m, players) {
     var raw = nk.binaryToString(m.data);
     if (raw.length > 16000)
         return; // call setup is a few kilobytes
@@ -8357,7 +8357,13 @@ function rxVoiceRelay(nk, dispatcher, m) {
     if (t !== 'hello' && t !== 'offer' && t !== 'answer' && t !== 'ice')
         return;
     body.from = m.sender.userId; // a player cannot pretend to be someone else
-    dispatcher.broadcastMessage(VOICE_OP, JSON.stringify(body), null, m.sender);
+    // only to the other players: the setup holds network addresses, which watchers must not see
+    var to = [];
+    for (var id in players)
+        if (id !== m.sender.userId)
+            to.push(players[id]);
+    if (to.length)
+        dispatcher.broadcastMessage(VOICE_OP, JSON.stringify(body), to, m.sender);
 }
 function rpcVoiceIce(ctx, logger, nk, payload) {
     rxRequireUser(ctx);

@@ -158,7 +158,7 @@ function cardsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
       continue;
     }
     if (m.opCode === VOICE_OP) {
-      rxVoiceRelay(nk, dispatcher, m);
+      rxVoiceRelay(nk, dispatcher, m, state.presences);
       continue;
     }
     if (m.opCode === COP.EMOTE) {

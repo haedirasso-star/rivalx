@@ -9,9 +9,8 @@ function dsRand(nk: nkruntime.Nakama): (n: number) => number {
 
 var DSL = {
   TICK_RATE: 5,
-  JOIN_TIMEOUT_MS: 60000,
+  JOIN_TIMEOUT_MS: 90000,
   TURN_MS: 20000,
-  DISCONNECT_GRACE_MS: 45000,
   MAX_TIMEOUTS: 3,
   ROUND_PAUSE_MS: 4000,
 };
@@ -77,6 +76,7 @@ function discsMatchInit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   }
   state.bots = botFlags(nk, players);
   botPreJoin(state);
+  tbInit(ctx, state);
   var label = JSON.stringify({ game: 'discs3', challenge: state.challengeId });
   return { state: state, tickRate: DSL.TICK_RATE, label: label };
 }
@@ -92,12 +92,7 @@ function discsMatchJoinAttempt(ctx: nkruntime.Context, logger: nkruntime.Logger,
 
 function discsMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DiscsMatchState, presences: nkruntime.Presence[]) {
   presences = lvJoin(state, presences);
-  for (var i = 0; i < presences.length; i++) {
-    var p = presences[i];
-    state.presences[p.userId] = p;
-    state.joined[p.userId] = true;
-    delete state.leftAt[p.userId];
-  }
+  tbJoin(state, presences);
   var all = true;
   for (var k = 0; k < state.players.length; k++) if (!state.joined[state.players[k]]) all = false;
   if (!state.engine && all) {
@@ -112,10 +107,7 @@ function discsMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
 
 function discsMatchLeave(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DiscsMatchState, presences: nkruntime.Presence[]) {
   presences = lvLeave(state, presences);
-  for (var i = 0; i < presences.length; i++) {
-    state.leftAt[presences[i].userId] = Date.now();
-    delete state.presences[presences[i].userId];
-  }
+  tbLeave(state, presences);
   if (!state.ended) dsBroadcast(dispatcher, state);
   return { state: state };
 }
@@ -123,6 +115,7 @@ function discsMatchLeave(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
 function discsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DiscsMatchState, messages: nkruntime.MatchMessage[]) {
   var now = Date.now();
   if (state.ended) {
+    if (tbRetry(nk, logger, state, tick, DSL.TICK_RATE)) return { state: state };
     state.endTicks--;
     return state.endTicks <= 0 ? null : { state: state };
   }
@@ -131,26 +124,35 @@ function discsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     if (now - state.createdAt > DSL.JOIN_TIMEOUT_MS) {
       var present: string[] = [];
       for (var j = 0; j < state.players.length; j++) if (state.joined[state.players[j]]) present.push(state.players[j]);
-      if (present.length === 1 && !botOnlyPresent(state, present)) dsFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
-      else dsFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
+      // the game never started: nobody loses money over a phone that could not get in
+      dsFinish(nk, logger, dispatcher, state, '', present.length ? 'opponent_did_not_join' : 'nobody_joined');
       return { state: state };
     }
     return { state: state };
   }
   var eng = state.engine;
-  // a player who left and did not come back loses
-  for (var s = 0; s < state.players.length; s++) {
-    var left = state.leftAt[state.players[s]];
-    if (left && now - left > DSL.DISCONNECT_GRACE_MS) {
-      dsFinish(nk, logger, dispatcher, state, state.players[1 - s], 'opponent_left');
-      return { state: state };
-    }
+  // someone's phone dropped off: the game waits (61_table)
+  var table = tbTick(state, now, eng.phase === 'match_over');
+  if (table === 'void' || table === 'lost0' || table === 'lost1') {
+    dsFinish(nk, logger, dispatcher, state, table === 'void' ? '' : state.players[table === 'lost0' ? 1 : 0], table === 'void' ? 'both_left' : 'opponent_left');
+    return { state: state };
   }
+  var waiting = table === 'wait';
   var changed = false;
+  var tell = false;
   for (var i = 0; i < messages.length; i++) {
     var m = messages[i];
     var seat = rxIndexOf(state.players, m.sender.userId);
     if (seat === -1) continue;
+    if (m.opCode === TB.OP_RESIGN) {
+      if (eng.phase === 'match_over') continue; // already decided
+      dsFinish(nk, logger, dispatcher, state, state.players[1 - seat], 'opponent_resigned');
+      return { state: state };
+    }
+    if (tbPhone(nk, state, m, seat)) {
+      tell = true;
+      continue;
+    }
     if (m.opCode === VOICE_OP) {
       rxVoiceRelay(nk, dispatcher, m);
       continue;
@@ -178,13 +180,13 @@ function discsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   // the platform's player throws after a short, human-looking pause
   if (eng.phase === 'roll') {
     var bs = eng.turn;
-    if (botDue(nk, state, bs, now, 'roll') && !dsRoll(eng, bs, dsRand(nk))) {
+    if (!waiting && botDue(nk, state, bs, now, 'roll') && !dsRoll(eng, bs, dsRand(nk))) {
       state.timeouts[bs] = 0;
       state.deadline = now + DSL.TURN_MS;
       changed = true;
     }
   }
-  if (eng.phase === 'roll' && now > state.deadline) {
+  if (eng.phase === 'roll' && !waiting && now > state.deadline) {
     var who = eng.turn;
     state.timeouts[who]++;
     if (state.timeouts[who] >= DSL.MAX_TIMEOUTS) {
@@ -208,7 +210,7 @@ function discsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
       changed = true;
     }
   }
-  if (changed || tick % (DSL.TICK_RATE * 5) === 0) dsBroadcast(dispatcher, state);
+  if (changed || tell || tick % (DSL.TICK_RATE * 5) === 0) dsBroadcast(dispatcher, state);
   return { state: state };
 }
 
@@ -224,6 +226,7 @@ function dsBroadcast(dispatcher: nkruntime.MatchDispatcher, state: DiscsMatchSta
     turnMs: DSL.TURN_MS,
     // dinar games show the platform's players as such
     bots: state.stake > 0 && state.bots ? state.bots : [false, false],
+    waits: tbWaits(state),
     connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
   };
   for (var s = 0; s < state.players.length; s++) {
@@ -250,25 +253,7 @@ function dsFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, dispatcher: nk
     logger.warn('label: %s', String(e));
   }
   state.endTicks = DSL.TICK_RATE * 10;
-  try {
-    var loaded = chLoad(nk, state.challengeId);
-    var ch = loaded.ch;
-    if (ch.status === 'live') {
-      if (winnerId) {
-        ch.status = 'resolved';
-        ch.winnerId = winnerId;
-        ch.resolvedBy = 'server:' + reason;
-      } else {
-        ch.status = 'void';
-        ch.resolvedBy = 'server:' + reason;
-      }
-      ch.resolvedAt = Date.now();
-      // the result and the money in one transaction: it can never be paid twice or half-paid
-      chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
-    }
-  } catch (e) {
-    logger.error('discs settle failed for %s: %s', state.challengeId, String(e));
-  }
+  tbSettle(nk, logger, state, winnerId, reason);
   var eng = state.engine;
   state.result = {
     winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,

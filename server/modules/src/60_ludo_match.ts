@@ -110,6 +110,9 @@ function ludoMatchLeave(
   presences: nkruntime.Presence[]
 ) {
   for (var i = 0; i < presences.length; i++) {
+    // the old connection of a phone that is already back
+    var here = state.presences[presences[i].userId];
+    if (here && here.sessionId !== presences[i].sessionId) continue;
     state.connected[presences[i].userId] = false;
     state.leftAt[presences[i].userId] = Date.now();
     delete state.presences[presences[i].userId];

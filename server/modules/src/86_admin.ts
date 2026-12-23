@@ -156,9 +156,9 @@ function rpcAdminUserGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
   var priv = axAccount(nk, user.userId).value;
   var check = trVerifyWallet(nk, user.userId);
   var mine: any[] = [];
-  var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+  var objs = chFind(nk, "value->>'creatorId' = $1 OR value->>'opponentId' = $1", [user.userId], 100);
   for (var i = 0; i < objs.length; i++) {
-    var ch = objs[i].value as Challenge;
+    var ch = objs[i].ch;
     if (ch.creatorId === user.userId || ch.opponentId === user.userId) mine.push(chView(ch, me.userId, true));
   }
   var banned = nk.sqlQuery("SELECT disable_time > '1970-01-02' AS b FROM users WHERE id = $1", [user.userId]);

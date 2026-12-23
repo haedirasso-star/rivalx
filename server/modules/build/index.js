@@ -2394,6 +2394,10 @@ function ludoMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
 }
 function ludoMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
     for (var i = 0; i < presences.length; i++) {
+        // the old connection of a phone that is already back
+        var here = state.presences[presences[i].userId];
+        if (here && here.sessionId !== presences[i].sessionId)
+            continue;
         state.connected[presences[i].userId] = false;
         state.leftAt[presences[i].userId] = Date.now();
         delete state.presences[presences[i].userId];
@@ -2572,14 +2576,214 @@ function rxMatchmakerMatched(ctx, logger, nk, matches) {
         players.push(matches[i].presence.userId);
     return nk.matchCreate('ludo', { players: JSON.stringify(players), stake: String(stake) });
 }
+// What every table (domino, tawla, dice, cards) does when a phone drops off, comes back, or a
+// player gives up. The money rules, in one place:
+//   - a player whose connection drops has 3 minutes in all to come back; the game stops and
+//     nobody's clock runs while the other one waits,
+//   - only after that does the one who stayed win,
+//   - both phones gone (usually the network or our server, not the players): the game waits
+//     5 minutes, then both get their entry back,
+//   - someone who never sat down loses nothing: both get their entry back,
+//   - giving up is a button of its own, never a guess from a lost connection.
+var TB = { AWAY_MS: 180000, OP_RESIGN: 91, OP_PHONE: 92 };
+// Tests shorten the wait with RIVALX_AWAY_MS (only on a development server).
+function tbInit(ctx, state) {
+    var env = ctx.env || {};
+    var ms = env['RIVALX_DEV'] === '1' ? parseInt(env['RIVALX_AWAY_MS'] || '0', 10) : 0;
+    state.awayMax = ms > 0 ? ms : TB.AWAY_MS;
+    state.awayUsed = [0, 0];
+}
+function tbAway(state, seat) {
+    var id = state.players[seat];
+    if (state.leftAt[id])
+        return;
+    state.leftAt[id] = Date.now();
+    state.timeouts[seat] = 0; // turns missed while the line was dying do not count
+}
+function tbBack(state, seat) {
+    var id = state.players[seat];
+    var left = state.leftAt[id];
+    if (!left)
+        return;
+    if (state.awayUsed)
+        state.awayUsed[seat] += Math.max(0, Date.now() - left);
+    delete state.leftAt[id];
+}
+function tbJoin(state, presences) {
+    for (var i = 0; i < presences.length; i++) {
+        var p = presences[i];
+        state.presences[p.userId] = p;
+        state.joined[p.userId] = true;
+        tbBack(state, rxIndexOf(state.players, p.userId));
+    }
+}
+// A phone that reconnects sits down again before the server notices that its old connection is
+// dead. That late "left" is about the old connection and must not touch the new one.
+function tbLeave(state, presences) {
+    for (var i = 0; i < presences.length; i++) {
+        var p = presences[i];
+        var now = state.presences[p.userId];
+        if (!now || now.sessionId !== p.sessionId)
+            continue;
+        delete state.presences[p.userId];
+        tbAway(state, rxIndexOf(state.players, p.userId));
+    }
+}
+// Called every tick while the game is on. '' = go on, 'wait' = stopped for someone,
+// 'void' = both gone too long, 'lost0'/'lost1' = that seat did not come back in time.
+function tbTick(state, now, finished) {
+    var dt = state.lastTick ? Math.max(0, now - state.lastTick) : 0;
+    state.lastTick = now;
+    var away = [];
+    var people = 0;
+    for (var s = 0; s < state.players.length; s++) {
+        if (state.bots && state.bots[s])
+            continue;
+        people++;
+        if (state.leftAt[state.players[s]])
+            away.push(s);
+    }
+    if (!away.length) {
+        state.bothMs = 0;
+        return '';
+    }
+    if (finished)
+        return ''; // the result is known: it is paid whoever is watching
+    state.deadline += dt;
+    var max = state.awayMax || TB.AWAY_MS;
+    if (people > 1 && away.length === people) {
+        state.bothMs = (state.bothMs || 0) + dt;
+        for (var i = 0; i < away.length; i++)
+            state.leftAt[state.players[away[i]]] += dt; // nobody's time is used up
+        return state.bothMs > (max * 5) / 3 ? 'void' : 'wait';
+    }
+    var seat = away[0];
+    return tbWaitLeft(state, seat, now) <= 0 ? 'lost' + seat : 'wait';
+}
+function tbWaitLeft(state, seat, now) {
+    var left = state.leftAt[state.players[seat]];
+    var used = (state.awayUsed ? state.awayUsed[seat] : 0) + (left ? now - left : 0);
+    return Math.max(0, (state.awayMax || TB.AWAY_MS) - used);
+}
+// The phone says it went to the background (a call, another app) or came back. Returns true
+// when the message was one of these.
+function tbPhone(nk, state, m, seat) {
+    if (m.opCode !== TB.OP_PHONE)
+        return false;
+    if (rxParse(nk.binaryToString(m.data)).away === true)
+        tbAway(state, seat);
+    else
+        tbBack(state, seat);
+    return true;
+}
+// Added to every view: for each seat, how long the table still waits (-1 = here).
+function tbWaits(state) {
+    var out = [];
+    for (var s = 0; s < state.players.length; s++)
+        out.push(state.leftAt[state.players[s]] ? tbWaitLeft(state, s, Date.now()) : -1);
+    return out;
+}
+// Writes the result and moves the money, once. If the database does not answer, the match
+// stays and tries again instead of leaving the money held.
+function tbSettle(nk, logger, state, winnerId, reason) {
+    try {
+        var loaded = chLoad(nk, state.challengeId);
+        var ch = loaded.ch;
+        if (ch.status === 'live') {
+            ch.status = winnerId ? 'resolved' : 'void';
+            if (winnerId)
+                ch.winnerId = winnerId;
+            ch.resolvedBy = 'server:' + reason;
+            ch.resolvedAt = Date.now();
+            // the result and the money in one transaction: it can never be paid twice or half-paid
+            chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
+        }
+        delete state.unpaid;
+    }
+    catch (e) {
+        var tries = state.unpaid ? state.unpaid.tries + 1 : 1;
+        state.unpaid = { winnerId: winnerId, reason: reason, tries: tries };
+        logger.error('settle failed (%d) for %s: %s', tries, state.challengeId, String(e));
+    }
+}
+// While the ended match lingers: true = keep it, the money has not moved yet.
+function tbRetry(nk, logger, state, tick, rate) {
+    if (!state.unpaid)
+        return false;
+    if (tick % (rate * 3) === 0)
+        tbSettle(nk, logger, state, state.unpaid.winnerId, state.unpaid.reason);
+    return !!state.unpaid && state.unpaid.tries < 200; // ten minutes
+}
+// ---------------------------------------------------------------- after a restart
+// A live game whose match is gone (the server restarted in the middle): nobody can finish it,
+// so both entries go back.
+function chOrphan(nk, ch) {
+    if (ch.status !== 'live' || !ch.matchId || Date.now() - ch.acceptedAt < 20000)
+        return false;
+    try {
+        return !nk.matchGet(ch.matchId);
+    }
+    catch (e) {
+        return false;
+    }
+}
+// Challenges picked by the database, so the list works however many old ones there are.
+function chFind(nk, where, args, limit) {
+    var rows = nk.sqlQuery("SELECT value::text AS v, version FROM storage WHERE collection = '" + CH_COLLECTION + "' AND user_id = '" + RX.SYSTEM_USER + "' AND (" + where + ') ORDER BY create_time DESC LIMIT ' + limit, args);
+    var out = [];
+    for (var i = 0; i < rows.length; i++)
+        out.push({ ch: JSON.parse(String(rows[i]['v'])), version: String(rows[i]['version']) });
+    return out;
+}
+// Asked when the app opens or comes back: is a game of mine still going, or a search waiting?
+function rpcActiveMatch(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    // give back entries held by games that died with a server restart, whoever they belong to
+    var live = chFind(nk, "value->>'status' = 'live' AND value->>'matchId' <> ''", [], 200);
+    var match = null;
+    for (var i = 0; i < live.length; i++) {
+        var c = live[i].ch;
+        try {
+            c = chApply(nk, logger, c, live[i].version);
+        }
+        catch (e) { }
+        if (!match && c.status === 'live' && (c.creatorId === userId || c.opponentId === userId))
+            match = c;
+    }
+    var search = chFind(nk, "value->>'status' = 'open' AND value->>'creatorId' = $1", [userId], 1);
+    return JSON.stringify({
+        match: match ? { id: match.id, matchId: match.matchId, game: match.game, stake: match.stake, prize: rxPrize(match.stake, 2), rival: match.creatorId === userId ? match.opponentName : match.creatorName } : null,
+        search: search.length ? { id: search[0].ch.id, game: search[0].ch.game, stake: search[0].ch.stake, invite: !!search[0].ch.inviteId } : null,
+    });
+}
+// How a game ended, for a phone that was away at that moment.
+function rpcMatchResult(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var key = String(rxParse(payload).matchId || '').substr(0, 120);
+    var link = key ? nk.storageRead([{ collection: 'rx_match_ch', key: key, userId: RX.SYSTEM_USER }]) : [];
+    if (!link.length)
+        throw rxError(ERR.NOT_FOUND, 'match not found');
+    var loaded = chLoad(nk, String(link[0].value['id']));
+    var ch = loaded.ch;
+    if (ch.creatorId !== userId && ch.opponentId !== userId)
+        throw rxError(ERR.PERMISSION, 'not a player in this match');
+    ch = chApply(nk, logger, ch, loaded.version);
+    return JSON.stringify({
+        status: ch.status,
+        over: ch.status !== 'live',
+        won: ch.winnerId ? ch.winnerId === userId : null,
+        reason: String(ch.resolvedBy || '').replace('server:', ''),
+        stake: ch.stake,
+        prize: rxPrize(ch.stake, 2),
+    });
+}
 // Server-authoritative domino match for a UT challenge. The server shuffles, deals, checks
 // every move, runs the turn clock and handles disconnects, then settles the challenge
 // (the UT was already locked in escrow when the challenge was accepted).
 var DOM = {
     TICK_RATE: 5,
-    JOIN_TIMEOUT_MS: 60000,
+    JOIN_TIMEOUT_MS: 90000,
     TURN_MS: 20000,
-    DISCONNECT_GRACE_MS: 45000,
     MAX_TIMEOUTS: 3,
     ROUND_PAUSE_MS: 5000,
     AUTO_PASS_MS: 1200,
@@ -2627,6 +2831,7 @@ function dominoMatchInit(ctx, logger, nk, params) {
     }
     state.bots = botFlags(nk, players);
     botPreJoin(state);
+    tbInit(ctx, state);
     var label = JSON.stringify({ game: 'domino', challenge: state.challengeId });
     return { state: state, tickRate: DOM.TICK_RATE, label: label };
 }
@@ -2641,12 +2846,7 @@ function dominoMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presen
 }
 function dominoMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
     presences = lvJoin(state, presences);
-    for (var i = 0; i < presences.length; i++) {
-        var p = presences[i];
-        state.presences[p.userId] = p;
-        state.joined[p.userId] = true;
-        delete state.leftAt[p.userId];
-    }
+    tbJoin(state, presences);
     var all = true;
     for (var k = 0; k < state.players.length; k++)
         if (!state.joined[state.players[k]])
@@ -2662,10 +2862,7 @@ function dominoMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
 }
 function dominoMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
     presences = lvLeave(state, presences);
-    for (var i = 0; i < presences.length; i++) {
-        state.leftAt[presences[i].userId] = Date.now();
-        delete state.presences[presences[i].userId];
-    }
+    tbLeave(state, presences);
     if (!state.ended)
         domBroadcast(dispatcher, state);
     return { state: state };
@@ -2673,6 +2870,8 @@ function dominoMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
 function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     var now = Date.now();
     if (state.ended) {
+        if (tbRetry(nk, logger, state, tick, DOM.TICK_RATE))
+            return { state: state };
         state.endTicks--;
         return state.endTicks <= 0 ? null : { state: state };
     }
@@ -2683,29 +2882,37 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             for (var j = 0; j < state.players.length; j++)
                 if (state.joined[state.players[j]])
                     present.push(state.players[j]);
-            if (present.length === 1 && !botOnlyPresent(state, present))
-                domFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
-            else
-                domFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
+            // the game never started: nobody loses money over a phone that could not get in
+            domFinish(nk, logger, dispatcher, state, '', present.length ? 'opponent_did_not_join' : 'nobody_joined');
             return { state: state };
         }
         return { state: state };
     }
     var eng = state.engine;
-    // a player who left and did not come back loses
-    for (var s = 0; s < state.players.length; s++) {
-        var left = state.leftAt[state.players[s]];
-        if (left && now - left > DOM.DISCONNECT_GRACE_MS) {
-            domFinish(nk, logger, dispatcher, state, state.players[1 - s], 'opponent_left');
-            return { state: state };
-        }
+    // someone's phone dropped off: the game waits (61_table)
+    var table = tbTick(state, now, eng.phase === 'game_over');
+    if (table === 'void' || table === 'lost0' || table === 'lost1') {
+        domFinish(nk, logger, dispatcher, state, table === 'void' ? '' : state.players[table === 'lost0' ? 1 : 0], table === 'void' ? 'both_left' : 'opponent_left');
+        return { state: state };
     }
+    var waiting = table === 'wait';
     var changed = false;
+    var tell = false;
     for (var i = 0; i < messages.length; i++) {
         var m = messages[i];
         var seat = rxIndexOf(state.players, m.sender.userId);
         if (seat === -1)
             continue;
+        if (m.opCode === TB.OP_RESIGN) {
+            if (eng.phase === 'game_over')
+                continue; // already decided
+            domFinish(nk, logger, dispatcher, state, state.players[1 - seat], 'opponent_resigned');
+            return { state: state };
+        }
+        if (tbPhone(nk, state, m, seat)) {
+            tell = true;
+            continue;
+        }
         if (m.opCode === VOICE_OP) {
             rxVoiceRelay(nk, dispatcher, m);
             continue;
@@ -2744,7 +2951,7 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     if (eng.phase === 'play' && !domCanPass(eng, eng.turn)) {
         // the platform's player in turn: thinks, then plays (or draws)
         var bs = eng.turn;
-        if (botDue(nk, state, bs, now, domLegal(eng, bs).length ? 'think' : 'move') && domBotAct(eng, bs, botConfig(nk).level, domRand(nk))) {
+        if (!waiting && botDue(nk, state, bs, now, domLegal(eng, bs).length ? 'think' : 'move') && domBotAct(eng, bs, botConfig(nk).level, domRand(nk))) {
             state.timeouts[bs] = 0;
             state.deadline = now + DOM.TURN_MS;
             changed = true;
@@ -2752,12 +2959,12 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     }
     if (eng.phase === 'play') {
         // nothing to play and nothing to draw: pass after a short beat so both see it
-        if (domCanPass(eng, eng.turn) && now >= state.deadline - DOM.TURN_MS + DOM.AUTO_PASS_MS) {
+        if (!waiting && domCanPass(eng, eng.turn) && now >= state.deadline - DOM.TURN_MS + DOM.AUTO_PASS_MS) {
             domPass(eng, eng.turn);
             state.deadline = now + DOM.TURN_MS;
             changed = true;
         }
-        else if (now > state.deadline) {
+        else if (!waiting && now > state.deadline) {
             var who = eng.turn;
             state.timeouts[who]++;
             if (state.timeouts[who] >= DOM.MAX_TIMEOUTS) {
@@ -2785,7 +2992,7 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             changed = true;
         }
     }
-    if (changed || tick % (DOM.TICK_RATE * 5) === 0)
+    if (changed || tell || tick % (DOM.TICK_RATE * 5) === 0)
         domBroadcast(dispatcher, state);
     return { state: state };
 }
@@ -2801,6 +3008,7 @@ function domBroadcast(dispatcher, state) {
         turnMs: DOM.TURN_MS,
         // dinar games show the platform's players as such
         bots: state.stake > 0 && state.bots ? state.bots : [false, false],
+        waits: tbWaits(state),
         connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
     };
     for (var s = 0; s < state.players.length; s++) {
@@ -2831,27 +3039,7 @@ function domFinish(nk, logger, dispatcher, state, winnerId, reason) {
         logger.warn('label: %s', String(e));
     }
     state.endTicks = DOM.TICK_RATE * 10;
-    try {
-        var loaded = chLoad(nk, state.challengeId);
-        var ch = loaded.ch;
-        if (ch.status === 'live') {
-            if (winnerId) {
-                ch.status = 'resolved';
-                ch.winnerId = winnerId;
-                ch.resolvedBy = 'server:' + reason;
-            }
-            else {
-                ch.status = 'void';
-                ch.resolvedBy = 'server:' + reason;
-            }
-            ch.resolvedAt = Date.now();
-            // the result and the money in one transaction: it can never be paid twice or half-paid
-            chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
-        }
-    }
-    catch (e) {
-        logger.error('domino settle failed for %s: %s', state.challengeId, String(e));
-    }
+    tbSettle(nk, logger, state, winnerId, reason);
     var eng = state.engine;
     state.result = {
         winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
@@ -2879,10 +3067,9 @@ function dominoMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
 // checks every move, runs the turn clock and handles disconnects, then settles the challenge.
 var TWL = {
     TICK_RATE: 5,
-    JOIN_TIMEOUT_MS: 60000,
+    JOIN_TIMEOUT_MS: 90000,
     TURN_MS: 30000,
     MOVE_GRACE_MS: 12000,
-    DISCONNECT_GRACE_MS: 45000,
     MAX_TIMEOUTS: 3,
     ROUND_PAUSE_MS: 6000,
 };
@@ -2928,6 +3115,7 @@ function tawlaMatchInit(ctx, logger, nk, params) {
     }
     state.bots = botFlags(nk, players);
     botPreJoin(state);
+    tbInit(ctx, state);
     var label = JSON.stringify({ game: 'tawla', challenge: state.challengeId });
     return { state: state, tickRate: TWL.TICK_RATE, label: label };
 }
@@ -2942,12 +3130,7 @@ function tawlaMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presenc
 }
 function tawlaMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
     presences = lvJoin(state, presences);
-    for (var i = 0; i < presences.length; i++) {
-        var p = presences[i];
-        state.presences[p.userId] = p;
-        state.joined[p.userId] = true;
-        delete state.leftAt[p.userId];
-    }
+    tbJoin(state, presences);
     var all = true;
     for (var k = 0; k < state.players.length; k++)
         if (!state.joined[state.players[k]])
@@ -2963,10 +3146,7 @@ function tawlaMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
 }
 function tawlaMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
     presences = lvLeave(state, presences);
-    for (var i = 0; i < presences.length; i++) {
-        state.leftAt[presences[i].userId] = Date.now();
-        delete state.presences[presences[i].userId];
-    }
+    tbLeave(state, presences);
     if (!state.ended)
         twBroadcast(dispatcher, state);
     return { state: state };
@@ -2974,6 +3154,8 @@ function tawlaMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
 function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     var now = Date.now();
     if (state.ended) {
+        if (tbRetry(nk, logger, state, tick, TWL.TICK_RATE))
+            return { state: state };
         state.endTicks--;
         return state.endTicks <= 0 ? null : { state: state };
     }
@@ -2984,29 +3166,37 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             for (var j = 0; j < state.players.length; j++)
                 if (state.joined[state.players[j]])
                     present.push(state.players[j]);
-            if (present.length === 1 && !botOnlyPresent(state, present))
-                twFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
-            else
-                twFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
+            // the game never started: nobody loses money over a phone that could not get in
+            twFinish(nk, logger, dispatcher, state, '', present.length ? 'opponent_did_not_join' : 'nobody_joined');
             return { state: state };
         }
         return { state: state };
     }
     var eng = state.engine;
-    // a player who left and did not come back loses
-    for (var s = 0; s < state.players.length; s++) {
-        var left = state.leftAt[state.players[s]];
-        if (left && now - left > TWL.DISCONNECT_GRACE_MS) {
-            twFinish(nk, logger, dispatcher, state, state.players[1 - s], 'opponent_left');
-            return { state: state };
-        }
+    // someone's phone dropped off: the game waits (61_table)
+    var table = tbTick(state, now, eng.phase === 'game_over');
+    if (table === 'void' || table === 'lost0' || table === 'lost1') {
+        twFinish(nk, logger, dispatcher, state, table === 'void' ? '' : state.players[table === 'lost0' ? 1 : 0], table === 'void' ? 'both_left' : 'opponent_left');
+        return { state: state };
     }
+    var waiting = table === 'wait';
     var changed = false;
+    var tell = false;
     for (var i = 0; i < messages.length; i++) {
         var m = messages[i];
         var seat = rxIndexOf(state.players, m.sender.userId);
         if (seat === -1)
             continue;
+        if (m.opCode === TB.OP_RESIGN) {
+            if (eng.phase === 'game_over')
+                continue; // already decided
+            twFinish(nk, logger, dispatcher, state, state.players[1 - seat], 'opponent_resigned');
+            return { state: state };
+        }
+        if (tbPhone(nk, state, m, seat)) {
+            tell = true;
+            continue;
+        }
         if (m.opCode === VOICE_OP) {
             rxVoiceRelay(nk, dispatcher, m);
             continue;
@@ -3061,13 +3251,13 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         if (!state.botPlan)
             state.botPlan = { moves: [] };
         var kind = eng.phase === 'roll' ? 'roll' : eng.phase === 'confirm' ? 'done' : state.botPlan.moves.length ? 'move' : 'think';
-        if (botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan, botConfig(nk).level, twRand(nk))) {
+        if (!waiting && botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan, botConfig(nk).level, twRand(nk))) {
             state.timeouts[bs] = 0;
             state.deadline = now + TWL.TURN_MS;
             changed = true;
         }
     }
-    if ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && now > state.deadline) {
+    if ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && !waiting && now > state.deadline) {
         var who = eng.turn;
         state.timeouts[who]++;
         if (state.timeouts[who] >= TWL.MAX_TIMEOUTS) {
@@ -3094,7 +3284,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             changed = true;
         }
     }
-    if (changed || tick % (TWL.TICK_RATE * 5) === 0)
+    if (changed || tell || tick % (TWL.TICK_RATE * 5) === 0)
         twBroadcast(dispatcher, state);
     return { state: state };
 }
@@ -3110,6 +3300,7 @@ function twBroadcast(dispatcher, state) {
         turnMs: TWL.TURN_MS,
         // dinar games show the platform's players as such
         bots: state.stake > 0 && state.bots ? state.bots : [false, false],
+        waits: tbWaits(state),
         connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
     };
     for (var s = 0; s < state.players.length; s++) {
@@ -3140,27 +3331,7 @@ function twFinish(nk, logger, dispatcher, state, winnerId, reason) {
         logger.warn('label: %s', String(e));
     }
     state.endTicks = TWL.TICK_RATE * 10;
-    try {
-        var loaded = chLoad(nk, state.challengeId);
-        var ch = loaded.ch;
-        if (ch.status === 'live') {
-            if (winnerId) {
-                ch.status = 'resolved';
-                ch.winnerId = winnerId;
-                ch.resolvedBy = 'server:' + reason;
-            }
-            else {
-                ch.status = 'void';
-                ch.resolvedBy = 'server:' + reason;
-            }
-            ch.resolvedAt = Date.now();
-            // the result and the money in one transaction: it can never be paid twice or half-paid
-            chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
-        }
-    }
-    catch (e) {
-        logger.error('tawla settle failed for %s: %s', state.challengeId, String(e));
-    }
+    tbSettle(nk, logger, state, winnerId, reason);
     var eng = state.engine;
     state.result = {
         winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
@@ -3188,10 +3359,9 @@ function tawlaMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
 // disconnects, then settles the challenge.
 var CDL = {
     TICK_RATE: 5,
-    JOIN_TIMEOUT_MS: 60000,
+    JOIN_TIMEOUT_MS: 90000,
     TURN_MS: 45000,
     MOVE_GRACE_MS: 15000,
-    DISCONNECT_GRACE_MS: 45000,
     MAX_TIMEOUTS: 3,
     ROUND_PAUSE_MS: 8000,
 };
@@ -3238,6 +3408,7 @@ function cardsMatchInit(ctx, logger, nk, params) {
     }
     state.bots = botFlags(nk, players);
     botPreJoin(state);
+    tbInit(ctx, state);
     var label = JSON.stringify({ game: 'cards51', challenge: state.challengeId });
     return { state: state, tickRate: CDL.TICK_RATE, label: label };
 }
@@ -3252,12 +3423,7 @@ function cardsMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presenc
 }
 function cardsMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
     presences = lvJoin(state, presences);
-    for (var i = 0; i < presences.length; i++) {
-        var p = presences[i];
-        state.presences[p.userId] = p;
-        state.joined[p.userId] = true;
-        delete state.leftAt[p.userId];
-    }
+    tbJoin(state, presences);
     var all = true;
     for (var k = 0; k < state.players.length; k++)
         if (!state.joined[state.players[k]])
@@ -3273,10 +3439,7 @@ function cardsMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
 }
 function cardsMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
     presences = lvLeave(state, presences);
-    for (var i = 0; i < presences.length; i++) {
-        state.leftAt[presences[i].userId] = Date.now();
-        delete state.presences[presences[i].userId];
-    }
+    tbLeave(state, presences);
     if (!state.ended)
         cdBroadcast(dispatcher, state);
     return { state: state };
@@ -3284,6 +3447,8 @@ function cardsMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
 function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     var now = Date.now();
     if (state.ended) {
+        if (tbRetry(nk, logger, state, tick, CDL.TICK_RATE))
+            return { state: state };
         state.endTicks--;
         return state.endTicks <= 0 ? null : { state: state };
     }
@@ -3294,29 +3459,37 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             for (var j = 0; j < state.players.length; j++)
                 if (state.joined[state.players[j]])
                     present.push(state.players[j]);
-            if (present.length === 1 && !botOnlyPresent(state, present))
-                cdFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
-            else
-                cdFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
+            // the game never started: nobody loses money over a phone that could not get in
+            cdFinish(nk, logger, dispatcher, state, '', present.length ? 'opponent_did_not_join' : 'nobody_joined');
             return { state: state };
         }
         return { state: state };
     }
     var eng = state.engine;
-    // a player who left and did not come back loses
-    for (var s = 0; s < state.players.length; s++) {
-        var left = state.leftAt[state.players[s]];
-        if (left && now - left > CDL.DISCONNECT_GRACE_MS) {
-            cdFinish(nk, logger, dispatcher, state, state.players[1 - s], 'opponent_left');
-            return { state: state };
-        }
+    // someone's phone dropped off: the game waits (61_table)
+    var table = tbTick(state, now, eng.phase === 'match_over');
+    if (table === 'void' || table === 'lost0' || table === 'lost1') {
+        cdFinish(nk, logger, dispatcher, state, table === 'void' ? '' : state.players[table === 'lost0' ? 1 : 0], table === 'void' ? 'both_left' : 'opponent_left');
+        return { state: state };
     }
+    var waiting = table === 'wait';
     var changed = false;
+    var tell = false;
     for (var i = 0; i < messages.length; i++) {
         var m = messages[i];
         var seat = rxIndexOf(state.players, m.sender.userId);
         if (seat === -1)
             continue;
+        if (m.opCode === TB.OP_RESIGN) {
+            if (eng.phase === 'match_over')
+                continue; // already decided
+            cdFinish(nk, logger, dispatcher, state, state.players[1 - seat], 'opponent_resigned');
+            return { state: state };
+        }
+        if (tbPhone(nk, state, m, seat)) {
+            tell = true;
+            continue;
+        }
         if (m.opCode === VOICE_OP) {
             rxVoiceRelay(nk, dispatcher, m);
             continue;
@@ -3353,14 +3526,14 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     // the platform's player in turn: draws, thinks, then plays its turn
     if (eng.phase === 'draw' || eng.phase === 'play') {
         var bs = eng.turn;
-        if (botDue(nk, state, bs, now, eng.phase === 'draw' ? 'move' : 'think')) {
+        if (!waiting && botDue(nk, state, bs, now, eng.phase === 'draw' ? 'move' : 'think')) {
             cdBotStep(eng, bs, cdRandFn(nk), botConfig(nk).level);
             state.timeouts[bs] = 0;
             state.deadline = now + CDL.TURN_MS;
             changed = true;
         }
     }
-    if ((eng.phase === 'draw' || eng.phase === 'play') && now > state.deadline) {
+    if ((eng.phase === 'draw' || eng.phase === 'play') && !waiting && now > state.deadline) {
         var who = eng.turn;
         state.timeouts[who]++;
         if (state.timeouts[who] >= CDL.MAX_TIMEOUTS) {
@@ -3387,7 +3560,7 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             changed = true;
         }
     }
-    if (changed || tick % (CDL.TICK_RATE * 5) === 0)
+    if (changed || tell || tick % (CDL.TICK_RATE * 5) === 0)
         cdBroadcast(dispatcher, state);
     return { state: state };
 }
@@ -3403,6 +3576,7 @@ function cdBroadcast(dispatcher, state) {
         turnMs: CDL.TURN_MS,
         // dinar games show the platform's players as such
         bots: state.stake > 0 && state.bots ? state.bots : [false, false],
+        waits: tbWaits(state),
         connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
     };
     for (var s = 0; s < state.players.length; s++) {
@@ -3433,27 +3607,7 @@ function cdFinish(nk, logger, dispatcher, state, winnerId, reason) {
         logger.warn('label: %s', String(e));
     }
     state.endTicks = CDL.TICK_RATE * 10;
-    try {
-        var loaded = chLoad(nk, state.challengeId);
-        var ch = loaded.ch;
-        if (ch.status === 'live') {
-            if (winnerId) {
-                ch.status = 'resolved';
-                ch.winnerId = winnerId;
-                ch.resolvedBy = 'server:' + reason;
-            }
-            else {
-                ch.status = 'void';
-                ch.resolvedBy = 'server:' + reason;
-            }
-            ch.resolvedAt = Date.now();
-            // the result and the money in one transaction: it can never be paid twice or half-paid
-            chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
-        }
-    }
-    catch (e) {
-        logger.error('cards settle failed for %s: %s', state.challengeId, String(e));
-    }
+    tbSettle(nk, logger, state, winnerId, reason);
     var eng = state.engine;
     state.result = {
         winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
@@ -3524,9 +3678,8 @@ function dsRand(nk) {
 // the dice, runs the turn clock and handles disconnects, then settles the challenge.
 var DSL = {
     TICK_RATE: 5,
-    JOIN_TIMEOUT_MS: 60000,
+    JOIN_TIMEOUT_MS: 90000,
     TURN_MS: 20000,
-    DISCONNECT_GRACE_MS: 45000,
     MAX_TIMEOUTS: 3,
     ROUND_PAUSE_MS: 4000,
 };
@@ -3567,6 +3720,7 @@ function discsMatchInit(ctx, logger, nk, params) {
     }
     state.bots = botFlags(nk, players);
     botPreJoin(state);
+    tbInit(ctx, state);
     var label = JSON.stringify({ game: 'discs3', challenge: state.challengeId });
     return { state: state, tickRate: DSL.TICK_RATE, label: label };
 }
@@ -3581,12 +3735,7 @@ function discsMatchJoinAttempt(ctx, logger, nk, dispatcher, tick, state, presenc
 }
 function discsMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
     presences = lvJoin(state, presences);
-    for (var i = 0; i < presences.length; i++) {
-        var p = presences[i];
-        state.presences[p.userId] = p;
-        state.joined[p.userId] = true;
-        delete state.leftAt[p.userId];
-    }
+    tbJoin(state, presences);
     var all = true;
     for (var k = 0; k < state.players.length; k++)
         if (!state.joined[state.players[k]])
@@ -3602,10 +3751,7 @@ function discsMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
 }
 function discsMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
     presences = lvLeave(state, presences);
-    for (var i = 0; i < presences.length; i++) {
-        state.leftAt[presences[i].userId] = Date.now();
-        delete state.presences[presences[i].userId];
-    }
+    tbLeave(state, presences);
     if (!state.ended)
         dsBroadcast(dispatcher, state);
     return { state: state };
@@ -3613,6 +3759,8 @@ function discsMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
 function discsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     var now = Date.now();
     if (state.ended) {
+        if (tbRetry(nk, logger, state, tick, DSL.TICK_RATE))
+            return { state: state };
         state.endTicks--;
         return state.endTicks <= 0 ? null : { state: state };
     }
@@ -3623,29 +3771,37 @@ function discsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             for (var j = 0; j < state.players.length; j++)
                 if (state.joined[state.players[j]])
                     present.push(state.players[j]);
-            if (present.length === 1 && !botOnlyPresent(state, present))
-                dsFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
-            else
-                dsFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
+            // the game never started: nobody loses money over a phone that could not get in
+            dsFinish(nk, logger, dispatcher, state, '', present.length ? 'opponent_did_not_join' : 'nobody_joined');
             return { state: state };
         }
         return { state: state };
     }
     var eng = state.engine;
-    // a player who left and did not come back loses
-    for (var s = 0; s < state.players.length; s++) {
-        var left = state.leftAt[state.players[s]];
-        if (left && now - left > DSL.DISCONNECT_GRACE_MS) {
-            dsFinish(nk, logger, dispatcher, state, state.players[1 - s], 'opponent_left');
-            return { state: state };
-        }
+    // someone's phone dropped off: the game waits (61_table)
+    var table = tbTick(state, now, eng.phase === 'match_over');
+    if (table === 'void' || table === 'lost0' || table === 'lost1') {
+        dsFinish(nk, logger, dispatcher, state, table === 'void' ? '' : state.players[table === 'lost0' ? 1 : 0], table === 'void' ? 'both_left' : 'opponent_left');
+        return { state: state };
     }
+    var waiting = table === 'wait';
     var changed = false;
+    var tell = false;
     for (var i = 0; i < messages.length; i++) {
         var m = messages[i];
         var seat = rxIndexOf(state.players, m.sender.userId);
         if (seat === -1)
             continue;
+        if (m.opCode === TB.OP_RESIGN) {
+            if (eng.phase === 'match_over')
+                continue; // already decided
+            dsFinish(nk, logger, dispatcher, state, state.players[1 - seat], 'opponent_resigned');
+            return { state: state };
+        }
+        if (tbPhone(nk, state, m, seat)) {
+            tell = true;
+            continue;
+        }
         if (m.opCode === VOICE_OP) {
             rxVoiceRelay(nk, dispatcher, m);
             continue;
@@ -3674,13 +3830,13 @@ function discsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     // the platform's player throws after a short, human-looking pause
     if (eng.phase === 'roll') {
         var bs = eng.turn;
-        if (botDue(nk, state, bs, now, 'roll') && !dsRoll(eng, bs, dsRand(nk))) {
+        if (!waiting && botDue(nk, state, bs, now, 'roll') && !dsRoll(eng, bs, dsRand(nk))) {
             state.timeouts[bs] = 0;
             state.deadline = now + DSL.TURN_MS;
             changed = true;
         }
     }
-    if (eng.phase === 'roll' && now > state.deadline) {
+    if (eng.phase === 'roll' && !waiting && now > state.deadline) {
         var who = eng.turn;
         state.timeouts[who]++;
         if (state.timeouts[who] >= DSL.MAX_TIMEOUTS) {
@@ -3705,7 +3861,7 @@ function discsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             changed = true;
         }
     }
-    if (changed || tick % (DSL.TICK_RATE * 5) === 0)
+    if (changed || tell || tick % (DSL.TICK_RATE * 5) === 0)
         dsBroadcast(dispatcher, state);
     return { state: state };
 }
@@ -3721,6 +3877,7 @@ function dsBroadcast(dispatcher, state) {
         turnMs: DSL.TURN_MS,
         // dinar games show the platform's players as such
         bots: state.stake > 0 && state.bots ? state.bots : [false, false],
+        waits: tbWaits(state),
         connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
     };
     for (var s = 0; s < state.players.length; s++) {
@@ -3751,27 +3908,7 @@ function dsFinish(nk, logger, dispatcher, state, winnerId, reason) {
         logger.warn('label: %s', String(e));
     }
     state.endTicks = DSL.TICK_RATE * 10;
-    try {
-        var loaded = chLoad(nk, state.challengeId);
-        var ch = loaded.ch;
-        if (ch.status === 'live') {
-            if (winnerId) {
-                ch.status = 'resolved';
-                ch.winnerId = winnerId;
-                ch.resolvedBy = 'server:' + reason;
-            }
-            else {
-                ch.status = 'void';
-                ch.resolvedBy = 'server:' + reason;
-            }
-            ch.resolvedAt = Date.now();
-            // the result and the money in one transaction: it can never be paid twice or half-paid
-            chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
-        }
-    }
-    catch (e) {
-        logger.error('discs settle failed for %s: %s', state.challengeId, String(e));
-    }
+    tbSettle(nk, logger, state, winnerId, reason);
     var eng = state.engine;
     state.result = {
         winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
@@ -4034,6 +4171,8 @@ function chSettleAtomic(nk, logger, ch, version, winnerId, refundReason) {
 // so a challenge can never be paid twice.
 function chApply(nk, logger, ch, version) {
     var d = challengeEvaluate(ch, Date.now());
+    if (d.action === 'none' && chOrphan(nk, ch))
+        d = { action: 'void', winnerId: '', by: 'server:match_lost' };
     if (d.action === 'none')
         return ch;
     if (d.action === 'dispute') {
@@ -4120,11 +4259,14 @@ function rpcChallengeCreate(ctx, logger, nk, payload) {
     if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES)
         throw rxError(ERR.PERMISSION, 'trust score too low');
     var open = 0;
-    var list = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100);
-    var objs = list.objects || [];
-    for (var i = 0; i < objs.length; i++) {
-        var c = objs[i].value;
-        if (c.creatorId === userId && (c.status === 'open' || c.status === 'live'))
+    var mineNow = chFind(nk, "value->>'creatorId' = $1 AND value->>'status' IN ('open', 'live')", [userId], 10);
+    for (var i = 0; i < mineNow.length; i++) {
+        var c = mineNow[i].ch;
+        try {
+            c = chApply(nk, logger, c, mineNow[i].version);
+        }
+        catch (e) { }
+        if (c.status === 'open' || c.status === 'live')
             open++;
     }
     if (open >= 3)
@@ -4187,10 +4329,13 @@ function rpcChallengeList(ctx, logger, nk, payload) {
     var filter = String(req.filter || 'open'); // open | mine
     var game = String(req.game || '');
     var out = [];
-    var list = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100);
-    var objs = list.objects || [];
+    var objs = filter === 'open'
+        ? chFind(nk, "value->>'status' = 'open'", [], 100)
+        : filter === 'mine'
+            ? chFind(nk, "value->>'creatorId' = $1 OR value->>'opponentId' = $1 OR (value->>'inviteId' = $1 AND value->>'status' = 'open')", [userId], 100)
+            : chFind(nk, 'true', [], 100);
     for (var i = 0; i < objs.length; i++) {
-        var ch = objs[i].value;
+        var ch = objs[i].ch;
         try {
             ch = chApply(nk, logger, ch, objs[i].version);
         }
@@ -4317,11 +4462,11 @@ function rpcChallengeQuick(ctx, logger, nk, payload) {
     var mode = picked.mode ? String(picked.mode.id) : '';
     var exactOnly = req.exact === true;
     var far = []; // any other dinar amount: real people come first, at the lower amount
-    var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+    var objs = chFind(nk, "value->>'status' = 'open' AND value->>'game' = $1", [game], 300);
     var exact = [];
     var near = [];
     for (var i = 0; i < objs.length; i++) {
-        var c = objs[i].value;
+        var c = objs[i].ch;
         if (c.status !== 'open' || c.game !== game || (c.mode || '') !== mode)
             continue;
         if (c.inviteId && c.inviteId !== userId)
@@ -4431,9 +4576,9 @@ function rpcAdminDisputes(ctx, logger, nk, payload) {
     if (!rxIsAdmin(ctx, nk, userId))
         throw rxError(ERR.PERMISSION, 'referees only');
     var out = [];
-    var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+    var objs = chFind(nk, "value->>'status' = 'disputed'", [], 200);
     for (var i = 0; i < objs.length; i++) {
-        var ch = objs[i].value;
+        var ch = objs[i].ch;
         if (ch.status === 'disputed')
             out.push(chView(ch, userId, true));
     }
@@ -6053,9 +6198,9 @@ function rpcAdminUserGet(ctx, logger, nk, payload) {
     var priv = axAccount(nk, user.userId).value;
     var check = trVerifyWallet(nk, user.userId);
     var mine = [];
-    var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+    var objs = chFind(nk, "value->>'creatorId' = $1 OR value->>'opponentId' = $1", [user.userId], 100);
     for (var i = 0; i < objs.length; i++) {
-        var ch = objs[i].value;
+        var ch = objs[i].ch;
         if (ch.creatorId === user.userId || ch.opponentId === user.userId)
             mine.push(chView(ch, me.userId, true));
     }
@@ -8977,9 +9122,9 @@ function rpcAdminLive(ctx, logger, nk, payload) {
         if (who.length) {
             // the player's last games, when they are not playing now
             var recent = [];
-            var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+            var objs = chFind(nk, "value->>'creatorId' = $1 OR value->>'opponentId' = $1", [who[0]], 100);
             for (var o = 0; o < objs.length; o++) {
-                var c = objs[o].value;
+                var c = objs[o].ch;
                 if (c.creatorId !== who[0] && c.opponentId !== who[0])
                     continue;
                 recent.push({ id: c.id, game: c.game, stake: c.stake, status: c.status, winner: c.winnerId === who[0] ? 'me' : c.winnerId ? 'other' : '', vs: c.creatorId === who[0] ? c.opponentName || '' : c.creatorName || '', at: c.resolvedAt || c.acceptedAt || c.createdAt, matchId: c.matchId || '' });
@@ -9133,6 +9278,8 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('content_get', rpcContentGet);
     initializer.registerRpc('content_set', rpcContentSet);
     initializer.registerRpc('channel_get', rpcChannelGet);
+    initializer.registerRpc('active_match', rpcActiveMatch);
+    initializer.registerRpc('match_result', rpcMatchResult);
     initializer.registerRpc('channel_part', rpcChannelPart);
     initializer.registerRpc('channel_put', rpcChannelPut);
     initializer.registerRpc('channel_save', rpcChannelSave);

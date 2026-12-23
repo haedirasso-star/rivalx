@@ -5,6 +5,8 @@ const b = await webkit.launch();
 const c = await b.newContext({ ...devices['iPhone 14'], locale: 'ar', serviceWorkers: 'block' });
 const p = await c.newPage();
 const bad = [];
+let bytes = 0;
+p.on('response', async (r) => { if (r.url().startsWith('http://localhost')) bytes += (await r.body().catch(() => '')).length; });
 p.on('pageerror', (e) => bad.push('page: ' + e.message));
 p.on('console', (m) => { if (m.type() === 'error') bad.push('console: ' + m.text().slice(0, 300)); });
 p.on('requestfailed', (r) => bad.push('request: ' + r.url().slice(0, 140) + ' ' + r.failure()?.errorText));
@@ -23,6 +25,7 @@ await shot('1_install');
 await p.click('#install .x');
 await p.waitForTimeout(16000);
 await shot('2_home');
+console.log('first opening, before compression:', (bytes / 1e6).toFixed(1), 'MB');
 const { width: W, height: H } = p.viewportSize();
 // the five sections of the bottom bar, right to left
 for (const i of [1, 2, 3, 4]) {
@@ -37,7 +40,13 @@ await p.reload();
 await p.waitForTimeout(14000);
 await tap(266, 100, 2500, '5_domino');
 await tap(195, H - 43, 5000, '6_game');
-await tap(195, H - 43, 6000, '7_next');
+if (process.env.TABLE) { // a free table on the real server: only when a commit asks for it
+  await tap(316, H - 43, 14000, '7_search');
+  await p.waitForTimeout(12000);
+  await shot('8_table');
+  await p.waitForTimeout(12000);
+  await shot('9_table');
+}
 console.log('problems:', bad.length ? '\n' + [...new Set(bad)].slice(0, 40).join('\n') : 'none');
 console.log(JSON.stringify(await p.evaluate(() => ({ sw: !!navigator.serviceWorker, rx: Object.keys(window.rx) }))));
 await b.close();

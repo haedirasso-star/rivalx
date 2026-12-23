@@ -40,12 +40,26 @@ await p.reload();
 await p.waitForTimeout(14000);
 await tap(266, 100, 2500, '5_domino');
 await tap(195, H - 43, 5000, '6_game');
-if (process.env.TABLE) { // a free table on the real server: only when a commit asks for it
-  await tap(316, H - 43, 14000, '7_search');
-  await p.waitForTimeout(12000);
-  await shot('8_table');
-  await p.waitForTimeout(12000);
+if (process.env.TABLE) { // a free table on the real server with a test account: only when a commit asks for it
+  const url = 'https://rivalx-server.onrender.com', tag = String(Date.now()).slice(0, 10);
+  const post = async (path, body, auth) => (await fetch(url + path, { method: 'POST', headers: { authorization: auth, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const me = await post('/v2/account/authenticate/email?create=true&username=smoke' + tag, { email: `smoke${tag}@rivalx.test`, password: 'Sm0ke!Test' + tag, vars: { captcha: '' } }, 'Basic ' + Buffer.from(process.env.RX_KEY + ':').toString('base64'));
+  const bearer = 'Bearer ' + me.token;
+  const code = (await post('/v2/rpc/email_resend?unwrap', {}, bearer)).devCode;
+  if (code) await post('/v2/rpc/email_verify?unwrap', { code }, bearer);
+  await p.evaluate(([t, r]) => { localStorage.setItem('flutter.token', JSON.stringify(t)); localStorage.setItem('flutter.refresh', JSON.stringify(r)); }, [me.token, me.refresh_token]);
+  await p.reload();
+  await p.waitForTimeout(16000);
+  await shot('7_signed_in');
+  await p.touchscreen.tap(266, 100);
+  await p.waitForTimeout(2500);
+  await p.touchscreen.tap(195, H - 43);
+  await p.waitForTimeout(4000);
+  await tap(316, H - 43, 6000, '8_search');
+  await p.waitForTimeout(24000);
   await shot('9_table');
+  await p.waitForTimeout(10000);
+  await shot('9_table_b');
 }
 console.log('problems:', bad.length ? '\n' + [...new Set(bad)].slice(0, 40).join('\n') : 'none');
 console.log(JSON.stringify(await p.evaluate(() => ({ sw: !!navigator.serviceWorker, rx: Object.keys(window.rx) }))));

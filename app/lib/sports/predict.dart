@@ -90,8 +90,8 @@ class _PredictSheetState extends State<PredictSheet> {
       return;
     }
     final have = _pts.points;
-    if (_n < _pts.min) return setState(() => _error = '${s.t('pt_least')} ${_pts.min}');
-    if (have != null && _n > have) return setState(() => _error = s.t('pt_not_enough'));
+    if (_n < _pts.min) return setState(() => _error = '${s.t('pd_least')} ${_pts.min}');
+    if (have != null && _n > have) return setState(() => _error = s.t('pd_not_enough'));
     FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
@@ -113,7 +113,7 @@ class _PredictSheetState extends State<PredictSheet> {
       _pts.add((r['item'] as Map).cast<String, dynamic>());
       unawaited(HapticFeedback.heavyImpact());
       final bar = ScaffoldMessenger.of(context);
-      final text = s.t('pt_done');
+      final text = s.t('pd_done');
       Navigator.of(context).pop();
       bar.showSnackBar(SnackBar(content: Text(text)));
     } catch (e) {
@@ -123,12 +123,12 @@ class _PredictSheetState extends State<PredictSheet> {
         _busy = false;
         if (why.contains('has started')) _open = false;
         _error = s.t(why.contains('has started')
-            ? 'pt_started'
+            ? 'pd_started'
             : why.contains('not enough points')
-                ? 'pt_not_enough'
+                ? 'pd_not_enough'
                 : why.contains('too many')
-                    ? 'pt_too_many'
-                    : 'pt_failed');
+                    ? 'pd_too_many'
+                    : 'pd_failed');
       });
     }
   }
@@ -169,7 +169,7 @@ class _PredictSheetState extends State<PredictSheet> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
               decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(10)),
-              child: Text(s.t('pt_free'), style: _b(12.5, color: Colors.white, weight: FontWeight.w700)),
+              child: Text(s.t('pd_free'), style: _b(12.5, color: Colors.white, weight: FontWeight.w700)),
             ),
           ]),
           const SizedBox(height: 16),
@@ -187,7 +187,7 @@ class _PredictSheetState extends State<PredictSheet> {
                   Text(widget.market.title(s.isAr), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(13.5, color: const Color(0xCCFFFFFF))),
                 ]),
               ),
-              Text(MatchOdds.fmt(_price), key: const ValueKey('pt_price'), style: _m(22, color: Colors.white)),
+              Text(MatchOdds.fmt(_price), key: const ValueKey('pd_price'), style: _m(22, color: Colors.white)),
             ]),
           ),
           const SizedBox(height: 10),
@@ -195,8 +195,8 @@ class _PredictSheetState extends State<PredictSheet> {
             Row(children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(s.t('pt_if_changes'), style: _b(13, color: const Color(0xCCFFFFFF))),
-                  Text(s.t(_changed ? 'pt_changed' : 'pt_asks'), style: _b(14.5, color: _changed ? const Color(0xFFFFD27A) : Colors.white, weight: FontWeight.w700)),
+                  Text(s.t('pd_if_changes'), style: _b(13, color: const Color(0xCCFFFFFF))),
+                  Text(s.t(_changed ? 'pd_changed' : 'pd_asks'), style: _b(14.5, color: _changed ? const Color(0xFFFFD27A) : Colors.white, weight: FontWeight.w700)),
                 ]),
               ),
               Icon(_changed ? Icons.sync_problem_rounded : Icons.verified_user_outlined, color: Colors.white, size: 23),
@@ -211,7 +211,7 @@ class _PredictSheetState extends State<PredictSheet> {
     final s = context.s;
     Widget tab(bool explain, String label) => Expanded(
           child: GestureDetector(
-            key: ValueKey('pt_tab_$explain'),
+            key: ValueKey('pd_tab_$explain'),
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() => _explain = explain),
             child: AnimatedContainer(
@@ -226,7 +226,7 @@ class _PredictSheetState extends State<PredictSheet> {
       height: 46,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(14)),
-      child: Row(children: [tab(false, s.t('pt_tab')), tab(true, s.t('pt_about'))]),
+      child: Row(children: [tab(false, s.t('pd_tab')), tab(true, s.t('pd_about'))]),
     );
   }
 
@@ -245,11 +245,11 @@ class _PredictSheetState extends State<PredictSheet> {
       Row(children: [
         const Icon(Icons.stars_rounded, color: Color(0xFFF5B83D), size: 27),
         const SizedBox(width: 8),
-        Text(have == null ? '—' : fmtIqd(have), key: const ValueKey('pt_have'), style: _m(18)),
+        Text(have == null ? '—' : fmtIqd(have), key: const ValueKey('pd_have'), style: _m(18)),
         const SizedBox(width: 6),
-        Text(s.t('pt_points'), style: _b(14.5)),
+        Text(s.t('pd_points'), style: _b(14.5)),
         const Spacer(),
-        Text('+${fmtIqd(_pts.daily)} ${s.t('pt_daily')}', style: _b(12.5, color: _muted)),
+        Text('+${fmtIqd(_pts.daily)} ${s.t('pd_daily')}', style: _b(12.5, color: _muted)),
       ]),
       const SizedBox(height: 12),
       Container(
@@ -257,13 +257,13 @@ class _PredictSheetState extends State<PredictSheet> {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(15), border: Border.all(color: _error != null ? _live : _blue, width: 1.4)),
         child: Row(children: [
-          _step(Icons.remove_rounded, () => _setAmount(_n - 100), 'pt_minus'),
+          _step(Icons.remove_rounded, () => _setAmount(_n - 100), 'pd_minus'),
           Expanded(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               SizedBox(
                 height: 32,
                 child: TextField(
-                  key: const ValueKey('pt_amount'),
+                  key: const ValueKey('pd_amount'),
                   controller: _amount,
                   textAlign: TextAlign.center,
                   textDirection: TextDirection.ltr,
@@ -275,10 +275,10 @@ class _PredictSheetState extends State<PredictSheet> {
                   onChanged: (_) => setState(() => _error = null),
                 ),
               ),
-              Text('${s.t('pt_from')} ${_pts.min} ${s.t('pt_to')} ${have == null ? '—' : fmtIqd(have)}', style: _b(12, color: _muted)),
+              Text('${s.t('pd_from')} ${_pts.min} ${s.t('pd_to')} ${have == null ? '—' : fmtIqd(have)}', style: _b(12, color: _muted)),
             ]),
           ),
-          _step(Icons.add_rounded, () => _setAmount(_n + 100), 'pt_plus'),
+          _step(Icons.add_rounded, () => _setAmount(_n + 100), 'pd_plus'),
         ]),
       ),
       const SizedBox(height: 9),
@@ -286,9 +286,9 @@ class _PredictSheetState extends State<PredictSheet> {
         child: _error != null
             ? Text(_error!, style: _b(14, color: _live, weight: FontWeight.w700))
             : Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('${s.t('pt_could')} ', style: _b(14, color: _muted)),
-                Text(fmtIqd(pays), key: const ValueKey('pt_pays'), style: _m(16, color: _green)),
-                Text(' ${s.t('pt_point')}', style: _b(14, color: _green)),
+                Text('${s.t('pd_could')} ', style: _b(14, color: _muted)),
+                Text(fmtIqd(pays), key: const ValueKey('pd_pays'), style: _m(16, color: _green)),
+                Text(' ${s.t('pd_point')}', style: _b(14, color: _green)),
               ]),
       ),
       const SizedBox(height: 11),
@@ -296,7 +296,7 @@ class _PredictSheetState extends State<PredictSheet> {
         color: _open ? (_changed ? const Color(0xFFD99A2B) : _green) : _tile,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
-          key: const ValueKey('pt_go'),
+          key: const ValueKey('pd_go'),
           borderRadius: BorderRadius.circular(14),
           onTap: _busy || !_open ? null : _go,
           child: SizedBox(
@@ -304,7 +304,7 @@ class _PredictSheetState extends State<PredictSheet> {
             child: Center(
               child: _busy
                   ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.6, color: Colors.white))
-                  : Text(s.t(!_open ? 'pt_started' : (_changed ? 'pt_go_new' : 'pt_go')), style: _b(17.5, color: _open ? Colors.white : _muted, weight: FontWeight.w700)),
+                  : Text(s.t(!_open ? 'pd_started' : (_changed ? 'pd_go_new' : 'pd_go')), style: _b(17.5, color: _open ? Colors.white : _muted, weight: FontWeight.w700)),
             ),
           ),
         ),
@@ -327,7 +327,7 @@ class _PredictSheetState extends State<PredictSheet> {
         ],
       ]),
       const SizedBox(height: 12),
-      Text(s.t('pt_note'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
+      Text(s.t('pd_note'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
     ]);
   }
 
@@ -343,7 +343,7 @@ class _PredictSheetState extends State<PredictSheet> {
           Text('${(widget.pick.chance * 100).round()}%', style: _m(17)),
         ]),
         const SizedBox(height: 12),
-        Text(s.t('pt_how'), style: _b(14, color: _muted)),
+        Text(s.t('pd_how'), style: _b(14, color: _muted)),
       ]),
     );
   }
@@ -392,7 +392,7 @@ class _PointsPillState extends State<PointsPill> {
       if (app.isGuest) return;
       try {
         final gave = await Points.instance.load(app);
-        if (gave > 0 && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('+${fmtIqd(gave)} ${context.s.t('pt_gift')}')));
+        if (gave > 0 && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('+${fmtIqd(gave)} ${context.s.t('pd_gift')}')));
       } catch (_) {}
     });
   }
@@ -409,7 +409,7 @@ class _PointsPillState extends State<PointsPill> {
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.stars_rounded, color: Color(0xFFF5B83D), size: 24),
               const SizedBox(width: 6),
-              Text(Points.instance.points == null ? context.s.t('pt_points') : fmtIqd(Points.instance.points!), style: _m(15.5)),
+              Text(Points.instance.points == null ? context.s.t('pd_points') : fmtIqd(Points.instance.points!), style: _m(15.5)),
             ]),
           ),
         ),
@@ -449,8 +449,8 @@ class PredictionRow extends StatelessWidget {
             textDirection: TextDirection.ltr,
             child: Text(st == 'won' ? '+${fmtIqd(pays - points)}' : (st == 'lost' ? '-${fmtIqd(points)}' : fmtIqd(points)), style: _m(17, color: color)),
           ),
-          Text(s.t('pt_s_$st'), style: _b(12.5, color: color, weight: FontWeight.w700)),
-          if (st == 'open') Text('${s.t('pt_brings')} ${fmtIqd(pays)}', style: _b(12, color: _muted)),
+          Text(s.t('pd_s_$st'), style: _b(12.5, color: color, weight: FontWeight.w700)),
+          if (st == 'open') Text('${s.t('pd_brings')} ${fmtIqd(pays)}', style: _b(12, color: _muted)),
         ]),
       ]),
     );
@@ -486,7 +486,7 @@ class _PredictionsPageState extends State<PredictionsPage> {
     final s = context.s;
     return Scaffold(
       backgroundColor: _bg,
-      appBar: AppBar(backgroundColor: _bg, title: Text(s.t('pt_title'), style: _disp(21))),
+      appBar: AppBar(backgroundColor: _bg, title: Text(s.t('pd_title'), style: _disp(21))),
       body: RefreshIndicator(
         color: _blue,
         backgroundColor: _card,
@@ -505,21 +505,21 @@ class _PredictionsPageState extends State<PredictionsPage> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${p.points == null ? '—' : fmtIqd(p.points!)} ${s.t('pt_points')}', style: _disp(24)),
-                      Text('+${fmtIqd(p.daily)} ${s.t('pt_daily')}. ${s.t('pt_note')}', style: _b(12.5, color: _muted)),
+                      Text('${p.points == null ? '—' : fmtIqd(p.points!)} ${s.t('pd_points')}', style: _disp(24)),
+                      Text('+${fmtIqd(p.daily)} ${s.t('pd_daily')}. ${s.t('pd_note')}', style: _b(12.5, color: _muted)),
                     ]),
                   ),
                 ]),
               ),
               const SizedBox(height: 14),
               Row(children: [
-                Expanded(child: PickChip(label: s.t('pt_mine'), expand: true, active: !_board, onTap: () => setState(() => _board = false))),
+                Expanded(child: PickChip(label: s.t('pd_mine'), expand: true, active: !_board, onTap: () => setState(() => _board = false))),
                 const SizedBox(width: 8),
-                Expanded(child: PickChip(key: const ValueKey('pt_board'), label: s.t('pt_week'), expand: true, active: _board, onTap: () => setState(() => _board = true))),
+                Expanded(child: PickChip(key: const ValueKey('pd_board'), label: s.t('pd_week'), expand: true, active: _board, onTap: () => setState(() => _board = true))),
               ]),
               const SizedBox(height: 14),
               if (_board) ...[
-                if (p.top.isEmpty) Padding(padding: const EdgeInsets.all(30), child: Text(s.t('pt_week_empty'), textAlign: TextAlign.center, style: _b(14.5, color: _muted))),
+                if (p.top.isEmpty) Padding(padding: const EdgeInsets.all(30), child: Text(s.t('pd_week_empty'), textAlign: TextAlign.center, style: _b(14.5, color: _muted))),
                 for (final t in p.top)
                   Container(
                     margin: const EdgeInsets.only(bottom: 8),
@@ -534,7 +534,7 @@ class _PredictionsPageState extends State<PredictionsPage> {
                     ]),
                   ),
               ] else ...[
-                if (items.isEmpty) Padding(padding: const EdgeInsets.all(30), child: Text(s.t(p.items == null ? 'pt_loading' : 'pt_none'), textAlign: TextAlign.center, style: _b(14.5, color: _muted))),
+                if (items.isEmpty) Padding(padding: const EdgeInsets.all(30), child: Text(s.t(p.items == null ? 'pd_loading' : 'pd_none'), textAlign: TextAlign.center, style: _b(14.5, color: _muted))),
                 for (final x in items) PredictionRow(p: x),
               ],
             ]);

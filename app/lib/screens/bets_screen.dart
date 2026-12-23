@@ -72,13 +72,13 @@ class _BetsScreenState extends State<BetsScreen> {
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(24)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(s.t('pt_net'), style: RxText.body(14, color: RxColors.muted, weight: FontWeight.w700)),
+          Text(s.t('pd_net'), style: RxText.body(14, color: RxColors.muted, weight: FontWeight.w700)),
           Directionality(textDirection: TextDirection.ltr, child: Text('${net > 0 ? '+' : ''}${fmtIqd(net)}', style: RxText.score(34, color: net > 0 ? RxColors.win : net < 0 ? RxColors.flare2 : RxColors.bone))),
           const SizedBox(height: 12),
           Row(children: [
-            _Fact('${count('won')}', s.t('pt_s_won'), RxColors.win),
-            _Fact('${count('lost')}', s.t('pt_s_lost'), RxColors.flare2),
-            _Fact(Points.instance.points == null ? '—' : fmtIqd(Points.instance.points!), s.t('pt_have'), RxColors.bone),
+            _Fact('${count('won')}', s.t('pd_s_won'), RxColors.win),
+            _Fact('${count('lost')}', s.t('pd_s_lost'), RxColors.flare2),
+            _Fact(Points.instance.points == null ? '—' : fmtIqd(Points.instance.points!), s.t('pd_have'), RxColors.bone),
           ]),
         ]),
       ),
@@ -86,12 +86,12 @@ class _BetsScreenState extends State<BetsScreen> {
       Row(children: [
         for (final (i, f) in const ['all', 'won', 'lost', 'active'].indexed) ...[
           if (i > 0) const SizedBox(width: 8),
-          Expanded(child: PickChip(label: s.t(f == 'all' ? 'bets_all' : 'pt_s_${f == 'active' ? 'open' : f}'), expand: true, active: _filter == f, onTap: () => setState(() => _filter = f))),
+          Expanded(child: PickChip(label: s.t(f == 'all' ? 'bets_all' : 'pd_s_${f == 'active' ? 'open' : f}'), expand: true, active: _filter == f, onTap: () => setState(() => _filter = f))),
         ],
       ]),
       const SizedBox(height: 16),
       if (list.isEmpty)
-        Padding(padding: const EdgeInsets.symmetric(vertical: 40), child: Text(s.t(Points.instance.items == null ? 'pt_loading' : 'pt_none'), textAlign: TextAlign.center, style: RxText.body(15, color: RxColors.muted, weight: FontWeight.w700))),
+        Padding(padding: const EdgeInsets.symmetric(vertical: 40), child: Text(s.t(Points.instance.items == null ? 'pd_loading' : 'pd_none'), textAlign: TextAlign.center, style: RxText.body(15, color: RxColors.muted, weight: FontWeight.w700))),
       for (final p in list) PredictionRow(p: p),
     ]);
   }

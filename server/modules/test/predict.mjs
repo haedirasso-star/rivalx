@@ -11,13 +11,24 @@ const files = {
   '/matches.json': { matches: [
     { id: 9001, lg: 1, ts: kick, st: 'NS', h: team(10000363, 'لاتسيو'), a: team(10000362, 'إنتر') },
     { id: 9002, lg: 1, ts: now() - 60, st: '1H', h: team(3, 'x'), a: team(4, 'y') },
+    { id: 9004, lg: 39, ts: kick + 3600, st: 'NS', h: { id: 10000306, n: 'Hull City', ar: 'هول سيتي' }, a: { id: 10000364, n: 'Liverpool', ar: 'ليفربول' } },
     { id: 9003, lg: 1, ts: kick, st: 'NS', h: team(5, 'z'), a: team(6, 'w') },
   ] },
   '/standings/1.json': { groups: [{ rows: [{ id: '363', p: 16, gf: 28, ga: 14 }, { id: '362', p: 16, gf: 20, ga: 25 }] }] },
   '/m/9001.json': { st: 'post', detail: 'FT', score: [2, 1], ev: [{ t: 'goal', s: 'h', min: "9'" }, { t: 'goal', s: 'a', min: "50'" }, { t: 'goal', s: 'h', min: "88'" }] },
   '/m/9003.json': { st: 'post', detail: 'Postponed', score: [0, 0], ev: [] },
 };
-const feed = http.createServer((q, r) => { const f = files[q.url.split('?')[0]]; r.writeHead(f ? 200 : 404); r.end(f ? JSON.stringify(f) : ''); }).listen(8899);
+let away = 1.572, asked = 0;
+const real = () => [{ home_team: 'Hull City', away_team: 'Liverpool', commence_time: kick + 3600, bookmakers: [{ key: 'onexbet', markets: [{ key: 'h2h', outcomes: [{ name: 'Hull City', price: 5.96 }, { name: 'Liverpool', price: away }, { name: 'Draw', price: 4.725 }] }] }] }];
+const feed = http.createServer((q, r) => {
+  if (q.url.startsWith('/v4/')) {
+    asked++;
+    assert.strictEqual(q.headers['x-api-key'], 'test');
+    assert(q.url.includes('soccer_epl') && q.url.includes('onexbet'));
+    r.writeHead(200, { 'x-requests-remaining': '5000000' });
+    return r.end(JSON.stringify(real()));
+  }
+  const f = files[q.url.split('?')[0]]; r.writeHead(f ? 200 : 404); r.end(f ? JSON.stringify(f) : ''); }).listen(8899);
 
 const T = await treasurer();
 const A = await player(`pa_${tag}@rivalx.test`, 'pa_' + tag);
@@ -67,6 +78,19 @@ const me = home.top.find((x) => x.me);
 assert.strictEqual(me.points, a1.pays - 200);
 await fail({ match: '9001', market: '1x2', pick: 'Home', points: 10, price: win.price }, /has started/);
 ok('judged from the real result, paid once, on the weekly list');
+
+const lo = await rpc(A, 'odds_live');
+assert.strictEqual(lo.on, true);
+assert.strictEqual(lo.items['9004'].x['1x2'].Away, 1.572);
+assert.strictEqual((await q('Away', '1x2', '9004')).price, 1.572, 'the very price of the bookmaker');
+await Promise.all([1, 2, 3, 4].map(() => rpc(A, 'odds_live')));
+assert.strictEqual(asked, 1, 'many players, one question');
+away = 1.61;
+await new Promise((r) => setTimeout(r, 62000));
+assert.strictEqual((await rpc(A, 'odds_live')).items['9004'].x['1x2'].Away, 1.61);
+const moved = await rpc(A, 'pred_place', { match: '9004', market: '1x2', pick: 'Away', points: 10, price: 1.572 });
+assert.deepStrictEqual([moved.changed, moved.price], [true, 1.61]);
+ok('real prices are shown as they are, renewed after a minute, and a moved price asks again');
 
 assert.strictEqual((await rpc(A, 'profile_get')).coins, 777, 'not one dinar moved');
 assert((await rpc(T, 'bank_status')).balanced);

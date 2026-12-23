@@ -13,6 +13,7 @@ import '../widgets/common.dart';
 import '../widgets/guest_gate.dart' show askToSignIn;
 import '../widgets/look.dart' show PickChip;
 import '../widgets/media.dart' show DriftImage, LiveDot;
+import 'live_odds.dart';
 import 'odds.dart';
 import 'points.dart';
 import 'sports_data.dart';
@@ -33,6 +34,12 @@ TextStyle _b(double size, {Color? color, FontWeight weight = FontWeight.w500}) =
 TextStyle _disp(double size, {Color? color, FontWeight weight = FontWeight.w800}) => RxText.display(size, color: color, weight: weight);
 TextStyle _s(double size, {Color? color}) => RxText.score(size, color: color);
 TextStyle _m(double size, {Color? color, FontWeight weight = FontWeight.w700}) => RxText.mono(size, color: color, weight: weight);
+
+/// Whose prices these are, and how fresh.
+String _priceNote(S s, bool real) {
+  final at = LiveOdds.instance.at;
+  return real && at != null ? '${s.t('odds_real')} ${_hhmm(at)}. ${s.t('odds_note')}' : s.t('odds_note');
+}
 
 class _Card extends StatelessWidget {
   const _Card({required this.child, this.padding = const EdgeInsets.all(14)});
@@ -161,6 +168,9 @@ class _SportsScreenState extends State<SportsScreen> {
     _load();
     _t = Timer.periodic(const Duration(seconds: 45), (_) => _load(quiet: true));
     Starred.ids.addListener(_redraw);
+    LiveOdds.instance
+      ..addListener(_redraw)
+      ..watch(AppScope.read(context));
   }
 
   void _redraw() => mounted ? setState(() {}) : null;
@@ -169,6 +179,9 @@ class _SportsScreenState extends State<SportsScreen> {
   void dispose() {
     _t?.cancel();
     Starred.ids.removeListener(_redraw);
+    LiveOdds.instance
+      ..removeListener(_redraw)
+      ..leave();
     super.dispose();
   }
 
@@ -305,7 +318,7 @@ class _SportsScreenState extends State<SportsScreen> {
             child: Row(children: [
               Icon(Icons.info_outline_rounded, size: 15, color: _muted),
               const SizedBox(width: 6),
-              Expanded(child: Text(s.t('odds_note'), style: _b(11.5, color: _muted))),
+              Expanded(child: Text(_priceNote(s, LiveOdds.instance.items.isNotEmpty), style: _b(11.5, color: _muted))),
             ]),
           ),
           if (starred.isNotEmpty) ...[
@@ -552,11 +565,19 @@ class _MatchCenterState extends State<MatchCenter> {
       if (mounted) setState(() => _pins = (p.getStringList('market_pins') ?? const []).toSet());
     }).catchError((_) {});
     if (!widget.m.isDone) _t = Timer.periodic(const Duration(seconds: 40), (_) => _load());
+    LiveOdds.instance
+      ..addListener(_newPrices)
+      ..watch(AppScope.read(context));
   }
+
+  void _newPrices() => mounted ? setState(() {}) : null;
 
   @override
   void dispose() {
     _t?.cancel();
+    LiveOdds.instance
+      ..removeListener(_newPrices)
+      ..leave();
     super.dispose();
   }
 
@@ -620,7 +641,7 @@ class _MatchCenterState extends State<MatchCenter> {
             onToggle: () => setState(() => _open.contains(x.id) ? _open.remove(x.id) : _open.add(x.id)),
             onPin: () => _pin(x.id),
           ),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: Text(s.t('odds_note'), textAlign: TextAlign.center, style: _b(12.5, color: _muted))),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: Text(_priceNote(s, LiveOdds.instance.strength(m.id) != null), textAlign: TextAlign.center, style: _b(12.5, color: _muted))),
       ]);
     }
 

@@ -64,19 +64,31 @@ function prFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, path: string, keep
   return had.length ? had[0].value['d'] : null;
 }
 
-function prMatch(ctx: nkruntime.Context, nk: nkruntime.Nakama, id: string): any {
+function prMatches(ctx: nkruntime.Context, nk: nkruntime.Nakama): any[] {
   var list = prFeed(ctx, nk, 'matches.json', 60, function (d) {
     return (d.matches || []).map(function (m: any) {
-      return { id: String(m.id), lg: String(m.lg), ts: Number(m.ts) || 0, st: String(m.st || ''), h: { id: String(m.h.id || ''), n: m.h.ar || m.h.n || '' }, a: { id: String(m.a.id || ''), n: m.a.ar || m.a.n || '' } };
+      return { id: String(m.id), lg: String(m.lg), ts: Number(m.ts) || 0, st: String(m.st || ''), h: { id: String(m.h.id || ''), n: m.h.ar || m.h.n || '', e: m.h.n || '' }, a: { id: String(m.a.id || ''), n: m.a.ar || m.a.n || '', e: m.a.n || '' } };
     });
   });
   if (!list) throw rxError(ERR.INTERNAL, 'matches are not available now');
+  return list;
+}
+
+function prMatch(ctx: nkruntime.Context, nk: nkruntime.Nakama, id: string): any {
+  var list = prMatches(ctx, nk);
   for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
   throw rxError(ERR.NOT_FOUND, 'match not found');
 }
 
 function prPriceNow(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any, market: string, pick: string): number {
   if (!/^\w+$/.test(m.lg)) throw rxError(ERR.INVALID, 'bad league');
+  var real = roOn(ctx) ? roMatch(ctx, nk, m, roLeagues(prMatches(ctx, nk)).length) : null;
+  if (real) {
+    var exact = real.x[market] && real.x[market][pick];
+    var fitted = omPrice(omChance(market, pick, real.s[0], real.s[1]));
+    if (exact || fitted) return exact || fitted;
+    throw rxError(ERR.INVALID, 'no such pick');
+  }
   var std = prFeed(ctx, nk, 'standings/' + m.lg + '.json', 1800, function (d) {
     return { groups: (d.groups || []).map(function (g: any) {
       return { rows: (g.rows || []).map(function (r: any) { return { id: r.id, p: r.p, gf: r.gf, ga: r.ga, gd: r.gd, pts: r.pts }; }) };

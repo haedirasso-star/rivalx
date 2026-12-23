@@ -28,6 +28,7 @@ import 'package:rivalx/screens/game_screen.dart';
 import 'package:rivalx/screens/home_screen.dart';
 import 'package:rivalx/screens/search_screen.dart';
 import 'package:rivalx/screens/shell.dart';
+import 'package:rivalx/sports/live_odds.dart';
 import 'package:rivalx/sports/sports_data.dart';
 import 'package:rivalx/sports/sports_screen.dart';
 import 'package:rivalx/screens/profile_screen.dart';
@@ -58,6 +59,8 @@ Future<void> loadFonts() async {
 final _now = DateTime.now().millisecondsSinceEpoch;
 final _profile = {'userId': '7f3c9a10-2b44-4d1e-9a51-0c6e1f2a7b88', 'username': 'Haedir', 'coins': 2480, 'avatar': '', 'email': 'h@rivalx.app', 'emailVerified': true, 'phone': '+9647700000000', 'walletId': '482913675', 'trust': 92, 'ratings': {'tawla': {'games': 18, 'wins': 12}, 'domino': {'games': 9, 'wins': 5}}};
 var _fakeCreator = false;
+bool realOdds = false;
+
 Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
   switch (id) {
     case 'channel_get':
@@ -108,6 +111,12 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
           {'id': 'c2', 'game': 'cards51', 'mode': 'kon_101', 'stake': 5000, 'status': 'open', 'prize': 9500, 'creator': {'userId': 'u_Noor', 'username': 'Noor'}, 'createdAt': _now},
           {'id': 'c3', 'game': 'domino', 'mode': 'to_101', 'stake': 2000, 'status': 'open', 'prize': 3800, 'creator': {'userId': 'u_Mustafa', 'username': 'Mustafa'}, 'createdAt': _now},
         ]
+      };
+    case 'odds_live':
+      return {
+        'on': true,
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'items': realOdds ? {'${match().id}': {'s': [0.86, 2.01], 'x': {'1x2': {'Home': 5.96, 'Draw': 4.725, 'Away': 1.572}, 'total': {'Over 2.5': 1.7, 'Under 2.5': 2.2}}}} : <String, dynamic>{},
       };
     case 'pred_quote':
       return {'price': 1.593, 'open': true, 'points': 1850, 'min': 10};
@@ -305,6 +314,13 @@ void main() {
     await run(t, 900);
     expect(find.byKey(const ValueKey('pd_go')), findsNothing);
     await t.pumpWidget(const SizedBox());
+    realOdds = true;
+    await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'match_real');
+    expect(find.text('5.96'), findsWidgets);
+    expect(find.text('1.572'), findsWidgets);
+    realOdds = false;
+    await t.pumpWidget(const SizedBox());
+    LiveOdds.instance.items = const {};
     await page(const PredictionsPage(), 'predictions');
     await t.tap(find.byKey(const ValueKey('pd_board')));
     await run(t, 300);

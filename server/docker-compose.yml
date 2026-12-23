@@ -48,6 +48,7 @@ services:
         --runtime.env "RIVALX_CF_TURN_KEY_ID=${RIVALX_CF_TURN_KEY_ID:-}"
         --runtime.env "RIVALX_CF_TURN_TOKEN=${RIVALX_CF_TURN_TOKEN:-}"
         --runtime.env "TURNSTILE_SECRET=${TURNSTILE_SECRET:-}"
+        --runtime.env "ODDS_API_KEY=${ODDS_API_KEY:-}"
         --runtime.env "RESEND_API_KEY=${RESEND_API_KEY:-}"
         --runtime.env "EMAIL_FROM=${EMAIL_FROM:-}"
     volumes:

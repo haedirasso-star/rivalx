@@ -498,4 +498,26 @@ test('every outcome of a market can win, and exactly one does where they cover e
     }
 });
 
+test('real prices: read, matched by name and time, and the model fits them', () => {
+  const ev = (home_team, away_team, t, h, d, a, point, o, u) => ({ home_team, away_team, commence_time: t, bookmakers: [{ key: 'pinnacle', markets: [] }, { key: 'onexbet', markets: [
+    { key: 'h2h', outcomes: [{ name: home_team, price: h }, { name: away_team, price: a }, { name: 'Draw', price: d }] },
+    { key: 'totals', outcomes: [{ name: 'Over', price: o, point }, { name: 'Under', price: u, point }] }] }] });
+  const list = S.roRead([ev('Hull City', 'Liverpool', 1000, 5.96, 4.725, 1.572, 2.5, 1.7, 2.2), ev('Manchester United', 'Nottingham Forest', 1000, 1.9, 3.7, 4, 2.75, 1.95, 1.93), ev('Newcastle United', 'Manchester City', 1000, 3.94, 4.155, 1.919, 3, 1.9, 1.98), { home_team: 'x', away_team: 'y', commence_time: 1, bookmakers: [] }]);
+  assert.strictEqual(list.length, 3);
+  const m = (h, a, ts = 1200) => ({ ts, h: { n: 'ع', e: h }, a: { n: 'ع', e: a } });
+  assert.strictEqual(S.roFind(list, m('Hull City', 'Liverpool')), list[0]);
+  assert.strictEqual(S.roFind(list, m('Newcastle United', 'Manchester City')), list[2]);
+  assert.strictEqual(S.roFind(list, m('Manchester United', 'Nottingham Forest')), list[1]);
+  assert.strictEqual(S.roFind(list, m('Hull City', 'Liverpool', 90000)), null, 'another day is another match');
+  assert.strictEqual(S.roFind(list, m('Hull City', 'Everton')), null);
+  assert(S.roSame('Brighton and Hove Albion', 'Brighton & Hove Albion') === 1 && S.roSame('AFC Bournemouth', 'Bournemouth') === 1 && S.roSame('Atlético Madrid', 'Atletico Madrid') === 1);
+  assert.strictEqual(list[0].x['1x2'].Away, 1.572);
+  assert.strictEqual(list[0].x.total['Over 2.5'], 1.7);
+  assert.strictEqual(list[1].x.total, undefined);
+  for (const [r, away] of [[list[0], 0.627], [list[2], 0.513]]) assert(Math.abs(S.omChance('1x2', 'Away', r.s[0], r.s[1]) - away) < 0.02, String(r.s));
+  // the credits last until the end of the month
+  const t = Date.UTC(2026, 11, 22);
+  assert(S.roEvery(500, 1, t) >= 3600 && S.roEvery(5000000, 8, t) === 60 && S.roEvery(0, 1, t) === 21600);
+});
+
 console.log('\n' + passed + ' tests passed');

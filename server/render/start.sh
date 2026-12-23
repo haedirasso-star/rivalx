@@ -33,6 +33,7 @@ exec "$NAKAMA" --config "$DATA/rivalx.yml" \
   --runtime.env "RIVALX_DEV=${RIVALX_DEV:-0}" \
   --runtime.env "RIVALX_LEDGER_KEY=${RIVALX_LEDGER_KEY:-}" \
   --runtime.env "TURNSTILE_SECRET=${TURNSTILE_SECRET:-}" \
+  --runtime.env "ODDS_API_KEY=${ODDS_API_KEY:-}" \
   --runtime.env "RESEND_API_KEY=${RESEND_API_KEY:-}" \
   --runtime.env "EMAIL_FROM=${EMAIL_FROM:-}" \
   --runtime.env "FIREBASE_SERVICE_ACCOUNT=${FIREBASE_SERVICE_ACCOUNT:-}"

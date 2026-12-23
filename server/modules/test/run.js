@@ -520,4 +520,22 @@ test('real prices: read, matched by name and time, and the model fits them', () 
   assert(S.roEvery(500, 1, t) >= 3600 && S.roEvery(5000000, 8, t) === 60 && S.roEvery(0, 1, t) === 21600);
 });
 
+test('a password reset code is never in the reply of a real server', () => {
+  const ask = (env, email = 'a@b.com') => {
+    let mailed = 0, kept = 0;
+    const nk = { sqlQuery: (q, [e]) => (e === 'a@b.com' ? [{ id: 'u1' }] : []), storageRead: () => [], storageWrite: () => { kept++; }, uuidv4: () => '6f1c2b1e-8b1d-4c6e-9a51-3f2d7c8b9a10', sha256Hash: (x) => 'h', httpRequest: () => { mailed++; return { code: 200, body: '{}' }; } };
+    const log = { warn() {}, info() {}, error() {} };
+    let said = '';
+    try { S.axBeforeEmail({ env }, log, nk, { account: { email, password: 'x', vars: { reset: 'request' } } }); } catch (e) { said = String(e.message || e); }
+    return { said, mailed, kept };
+  };
+  for (const dev of ['0', '1']) {
+    const off = ask({ RIVALX_DEV: dev });
+    assert(/could not send the email/.test(off.said) && !/\d{6}/.test(off.said) && off.kept === 0, off.said);
+    const on = ask({ RIVALX_DEV: dev, RESEND_API_KEY: 'k' });
+    assert(on.said === 'reset_code_sent' && on.mailed === 1, on.said);
+    assert.strictEqual(ask({ RIVALX_DEV: dev, RESEND_API_KEY: 'k' }, 'no@b.com').said, 'reset_code_sent');
+  }
+});
+
 console.log('\n' + passed + ' tests passed');

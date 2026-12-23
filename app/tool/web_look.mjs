@@ -2,7 +2,7 @@
 import { webkit, devices } from 'playwright';
 const out = '/tmp/shots/';
 const b = await webkit.launch();
-const c = await b.newContext({ ...devices['iPhone 14'], locale: 'ar' });
+const c = await b.newContext({ ...devices['iPhone 14'], locale: 'ar', serviceWorkers: 'block' });
 const p = await c.newPage();
 const bad = [];
 p.on('pageerror', (e) => bad.push('page: ' + e.message));
@@ -31,10 +31,11 @@ for (const i of [1, 2, 3, 4]) {
   await shot('3_tab' + i);
 }
 const tap = async (x, y, wait, name) => { await p.touchscreen.tap(x, y); await p.waitForTimeout(wait); await shot(name); };
-// a match, then a table against the computer
-await p.touchscreen.tap(W / 2, H - 34); // football
-await p.waitForTimeout(2500);
-await tap(W / 2, 430, 5000, '4_match');
+await tap(W / 2, H - 34, 3500, '4_football');
+await tap(W / 2, 330, 6000, '4_match');
+await p.reload();
+await p.waitForTimeout(14000);
+await tap(266, 100, 5000, '5_domino');
 console.log('problems:', bad.length ? '\n' + [...new Set(bad)].slice(0, 40).join('\n') : 'none');
 console.log(JSON.stringify(await p.evaluate(() => ({ sw: !!navigator.serviceWorker, rx: Object.keys(window.rx) }))));
 await b.close();

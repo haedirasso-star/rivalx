@@ -42,6 +42,12 @@ jobs:
           s, r = req('/v2/rpc/active_match?unwrap', {}, bearer); print('active match', s, r); assert s == 200, r
           s, r = req('/v2/rpc/channel_get?unwrap', {}, bearer); print('channel video', s, r); assert s == 200, r
           s, r = req('/v2/rpc/my_bets?unwrap', {}, bearer); print('my bets', s, r); assert s == 200, r
+          s, r = req('/v2/rpc/pred_home?unwrap', {}, bearer); print('free points', s, str(r)[:120]); assert s == 200 and r['points'] == 1000, r
+          s, l = req('/v2/rpc/pred_quote?unwrap', {'match': '1', 'market': '1x2', 'pick': 'Home'}, bearer); print('football feed', s, l); assert l.get('message') == 'match not found', l
+          with urllib.request.urlopen(urllib.request.Request('https://cdn.totv.app/matches.json', headers={'User-Agent': 'Mozilla/5.0'}), timeout=30) as f: ms = json.load(f)['matches']
+          up = [m for m in ms if m['st'] == 'NS' and m['ts'] > time.time() + 300]
+          if up:
+              s, r = req('/v2/rpc/pred_quote?unwrap', {'match': str(up[0]['id']), 'market': '1x2', 'pick': 'Home'}, bearer); print('real match price', s, r); assert s == 200 and r['price'] > 1, r
           s, r = req('/v2/rpc/challenge_quick?unwrap', {'game': 'tawla', 'mode': 'single', 'stake': 0}, bearer); print('free tawla search', s, str(r)[:160])
           if s == 200 and r.get('challenge'): req('/v2/rpc/challenge_cancel?unwrap', {'id': r['challenge']['id']}, bearer)
           s, g = req('/v2/account/authenticate/google?create=true', {'token': 'x.y.z'}, basic); print('google guard', s, g.get('message')); assert s != 200

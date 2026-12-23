@@ -109,6 +109,29 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
           {'id': 'c3', 'game': 'domino', 'mode': 'to_101', 'stake': 2000, 'status': 'open', 'prize': 3800, 'creator': {'userId': 'u_Mustafa', 'username': 'Mustafa'}, 'createdAt': _now},
         ]
       };
+    case 'pred_quote':
+      return {'price': 1.593, 'open': true, 'points': 1850, 'min': 10};
+    case 'pred_place':
+      return p!['price'] == 1.593
+          ? {'changed': true, 'price': 1.612}
+          : {'ok': true, 'points': 850, 'item': {'id': 'n', 'h': 'لاتسيو', 'a': 'إنتر', 'market': '1x2', 'pick': 'Home', 'points': 1000, 'price': 1.612, 'pays': 1612, 'status': 'open', 'ts': 1798288200}};
+    case 'pred_home':
+      return {
+        'points': 1850,
+        'gave': 0,
+        'daily': 1000,
+        'min': 10,
+        'items': [
+          {'id': '1', 'h': 'أستون فيلا', 'a': 'ليدز يونايتد', 'market': '1x2', 'pick': 'Home', 'points': 200, 'price': 1.72, 'pays': 344, 'status': 'open', 'ts': 1798288200},
+          {'id': '2', 'h': 'إنتر', 'a': 'لاتسيو', 'market': 'total', 'pick': 'Over 2.5', 'points': 300, 'price': 1.849, 'pays': 554, 'status': 'won', 'score': '1 - 2', 'ts': 1797969600},
+          {'id': '3', 'h': 'تشيلسي', 'a': 'أستون فيلا', 'market': 'btts', 'pick': 'Yes', 'points': 100, 'price': 1.7, 'pays': 170, 'status': 'lost', 'score': '0 - 2', 'ts': 1797883200},
+        ],
+        'top': [
+          {'rank': 1, 'username': 'Ali_Star', 'points': 4200, 'me': false},
+          {'rank': 2, 'username': 'haedir', 'points': 2650, 'me': true},
+          {'rank': 3, 'username': 'Noor', 'points': 1900, 'me': false},
+        ],
+      };
     case 'my_bets':
       return {
         'summary': {'played': 3, 'won': 2, 'lost': 1, 'staked': 11000, 'net': 400, 'active': 1},
@@ -272,7 +295,20 @@ void main() {
     await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'match');
     await t.tap(find.text('فوز 1').first);
     await run(t, 600);
+    await t.enterText(find.byKey(const ValueKey('pd_amount')), '1000');
+    await run(t, 300);
     await shoot(t, 'match_pick');
+    await t.tap(find.byKey(const ValueKey('pd_go')));
+    await run(t, 600);
+    await shoot(t, 'match_pick_changed');
+    await t.tap(find.byKey(const ValueKey('pd_go')));
+    await run(t, 900);
+    expect(find.byKey(const ValueKey('pd_go')), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await page(const PredictionsPage(), 'predictions');
+    await t.tap(find.byKey(const ValueKey('pd_board')));
+    await run(t, 300);
+    await shoot(t, 'predictions_week');
     await t.pumpWidget(const SizedBox());
     RxColors.dark = false;
     await page(const Shell(), 'white_home');

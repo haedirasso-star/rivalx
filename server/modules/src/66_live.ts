@@ -99,7 +99,7 @@ function rpcMatchesLive(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
 // ---------------------------------------------------------------- weekly winners
 
 function lvEnsureBoards(nk: nkruntime.Nakama, logger: nkruntime.Logger): void {
-  var ids = [LV_WEEKLY];
+  var ids = [LV_WEEKLY, PR.BOARD];
   for (var g in RX_GAMES) ids.push(LV_WEEKLY + '_' + g);
   for (var i = 0; i < ids.length; i++) {
     try {

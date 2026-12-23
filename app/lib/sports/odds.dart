@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'sports_data.dart';
 
 /// Indicative football prices before kick-off, worked out in the app (no betting company).
-/// They are for reading only: RivalX takes no bets on football.
+/// Players predict with free points only: RivalX takes no bets on football.
 ///
 ///   1. Each team's expected goals come from the league table (goals for and against per game)
 ///      or, without a table, from the usual home/away averages.
@@ -239,7 +239,7 @@ class MatchOdds {
       }
       return [
         ('الفريق 1 إلى $k', 'Home to $k', one / sum),
-        ('لا أحد', 'Neither', 1 - (one + two) / sum),
+        ('لا أحد إلى $k', 'Neither to $k', 1 - (one + two) / sum),
         ('الفريق 2 إلى $k', 'Away to $k', two / sum),
       ];
     }
@@ -310,6 +310,8 @@ class Market {
 
   String title(bool isAr) => isAr ? _names[id]!.$1 : _names[id]!.$2;
   String about(bool isAr) => isAr ? _names[id]!.$3 : _names[id]!.$4;
+
+  static String nameOf(String id, bool isAr) => (isAr ? _names[id]?.$1 : _names[id]?.$2) ?? '';
 
   static const groups = ['result', 'goals', 'halves', 'handicap', 'score'];
 

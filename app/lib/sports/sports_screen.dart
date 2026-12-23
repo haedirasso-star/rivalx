@@ -7,12 +7,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/app_state.dart';
 import '../core/i18n.dart';
+import '../core/nakama.dart' show NakamaException;
 import '../core/theme.dart';
-import '../screens/buy_screen.dart';
 import '../widgets/common.dart';
+import '../widgets/guest_gate.dart' show askToSignIn;
+import '../widgets/look.dart' show PickChip;
 import '../widgets/media.dart' show DriftImage, LiveDot;
 import 'odds.dart';
+import 'points.dart';
 import 'sports_data.dart';
+
+part 'predict.dart';
 
 // The football section follows the app's black or white, with blue for what can be tapped.
 Color get _bg => RxColors.ink;
@@ -39,109 +44,6 @@ class _Card extends StatelessWidget {
         decoration: BoxDecoration(color: _card, borderRadius: BorderRadius.circular(18)),
         child: child,
       );
-}
-
-/// A tapped price: the match over a blurred stadium, the pick and its price, how likely the app
-/// finds it and what decides it. Football prices are for reading only; nothing can be staked.
-void showPick(BuildContext context, Match m, Market market, Pick pick) {
-  HapticFeedback.selectionClick();
-  showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: false,
-    backgroundColor: _card,
-    clipBehavior: Clip.antiAlias,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-    builder: (ctx) {
-      final s = ctx.s;
-      final chance = (pick.chance * 100).round();
-      final t = m.time;
-      final when = '${t.day}.${t.month}.${t.year}  (${_hhmm(t)})';
-      Widget glass({required Widget child}) => Container(
-            constraints: const BoxConstraints(minHeight: 62),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-            decoration: BoxDecoration(color: const Color(0x2EFFFFFF), borderRadius: BorderRadius.circular(15)),
-            child: child,
-          );
-      Widget side(Map<String, dynamic> team, {required bool first}) {
-        final name = Flexible(child: Text(Match.team(team), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(16.5, color: Colors.white, weight: FontWeight.w600)));
-        final logo = _Logo(team['logo'], size: 38);
-        return Expanded(
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: first ? [name, const SizedBox(width: 9), logo] : [logo, const SizedBox(width: 9), name]),
-        );
-      }
-
-      return SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Stack(children: [
-            Positioned.fill(
-              child: ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 14, sigmaY: 14), child: Transform.scale(scale: 1.2, child: Image.asset('assets/home/stadium.jpg', fit: BoxFit.cover))),
-            ),
-            const Positioned.fill(child: ColoredBox(color: Color(0x99101A24))),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Center(child: Container(width: 38, height: 4, decoration: BoxDecoration(color: const Color(0x80FFFFFF), borderRadius: BorderRadius.circular(2)))),
-                const SizedBox(height: 14),
-                Row(children: [
-                  const Icon(Icons.sports_soccer_rounded, size: 18, color: Colors.white),
-                  const SizedBox(width: 7),
-                  Text(when, style: _b(13.5, color: Colors.white)),
-                ]),
-                const SizedBox(height: 18),
-                Row(children: [
-                  side(m.home, first: true),
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Text('VS', style: _b(21, color: Colors.white, weight: FontWeight.w700))),
-                  side(m.away, first: false),
-                ]),
-                const SizedBox(height: 22),
-                glass(
-                  child: Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(pick.label(s.isAr), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(16, color: Colors.white, weight: FontWeight.w700)),
-                        Text(market.title(s.isAr), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(13.5, color: const Color(0xCCFFFFFF))),
-                      ]),
-                    ),
-                    Text(MatchOdds.fmt(pick.price), style: _m(21, color: Colors.white)),
-                  ]),
-                ),
-                const SizedBox(height: 12),
-                glass(
-                  child: Row(children: [
-                    Expanded(child: Text(s.t('odds_chance'), style: _b(14, color: Colors.white))),
-                    Text('$chance%', style: _m(18, color: Colors.white)),
-                  ]),
-                ),
-              ]),
-            ),
-          ]),
-          Transform.translate(
-            offset: const Offset(0, -18),
-            child: Container(
-              decoration: BoxDecoration(color: _card, borderRadius: const BorderRadius.vertical(top: Radius.circular(20))),
-              padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
-              child: SafeArea(
-                top: false,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text(market.about(s.isAr), textAlign: TextAlign.center, style: _b(15)),
-                  const SizedBox(height: 14),
-                  Container(
-                    height: 52,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(14)),
-                    child: Text(s.t('odds_closed'), style: _b(16, color: _muted, weight: FontWeight.w700)),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(s.t('odds_note'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
-                ]),
-              ),
-            ),
-          ),
-        ]),
-      );
-    },
-  );
 }
 
 /// One price box: what it is above, the price below.
@@ -171,32 +73,6 @@ class OddTile extends StatelessWidget {
           ),
         ),
       );
-}
-
-/// The green balance pill with + (deposit), as at the top of the big sports apps.
-class BalancePill extends StatelessWidget {
-  const BalancePill({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    return GestureDetector(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen())),
-      child: Container(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 6, 6),
-        decoration: BoxDecoration(color: const Color(0xFF4CAF50), borderRadius: BorderRadius.circular(24)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Directionality(textDirection: TextDirection.ltr, child: Text('${fmtIqd(app.coins)} ${context.s.t('iqd_short')}', style: _m(15, color: Colors.white, weight: FontWeight.w800))),
-          const SizedBox(width: 8),
-          Container(
-            width: 26,
-            height: 26,
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
-            child: const Icon(Icons.add_rounded, color: Color(0xFF4CAF50), size: 20),
-          ),
-        ]),
-      ),
-    );
-  }
 }
 
 String _hhmm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
@@ -381,7 +257,7 @@ class _SportsScreenState extends State<SportsScreen> {
         foregroundColor: _text,
         titleSpacing: 16,
         title: Text(s.t('football'), style: _disp(22)),
-        actions: const [BalancePill(), SizedBox(width: 12)],
+        actions: const [PointsPill(), SizedBox(width: 14)],
       ),
       body: RefreshIndicator(
         color: _blue,

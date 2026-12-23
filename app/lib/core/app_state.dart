@@ -10,6 +10,7 @@ import 'games.dart';
 import 'nakama.dart';
 import 'remote.dart';
 import 'theme.dart';
+import '../sports/points.dart';
 
 /// App-wide state: the signed-in session, the realtime socket, the player's profile and language.
 class AppState extends ChangeNotifier {
@@ -226,6 +227,8 @@ class AppState extends ChangeNotifier {
     session = null;
     profile = null;
     _pushSent = false;
+    activeMatch = activeSearch = null;
+    Points.instance.clear();
     await RxFirebase.googleSignOut();
     await _prefs?.remove('token');
     await _prefs?.remove('refresh');

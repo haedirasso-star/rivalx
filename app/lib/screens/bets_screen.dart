@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../sports/points.dart';
+import '../sports/sports_screen.dart' show PredictionRow;
 import '../widgets/common.dart';
 import '../widgets/look.dart';
 import 'challenge_screen.dart';
@@ -45,7 +47,54 @@ class _BetsScreenState extends State<BetsScreen> {
     }
   }
 
+  Future<void> _loadPoints() async {
+    try {
+      await Points.instance.load(AppScope.read(context));
+    } catch (e) {
+      if (mounted && Points.instance.items == null) showError(context, e);
+    }
+  }
+
   int _n(String k) => (_sum[k] as num?)?.toInt() ?? 0;
+
+  /// Football predictions: free points, never mixed with the dinars of the other sections.
+  Widget _sport(BuildContext context) {
+    final s = context.s;
+    final all = Points.instance.items ?? const <Map<String, dynamic>>[];
+    int count(String k) => all.where((x) => x['status'] == k).length;
+    final net = all.fold<int>(0, (a, x) {
+      final pts = (x['points'] as num? ?? 0).toInt();
+      return a + (x['status'] == 'won' ? (x['pays'] as num? ?? 0).toInt() - pts : (x['status'] == 'lost' ? -pts : 0));
+    });
+    final list = all.where((x) => _filter == 'all' || x['status'] == (_filter == 'active' ? 'open' : _filter));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(24)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(s.t('pd_net'), style: RxText.body(14, color: RxColors.muted, weight: FontWeight.w700)),
+          Directionality(textDirection: TextDirection.ltr, child: Text('${net > 0 ? '+' : ''}${fmtIqd(net)}', style: RxText.score(34, color: net > 0 ? RxColors.win : net < 0 ? RxColors.flare2 : RxColors.bone))),
+          const SizedBox(height: 12),
+          Row(children: [
+            _Fact('${count('won')}', s.t('pd_s_won'), RxColors.win),
+            _Fact('${count('lost')}', s.t('pd_s_lost'), RxColors.flare2),
+            _Fact(Points.instance.points == null ? '—' : fmtIqd(Points.instance.points!), s.t('pd_have'), RxColors.bone),
+          ]),
+        ]),
+      ),
+      const SizedBox(height: 16),
+      Row(children: [
+        for (final (i, f) in const ['all', 'won', 'lost', 'active'].indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: PickChip(label: s.t(f == 'all' ? 'bets_all' : 'pd_s_${f == 'active' ? 'open' : f}'), expand: true, active: _filter == f, onTap: () => setState(() => _filter = f))),
+        ],
+      ]),
+      const SizedBox(height: 16),
+      if (list.isEmpty)
+        Padding(padding: const EdgeInsets.symmetric(vertical: 40), child: Text(s.t(Points.instance.items == null ? 'pd_loading' : 'pd_none'), textAlign: TextAlign.center, style: RxText.body(15, color: RxColors.muted, weight: FontWeight.w700))),
+      for (final p in list) PredictionRow(p: p),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +119,7 @@ class _BetsScreenState extends State<BetsScreen> {
       body: RefreshIndicator(
         color: RxColors.flare,
         backgroundColor: RxColors.surface,
-        onRefresh: _load,
+        onRefresh: () => _kind == 'sport' ? _loadPoints() : _load(),
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
           Container(
             height: 48,
@@ -82,7 +131,10 @@ class _BetsScreenState extends State<BetsScreen> {
                   child: Tap(
                     key: ValueKey('bets_kind_$k'),
                     label: s.t('bets_k_$k'),
-                    onTap: () => setState(() => _kind = k),
+                    onTap: () {
+                      setState(() => _kind = k);
+                      if (k == 'sport') _loadPoints();
+                    },
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 160),
                       alignment: Alignment.center,
@@ -95,6 +147,7 @@ class _BetsScreenState extends State<BetsScreen> {
             ]),
           ),
           const SizedBox(height: 12),
+          if (_kind == 'sport') ListenableBuilder(listenable: Points.instance, builder: (context, _) => _sport(context)) else ...[
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(24)),
@@ -132,7 +185,7 @@ class _BetsScreenState extends State<BetsScreen> {
               child: Column(children: [
                 Icon(Icons.receipt_long_rounded, size: 46, color: RxColors.muted),
                 const SizedBox(height: 10),
-                Text(s.t(_kind == 'sport' ? 'bets_no_sport' : 'bets_empty'), textAlign: TextAlign.center, style: RxText.body(15, color: RxColors.muted, weight: FontWeight.w700)),
+                Text(s.t('bets_empty'), textAlign: TextAlign.center, style: RxText.body(15, color: RxColors.muted, weight: FontWeight.w700)),
               ]),
             )
           else
@@ -144,6 +197,7 @@ class _BetsScreenState extends State<BetsScreen> {
                   _load();
                 },
               ),
+          ],
         ]),
       ),
     );

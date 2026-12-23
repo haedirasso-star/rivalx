@@ -4026,7 +4026,7 @@ function rpcMatchesLive(ctx, logger, nk, payload) {
 }
 // ---------------------------------------------------------------- weekly winners
 function lvEnsureBoards(nk, logger) {
-    var ids = [LV_WEEKLY];
+    var ids = [LV_WEEKLY, PR.BOARD];
     for (var g in RX_GAMES)
         ids.push(LV_WEEKLY + '_' + g);
     for (var i = 0; i < ids.length; i++) {
@@ -7335,6 +7335,616 @@ function rpcStaffDisable(ctx, logger, nk, payload) {
     adAudit(nk, ctx, 'staff', { note: (off ? 'disabled ' : 'enabled ') + email });
     return JSON.stringify({ email: email, disabled: off });
 }
+// Football prices and results for the free predictions. The same model the app shows
+// (app/lib/sports/odds.dart, checked against each other by a test): goals follow a Poisson
+// law, 45% of them in the first half, and a price is 1 / (chance x 1.065).
+// Every outcome is one rule used twice: before the match to find its chance, after it to judge.
+function omPois(l, k) {
+    var p = Math.exp(-l);
+    for (var i = 1; i <= k; i++)
+        p *= l / i;
+    return p;
+}
+function omClamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+}
+// Expected goals of both sides, from the league table when there is one.
+function omStrength(id, homeId, awayId, std) {
+    var rows = [];
+    var groups = (std && std.groups) || [];
+    for (var g = 0; g < groups.length; g++)
+        for (var r = 0; r < (groups[g].rows || []).length; r++)
+            rows.push(groups[g].rows[r]);
+    function ends(a, b) {
+        return a.length >= b.length && a.substr(a.length - b.length) === b;
+    }
+    function find(tid) {
+        if (!tid)
+            return null;
+        for (var i = 0; i < rows.length; i++) {
+            var k = String(rows[i].id);
+            if (ends(tid, k) || ends(k, tid))
+                return rows[i];
+        }
+        return null;
+    }
+    function n(v) {
+        if (v === null || v === undefined || v === '')
+            return null;
+        var x = typeof v === 'number' ? v : Number(String(v).replace(/\+/g, ''));
+        return isNaN(x) ? null : x;
+    }
+    function per(row, k, d) {
+        var p = row ? n(row.p) || 0 : 0;
+        if (p < 3)
+            return d;
+        var v = n(row[k]);
+        if (v !== null)
+            return v / p;
+        var pts = n(row.pts);
+        var gd = (n(row.gd) || 0) / p, ppg = (pts === null ? p * 1.35 : pts) / p;
+        var side = k === 'gf' ? 1 : -1;
+        return omClamp(1.35 + side * gd * 0.45 + side * (ppg - 1.35) * 0.25, 0.4, 3.2);
+    }
+    var h = find(homeId), a = find(awayId);
+    if (h || a) {
+        return [
+            omClamp(Math.sqrt(per(h, 'gf', 1.35) * per(a, 'ga', 1.35)) * 1.12, 0.35, 3.6),
+            omClamp(Math.sqrt(per(a, 'gf', 1.35) * per(h, 'ga', 1.35)) * 0.9, 0.3, 3.2),
+        ];
+    }
+    var seed = 7;
+    for (var c = 0; c < id.length; c++)
+        seed = (seed * 31 + id.charCodeAt(c)) & 0x7fffffff;
+    var tilt = ((seed % 100) / 100 - 0.5) * 0.8;
+    return [omClamp(1.4 + tilt, 0.6, 2.4), omClamp(1.15 - tilt * 0.8, 0.5, 2.2)];
+}
+function omPicks(id) {
+    var out = [];
+    function add(k, w, b) {
+        out.push({ k: k, w: w, b: b });
+    }
+    function H(s) { return s.h1 + s.h2; }
+    function A(s) { return s.a1 + s.a2; }
+    function T(s) { return H(s) + A(s); }
+    function half1(s) { return s.h1 > s.a1 ? 0 : s.h1 === s.a1 ? 1 : 2; }
+    function half2(s) { return s.h2 > s.a2 ? 0 : s.h2 === s.a2 ? 1 : 2; }
+    function full(s) { return H(s) > A(s) ? 0 : H(s) === A(s) ? 1 : 2; }
+    function both(s) { return H(s) > 0 && A(s) > 0; }
+    var RES = ['Home', 'Draw', 'Away'];
+    var DC = [['1X', function (s) { return H(s) >= A(s); }], ['12', function (s) { return H(s) !== A(s); }], ['X2', function (s) { return H(s) <= A(s); }]];
+    function sg(v) { return v > 0 ? '+' + v : String(v); }
+    function yesNo(f) {
+        add('Yes', f);
+        add('No', function (s) { return !f(s); });
+    }
+    function lines(g, ls, back) {
+        ls.forEach(function (l) {
+            var b = back ? function (s) { return g(s) === l; } : undefined;
+            add('Over ' + l, function (s) { return g(s) > l; }, b);
+            add('Under ' + l, function (s) { return g(s) < l; }, b);
+        });
+    }
+    function inHalves(f, g) {
+        add('1st half', f);
+        add('2nd half', g);
+        add('Both halves', function (s) { return f(s) && g(s); });
+    }
+    function three(f) {
+        RES.forEach(function (r, i) { add(r, function (s) { return f(s) === i; }); });
+    }
+    switch (id) {
+        case '1x2':
+            three(full);
+            break;
+        case 'h1_1x2':
+            three(half1);
+            break;
+        case 'h2_1x2':
+            three(half2);
+            break;
+        case 'dc':
+            DC.forEach(function (d) { add(d[0], d[1]); });
+            break;
+        case 'dnb':
+            add('Home', function (s) { return full(s) === 0; }, function (s) { return full(s) === 1; });
+            add('Away', function (s) { return full(s) === 2; }, function (s) { return full(s) === 1; });
+            break;
+        case 'btts':
+            yesNo(both);
+            break;
+        case 'btts_1x2':
+            RES.forEach(function (r, i) { add(r + ' + Yes', function (s) { return full(s) === i && both(s); }); });
+            RES.forEach(function (r, i) { add(r + ' + No', function (s) { return full(s) === i && !both(s); }); });
+            break;
+        case 'dc_btts':
+            DC.forEach(function (d) { add(d[0] + ' + Yes', function (s) { return d[1](s) && both(s); }); });
+            DC.forEach(function (d) { add(d[0] + ' + No', function (s) { return d[1](s) && !both(s); }); });
+            break;
+        case 'total':
+            lines(T, [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]);
+            break;
+        case 'total1':
+            lines(H, [0.5, 1.5, 2.5, 3.5]);
+            break;
+        case 'total2':
+            lines(A, [0.5, 1.5, 2.5, 3.5]);
+            break;
+        case 'h1_total':
+            lines(function (s) { return s.h1 + s.a1; }, [0.5, 1.5, 2.5]);
+            break;
+        case 'h2_total':
+            lines(function (s) { return s.h2 + s.a2; }, [0.5, 1.5, 2.5]);
+            break;
+        case 'atotal':
+            lines(T, [1, 2, 3, 4], true);
+            break;
+        case 'atotal1':
+            lines(H, [1, 2], true);
+            break;
+        case 'atotal2':
+            lines(A, [1, 2], true);
+            break;
+        case 'hcp':
+            [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].forEach(function (l) {
+                add('1 (' + sg(l) + ')', function (s) { return H(s) + l > A(s); });
+                add('2 (' + sg(-l) + ')', function (s) { return H(s) + l < A(s); });
+            });
+            break;
+        case 'ahcp':
+            [-2, -1, 0, 1, 2].forEach(function (l) {
+                var b = function (s) { return H(s) + l === A(s); };
+                add('1 (' + sg(l) + ')', function (s) { return H(s) + l > A(s); }, b);
+                add('2 (' + sg(l === 0 ? 0 : -l) + ')', function (s) { return H(s) + l < A(s); }, b);
+            });
+            break;
+        case 'ehcp':
+            [-2, -1, 1, 2].forEach(function (l) {
+                add('1 (' + sg(l) + ')', function (s) { return H(s) + l > A(s); });
+                add('X (' + sg(l) + ')', function (s) { return H(s) + l === A(s); });
+                add('2 (' + sg(-l) + ')', function (s) { return H(s) + l < A(s); });
+            });
+            break;
+        case 'htft':
+            ['1', 'X', '2'].forEach(function (x, i) {
+                ['1', 'X', '2'].forEach(function (y, j) { add(x + ' / ' + y, function (s) { return half1(s) === i && full(s) === j; }); });
+            });
+            break;
+        case 'more_half':
+            add('1st half', function (s) { return s.h1 + s.a1 > s.h2 + s.a2; });
+            add('Equal', function (s) { return s.h1 + s.a1 === s.h2 + s.a2; });
+            add('2nd half', function (s) { return s.h1 + s.a1 < s.h2 + s.a2; });
+            break;
+        case 't1_halves':
+            inHalves(function (s) { return s.h1 > 0; }, function (s) { return s.h2 > 0; });
+            break;
+        case 't2_halves':
+            inHalves(function (s) { return s.a1 > 0; }, function (s) { return s.a2 > 0; });
+            break;
+        case 'goal_both_halves':
+            yesNo(function (s) { return s.h1 + s.a1 > 0 && s.h2 + s.a2 > 0; });
+            break;
+        case 't1_any_half':
+            yesNo(function (s) { return half1(s) === 0 || half2(s) === 0; });
+            break;
+        case 't2_any_half':
+            yesNo(function (s) { return half1(s) === 2 || half2(s) === 2; });
+            break;
+        case 'draw_any_half':
+            yesNo(function (s) { return half1(s) === 1 || half2(s) === 1; });
+            break;
+        case 'res_total1':
+        case 'res_total2':
+            var side = id === 'res_total1' ? 0 : 2;
+            [1.5, 2.5, 3.5, 4.5].forEach(function (l) {
+                add(RES[side] + ' + Over ' + l, function (s) { return full(s) === side && T(s) > l; });
+                add(RES[side] + ' + Under ' + l, function (s) { return full(s) === side && T(s) < l; });
+            });
+            break;
+        case 'margin':
+            [1, 2].forEach(function (k) {
+                add('Home by ' + k, function (s) { return H(s) - A(s) === k; });
+                add('Away by ' + k, function (s) { return A(s) - H(s) === k; });
+            });
+            add('Home by 3+', function (s) { return H(s) - A(s) >= 3; });
+            add('Away by 3+', function (s) { return A(s) - H(s) >= 3; });
+            break;
+        case 'exact_goals':
+            [0, 1, 2, 3, 4, 5].forEach(function (k) { add(String(k), function (s) { return T(s) === k; }); });
+            add('6 or more', function (s) { return T(s) >= 6; });
+            break;
+        case 'odd_even':
+            add('Odd', function (s) { return T(s) % 2 === 1; });
+            add('Even', function (s) { return T(s) % 2 === 0; });
+            break;
+        case 'clean1':
+            yesNo(function (s) { return A(s) === 0; });
+            break;
+        case 'clean2':
+            yesNo(function (s) { return H(s) === 0; });
+            break;
+        case 'nil':
+            add('Home to nil', function (s) { return full(s) === 0 && A(s) === 0; });
+            add('Away to nil', function (s) { return full(s) === 2 && H(s) === 0; });
+            break;
+        case 'score':
+        case 'h1_score':
+            var first = id === 'h1_score', most = first ? 3 : 5;
+            for (var t = 0; t <= (first ? 4 : 8); t++)
+                for (var h = t; h >= 0; h--)
+                    if (h <= most && t - h <= most)
+                        (function (x, y) {
+                            add(x + ' - ' + y, function (s) { return first ? s.h1 === x && s.a1 === y : H(s) === x && A(s) === y; });
+                        })(h, t - h);
+            break;
+    }
+    return out;
+}
+// Markets that depend on the order of the goals: { chances, judge }.
+var OM_ORDER = ['first', 'race'];
+var OM_HALVES = ['htft', 'h1_1x2', 'h2_1x2', 'h1_total', 'h2_total', 'more_half', 't1_halves', 't2_halves', 'goal_both_halves', 't1_any_half', 't2_any_half', 'draw_any_half', 'h1_score'];
+function omStates(lh, la) {
+    var out = [];
+    var sum = 0;
+    var ph1 = [], pa1 = [], ph2 = [], pa2 = [];
+    for (var i = 0; i <= 5; i++) {
+        ph1.push(omPois(lh * 0.45, i));
+        pa1.push(omPois(la * 0.45, i));
+        ph2.push(omPois(lh * 0.55, i));
+        pa2.push(omPois(la * 0.55, i));
+    }
+    for (var a = 0; a <= 5; a++)
+        for (var b = 0; b <= 5; b++)
+            for (var c = 0; c <= 5; c++)
+                for (var d = 0; d <= 5; d++) {
+                    var p = ph1[a] * pa1[b] * ph2[c] * pa2[d];
+                    sum += p;
+                    out.push({ s: { h1: a, a1: b, h2: c, a2: d }, p: p });
+                }
+    for (var k = 0; k < out.length; k++)
+        out[k].p /= sum;
+    return out;
+}
+function omRaceShare(h, a, k) {
+    if (a < k)
+        return 1;
+    if (h < k)
+        return 0;
+    function c(n, r) {
+        var x = 1;
+        for (var i = 1; i <= r; i++)
+            x = (x * (n - r + i)) / i;
+        return x;
+    }
+    var good = 0;
+    for (var j = 0; j < k; j++)
+        good += c(k - 1 + j, j) * c(h - k + a - j, h - k);
+    return good / c(h + a, h);
+}
+// The chance of one outcome before the match (0 when there is no such outcome).
+function omChance(market, pick, lh, la) {
+    var states = omStates(lh, la);
+    if (market === 'first') {
+        var none = 0;
+        for (var i = 0; i < states.length; i++)
+            if (states[i].s.h1 + states[i].s.a1 + states[i].s.h2 + states[i].s.a2 === 0)
+                none += states[i].p;
+        return pick === 'No goal' ? none : pick === 'Home' ? ((1 - none) * lh) / (lh + la) : pick === 'Away' ? ((1 - none) * la) / (lh + la) : 0;
+    }
+    if (market === 'race') {
+        var m = /^(Home|Away|Neither) to ([23])$/.exec(pick);
+        if (!m)
+            return 0;
+        var k = parseInt(m[2], 10), one = 0, two = 0;
+        for (var r = 0; r < states.length; r++) {
+            var h = states[r].s.h1 + states[r].s.h2, a = states[r].s.a1 + states[r].s.a2;
+            if (h < k && a < k)
+                continue;
+            var share = omRaceShare(h, a, k);
+            one += states[r].p * share;
+            two += states[r].p * (1 - share);
+        }
+        return m[1] === 'Home' ? one : m[1] === 'Away' ? two : 1 - one - two;
+    }
+    var picks = omPicks(market);
+    for (var j = 0; j < picks.length; j++) {
+        if (picks[j].k !== pick)
+            continue;
+        var win = 0, back = 0;
+        for (var t = 0; t < states.length; t++) {
+            if (picks[j].w(states[t].s))
+                win += states[t].p;
+            else if (picks[j].b && picks[j].b(states[t].s))
+                back += states[t].p;
+        }
+        return win / (1 - back);
+    }
+    return 0;
+}
+// The price as it is written in the app (so what the player sees is what counts).
+function omPrice(chance) {
+    if (!(chance > 0.002 && chance < 0.998))
+        return 0;
+    var v = chance <= 0.004 ? 101 : omClamp(1 / (chance * 1.065), 1.01, 101);
+    var d = v >= 10 ? 10 : v >= 3 ? 100 : 1000;
+    return Math.round(v * d) / d;
+}
+// The 90-minute result of a finished match from the feed's page of it (m/{id}.json);
+// null while it is not over. Extra time never counts.
+function omResult(d) {
+    if (!d || d.st !== 'post' || !d.score || d.score.length !== 2)
+        return null;
+    var h = Number(d.score[0]), a = Number(d.score[1]);
+    if (isNaN(h) || isNaN(a))
+        return null;
+    var goals = [];
+    var ev = d.ev || [];
+    for (var i = 0; i < ev.length; i++) {
+        var t = String(ev[i].t || '');
+        if (!/goal|^pen$|^og$/.test(t) || /miss|disallow/.test(t))
+            continue;
+        var min = parseInt(String(ev[i].min || ''), 10); // "45'+2'" is minute 45: the first half
+        if (isNaN(min))
+            return { h: h, a: a, goals: null };
+        goals.push({ side: ev[i].s === 'h' ? 'h' : 'a', min: min });
+    }
+    var gh = 0, ga = 0;
+    for (var g = 0; g < goals.length; g++)
+        goals[g].side === 'h' ? gh++ : ga++;
+    var fits = gh === h && ga === a;
+    var how = String(d.detail || 'FT');
+    if (/^(FT|full time)$/i.test(how))
+        return { h: h, a: a, goals: fits ? goals : null };
+    // extra time or penalties: the 90 minutes can only be read from the goals
+    // (anything else, such as a match called off, gives the points back)
+    if (!fits || !/^(AET|FT-Pens|Pens?)$/i.test(how))
+        return { h: -1, a: -1, goals: null };
+    var in90 = goals.filter(function (x) { return x.min <= 90; });
+    return { h: in90.filter(function (x) { return x.side === 'h'; }).length, a: in90.filter(function (x) { return x.side === 'a'; }).length, goals: in90 };
+}
+// 'won' | 'lost' | 'back' (the points return: it does not count, or it cannot be known).
+function omJudge(market, pick, r) {
+    if (r.h < 0)
+        return 'back';
+    if (rxIndexOf(OM_ORDER, market) !== -1) {
+        if (market === 'first' && r.h + r.a === 0)
+            return pick === 'No goal' ? 'won' : 'lost';
+        if (!r.goals)
+            return 'back';
+        if (market === 'first')
+            return pick === (r.goals[0].side === 'h' ? 'Home' : 'Away') ? 'won' : 'lost';
+        var m = /^(Home|Away|Neither) to ([23])$/.exec(pick);
+        if (!m)
+            return 'back';
+        var n = { h: 0, a: 0 };
+        for (var i = 0; i < r.goals.length; i++)
+            if (++n[r.goals[i].side] === parseInt(m[2], 10))
+                return m[1] === (r.goals[i].side === 'h' ? 'Home' : 'Away') ? 'won' : 'lost';
+        return m[1] === 'Neither' ? 'won' : 'lost';
+    }
+    var s = { h1: 0, a1: 0, h2: r.h, a2: r.a };
+    if (rxIndexOf(OM_HALVES, market) !== -1) {
+        if (!r.goals)
+            return 'back';
+        for (var g = 0; g < r.goals.length; g++)
+            if (r.goals[g].min <= 45) {
+                if (r.goals[g].side === 'h') {
+                    s.h1++;
+                    s.h2--;
+                }
+                else {
+                    s.a1++;
+                    s.a2--;
+                }
+            }
+    }
+    var picks = omPicks(market);
+    for (var j = 0; j < picks.length; j++)
+        if (picks[j].k === pick)
+            return picks[j].b && picks[j].b(s) ? 'back' : picks[j].w(s) ? 'won' : 'lost';
+    return 'back';
+}
+// Free football predictions, for fun. Points are given, never sold; they cannot be sent,
+// withdrawn or turned into dinars, and nothing in this file touches a wallet.
+//   - 1,000 points every day (Baghdad day), added the first time the player looks,
+//   - only before kick-off, at the price the server works out itself,
+//   - judged from the real result after the match; a match that was not played gives them back.
+var PR = {
+    DAILY: 1000,
+    MIN: 10,
+    MAX_OPEN: 30,
+    FEED: 'https://cdn.totv.app',
+    LIST: 'predictions',
+    PTS: 'pred_points',
+    FEED_CACHE: 'pred_feed',
+    BOARD: 'weekly_points',
+};
+function prDay() {
+    return Math.floor((Date.now() + 3 * 3600000) / 86400000);
+}
+function prPoints(nk, userId) {
+    var r = nk.storageRead([{ collection: PR.PTS, key: 'main', userId: userId }]);
+    if (!r.length)
+        return { points: 0, day: 0, version: '*' };
+    return { points: Number(r[0].value['points']) || 0, day: Number(r[0].value['day']) || 0, version: r[0].version };
+}
+function prPointsWrite(userId, points, day, version) {
+    return { collection: PR.PTS, key: 'main', userId: userId, value: { points: Math.max(0, Math.round(points)), day: day }, version: version, permissionRead: 1, permissionWrite: 0 };
+}
+// The football feed, kept for a short while so a busy evening asks for it once a minute.
+function prFeed(ctx, nk, path, keepSec, trim) {
+    var key = path.replace(/\W/g, '_');
+    var had = nk.storageRead([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER }]);
+    if (had.length && Date.now() - Number(had[0].value['at']) < keepSec * 1000)
+        return had[0].value['d'];
+    var env = ctx.env || {};
+    var base = env['RIVALX_DEV'] === '1' && env['RIVALX_FEED_BASE'] ? env['RIVALX_FEED_BASE'] : PR.FEED;
+    try {
+        var res = nk.httpRequest(base + '/' + path + '?b=' + Math.floor(Date.now() / 60000), 'get', {}, '', 7000);
+        if (res.code === 200) {
+            var d = trim(JSON.parse(res.body));
+            nk.storageWrite([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER, value: { at: Date.now(), d: d }, permissionRead: 0, permissionWrite: 0 }]);
+            return d;
+        }
+        if (res.code === 404)
+            return null;
+    }
+    catch (e) { }
+    return had.length ? had[0].value['d'] : null;
+}
+function prMatch(ctx, nk, id) {
+    var list = prFeed(ctx, nk, 'matches.json', 60, function (d) {
+        return (d.matches || []).map(function (m) {
+            return { id: String(m.id), lg: String(m.lg), ts: Number(m.ts) || 0, st: String(m.st || ''), h: { id: String(m.h.id || ''), n: m.h.ar || m.h.n || '' }, a: { id: String(m.a.id || ''), n: m.a.ar || m.a.n || '' } };
+        });
+    });
+    if (!list)
+        throw rxError(ERR.INTERNAL, 'matches are not available now');
+    for (var i = 0; i < list.length; i++)
+        if (list[i].id === id)
+            return list[i];
+    throw rxError(ERR.NOT_FOUND, 'match not found');
+}
+function prPriceNow(ctx, nk, m, market, pick) {
+    if (!/^\w+$/.test(m.lg))
+        throw rxError(ERR.INVALID, 'bad league');
+    var std = prFeed(ctx, nk, 'standings/' + m.lg + '.json', 1800, function (d) {
+        return { groups: (d.groups || []).map(function (g) {
+                return { rows: (g.rows || []).map(function (r) { return { id: r.id, p: r.p, gf: r.gf, ga: r.ga, gd: r.gd, pts: r.pts }; }) };
+            }) };
+    });
+    var l = omStrength(m.id, m.h.id, m.a.id, std);
+    var price = omPrice(omChance(market, pick, l[0], l[1]));
+    if (!price)
+        throw rxError(ERR.INVALID, 'no such pick');
+    return price;
+}
+// Judges what can be judged for one player, and gives today's points.
+function prCatchUp(ctx, logger, nk, userId) {
+    var objs = nk.storageList(userId, PR.LIST, 100).objects || [];
+    var now = Date.now();
+    // a match is looked up once it can be over (a development server may look at once)
+    var over = ctx.env && ctx.env['RIVALX_DEV'] === '1' && ctx.env['RIVALX_FEED_BASE'] ? 0 : 100 * 60000;
+    var asked = {};
+    var fetched = 0;
+    for (var i = 0; i < objs.length; i++) {
+        var p = objs[i].value;
+        if (p.status !== 'open' || now < p.ts * 1000 + over)
+            continue;
+        if (!(p.match in asked)) {
+            if (fetched++ >= 8)
+                continue; // the rest next time
+            asked[p.match] = prFeed(ctx, nk, 'm/' + p.match + '.json', 120, function (d) { return { r: omResult(d) }; });
+            asked[p.match] = asked[p.match] ? asked[p.match].r : null;
+        }
+        var r = asked[p.match];
+        var out = r ? omJudge(p.market, p.pick, r) : now > p.ts * 1000 + 3 * 86400000 ? 'back' : '';
+        if (!out)
+            continue;
+        p.status = out;
+        if (r && r.h >= 0)
+            p.score = r.h + ' - ' + r.a;
+        var pts = prPoints(nk, userId);
+        var gain = out === 'won' ? p.pays : out === 'back' ? p.points : 0;
+        try {
+            // the verdict and its points in one write: never paid twice
+            nk.storageWrite([
+                { collection: PR.LIST, key: objs[i].key, userId: userId, value: p, version: objs[i].version, permissionRead: 1, permissionWrite: 0 },
+                prPointsWrite(userId, pts.points + gain, pts.day, pts.version),
+            ]);
+        }
+        catch (e) {
+            p.status = 'open'; // another phone of the same player got there first
+            continue;
+        }
+        if (out === 'won') {
+            try {
+                nk.leaderboardRecordWrite(PR.BOARD, userId, rxUsername(nk, userId), p.pays - p.points, 1);
+            }
+            catch (e) {
+                logger.warn('points board: %s', String(e));
+            }
+        }
+    }
+    var gave = 0;
+    var cur = prPoints(nk, userId);
+    if (cur.day < prDay()) {
+        try {
+            nk.storageWrite([prPointsWrite(userId, cur.points + PR.DAILY, prDay(), cur.version)]);
+            gave = PR.DAILY;
+            cur.points += PR.DAILY;
+        }
+        catch (e) {
+            cur = prPoints(nk, userId);
+        }
+    }
+    var list = [];
+    for (var k = 0; k < objs.length; k++)
+        list.push(objs[k].value);
+    list.sort(function (x, y) { return y.at - x.at; });
+    // only the newest are kept
+    var old = objs.filter(function (o) { return o.value.status !== 'open'; }).sort(function (x, y) { return y.value.at - x.value.at; }).slice(60);
+    if (old.length) {
+        try {
+            nk.storageDelete(old.map(function (o) { return { collection: PR.LIST, key: o.key, userId: userId }; }));
+        }
+        catch (e) { }
+    }
+    return { list: list, points: cur.points, gave: gave };
+}
+function rpcPredHome(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var c = prCatchUp(ctx, logger, nk, userId);
+    var top = [];
+    try {
+        var res = nk.leaderboardRecordsList(PR.BOARD, [userId], 10);
+        var recs = (res && res.records) || [];
+        for (var i = 0; i < recs.length; i++)
+            top.push({ rank: Number(recs[i].rank), username: recs[i].username, points: Number(recs[i].score), hits: Number(recs[i].subscore), me: recs[i].ownerId === userId });
+    }
+    catch (e) { }
+    return JSON.stringify({ points: c.points, gave: c.gave, daily: PR.DAILY, min: PR.MIN, items: c.list.slice(0, 60), top: top });
+}
+function rpcPredQuote(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var req = rxParse(payload);
+    var m = prMatch(ctx, nk, String(req.match || ''));
+    var c = prCatchUp(ctx, logger, nk, userId);
+    return JSON.stringify({ price: prPriceNow(ctx, nk, m, String(req.market || ''), String(req.pick || '')), open: m.st === 'NS' && m.ts * 1000 > Date.now(), points: c.points, min: PR.MIN });
+}
+function rpcPredPlace(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var req = rxParse(payload);
+    var points = Number(req.points);
+    if (!(points >= PR.MIN) || points !== Math.floor(points))
+        throw rxError(ERR.INVALID, 'the least is 10 points');
+    var m = prMatch(ctx, nk, String(req.match || ''));
+    if (m.st !== 'NS' || m.ts * 1000 <= Date.now())
+        throw rxError(ERR.FAILED_PRECONDITION, 'the match has started');
+    var market = String(req.market || ''), pick = String(req.pick || '');
+    var price = prPriceNow(ctx, nk, m, market, pick);
+    // the player agreed to a price: a different one needs a new yes
+    if (Math.abs(price - Number(req.price)) > 0.0001)
+        return JSON.stringify({ changed: true, price: price });
+    var c = prCatchUp(ctx, logger, nk, userId);
+    var open = c.list.filter(function (x) { return x.status === 'open'; }).length;
+    if (open >= PR.MAX_OPEN)
+        throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
+    var cur = prPoints(nk, userId);
+    if (cur.points < points)
+        throw rxError(ERR.FAILED_PRECONDITION, 'not enough points');
+    var p = { id: nk.uuidv4(), match: m.id, ts: m.ts, lg: m.lg, h: m.h.n, a: m.a.n, market: market, pick: pick, points: points, price: price, pays: Math.floor(points * price + 1e-6), status: 'open', at: Date.now() };
+    try {
+        nk.storageWrite([
+            { collection: PR.LIST, key: p.id, userId: userId, value: p, version: '*', permissionRead: 1, permissionWrite: 0 },
+            prPointsWrite(userId, cur.points - points, cur.day, cur.version),
+        ]);
+    }
+    catch (e) {
+        throw rxError(ERR.ABORTED, 'try again');
+    }
+    return JSON.stringify({ ok: true, points: cur.points - points, item: p });
+}
 // Customer support: a player asks to be called back (phone number and the problem in a few
 // words); the team sees the requests in the dashboard and marks them done.
 var SP_COLLECTION = 'support';
@@ -9284,6 +9894,9 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('content_get', rpcContentGet);
     initializer.registerRpc('content_set', rpcContentSet);
     initializer.registerRpc('channel_get', rpcChannelGet);
+    initializer.registerRpc('pred_home', rpcPredHome);
+    initializer.registerRpc('pred_quote', rpcPredQuote);
+    initializer.registerRpc('pred_place', rpcPredPlace);
     initializer.registerRpc('active_match', rpcActiveMatch);
     initializer.registerRpc('match_result', rpcMatchResult);
     initializer.registerRpc('channel_part', rpcChannelPart);

@@ -454,4 +454,48 @@ test('80 full matches between computer players: cards are never lost, always a w
   }
 });
 
+console.log('Football predictions');
+const MARKETS = ['1x2','dc','dnb','btts','btts_1x2','dc_btts','total','hcp','total1','total2','first','htft','h1_1x2','h2_1x2','h1_total','h2_total','more_half','t1_halves','t2_halves','goal_both_halves','t1_any_half','t2_any_half','draw_any_half','ehcp','ahcp','atotal','atotal1','atotal2','res_total1','res_total2','margin','exact_goals','odd_even','race','clean1','clean2','nil','score','h1_score'];
+const picksOf = (m) => m === 'first' ? ['Home', 'No goal', 'Away'] : m === 'race' ? ['Home to 2', 'Neither to 2', 'Away to 2', 'Home to 3', 'Neither to 3', 'Away to 3'] : S.omPicks(m).map((p) => p.k);
+const page = (score, goals, detail = 'FT') => ({ st: 'post', detail, score, ev: goals.map(([s, min, t]) => ({ s, min, t: t || 'goal' })) });
+
+test('the app and the server write the same price for every outcome', () => {
+  const std = { groups: [{ rows: [{ id: '363', p: 16, gf: 28, ga: 14 }, { id: '362', p: 16, gf: 20, ga: 25 }, { id: '500', p: 10, gd: '+6', pts: 20 }] }] };
+  const cases = [['401', '10000363', '10000362', std], ['402', '10000500', '10000363', std], ['403', '1', '2', null], ['401878733', '', '', null]];
+  const out = cases.map(([id, h, a, st]) => {
+    const [lh, la] = S.omStrength(id, h, a, st);
+    const prices = {};
+    for (const m of MARKETS) { prices[m] = {}; for (const k of picksOf(m)) { const v = S.omPrice(S.omChance(m, k, lh, la)); if (v) prices[m][k] = v; } }
+    return { id, h, a, std: st, lh, la, prices };
+  });
+  const file = path.join(__dirname, '..', '..', '..', 'app', 'test', 'odds_fixture.json');
+  const text = JSON.stringify(out);
+  if (process.env.WRITE_FIXTURE) fs.writeFileSync(file, text);
+  assert.strictEqual(text, fs.readFileSync(file, 'utf8'), 'prices changed: run WRITE_FIXTURE=1 npm test, and check the app still agrees');
+});
+test('results are judged from the match page', () => {
+  const r = S.omResult(page([1, 2], [['a', "29'"], ['a', "45'+2'"], ['h', "76'", 'pen']]));
+  const j = (m, k) => S.omJudge(m, k, r);
+  assert.deepStrictEqual(['1x2/Away', '1x2/Home', 'total/Over 2.5', 'btts/Yes', 'score/1 - 2', 'h1_score/0 - 2', 'htft/2 / 2', 'h2_1x2/Home', 'first/Away', 'first/No goal', 'race/Away to 2', 'race/Neither to 3', 'race/Home to 2', 'dnb/Away', 'atotal/Over 3', 'ahcp/1 (+1)', 'hcp/1 (+1.5)', 'more_half/1st half', 'dc/X2']
+    .map((x) => { const i = x.indexOf('/'); return j(x.slice(0, i), x.slice(i + 1)); }),
+    ['won', 'lost', 'won', 'won', 'won', 'won', 'won', 'won', 'won', 'lost', 'won', 'won', 'lost', 'won', 'back', 'back', 'won', 'won', 'won']);
+  // a draw gives "draw no bet" back; goals the feed did not list only spoil markets that need them
+  assert.strictEqual(S.omJudge('dnb', 'Home', S.omResult(page([0, 0], []))), 'back');
+  const gap = S.omResult(page([2, 0], [['h', "10'"]]));
+  assert.strictEqual(S.omJudge('1x2', 'Home', gap), 'won');
+  assert.strictEqual(S.omJudge('h1_total', 'Over 0.5', gap), 'back');
+  // extra time does not count
+  const et = S.omResult(page([2, 1], [['h', "10'"], ['a', "80'"], ['h', "105'"]], 'AET'));
+  assert.strictEqual(S.omJudge('1x2', 'Draw', et), 'won');
+  assert.strictEqual(S.omJudge('1x2', 'Home', S.omResult(page([0, 0], [], 'Postponed'))), 'back');
+  assert.strictEqual(S.omResult({ st: 'in', score: [1, 0] }), null);
+});
+test('every outcome of a market can win, and exactly one does where they cover everything', () => {
+  for (const m of ['1x2', 'htft', 'h1_1x2', 'more_half', 'exact_goals', 'odd_even', 'btts_1x2', 'first'])
+    for (const [h, a, g] of [[0, 0, []], [1, 0, [['h', "3'"]]], [2, 3, [['a', "1'"], ['h', "44'"], ['h', "50'"], ['a', "60'"], ['a', "90'+1'"]]]]) {
+      const r = S.omResult(page([h, a], g));
+      assert.strictEqual(picksOf(m).filter((k) => S.omJudge(m, k, r) === 'won').length, 1, m + ' ' + h + '-' + a);
+    }
+});
+
 console.log('\n' + passed + ' tests passed');

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/baked.dart';
 import 'engine.dart';
 
 const _red = Color(0xFFC8102E);
@@ -76,21 +77,41 @@ class PlayingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final h = width * 1.4;
-    return Container(
+    return SizedBox(
       width: width,
-      height: h,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(width * .09),
-        boxShadow: [
-          BoxShadow(color: const Color(0x73000000), blurRadius: width * .12, offset: Offset(0, width * .05)),
-          if (selected) BoxShadow(color: _gold.withAlpha(200), blurRadius: width * .22, spreadRadius: 1),
-          if (glow != null) BoxShadow(color: glow!, blurRadius: width * .3, spreadRadius: 1),
-        ],
+      height: width * 1.4,
+      child: BakedPaint(
+        id: ('card', faceDown ? -1 : id, dim && !faceDown, selected, glow?.toARGB32()),
+        painter: _CardPainter(faceDown ? _BackPainter() : _FacePainter(id, dim, selected), selected, glow),
+        padOf: (w) => w * .7,
       ),
-      child: CustomPaint(painter: faceDown ? _BackPainter() : _FacePainter(id, dim, selected)),
     );
   }
+}
+
+/// The card with its shadow and the light around it.
+class _CardPainter extends CustomPainter {
+  _CardPainter(this.face, this.selected, this.glow);
+  final CustomPainter face;
+  final bool selected;
+  final Color? glow;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final card = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(w * .09));
+    for (final s in [
+      BoxShadow(color: const Color(0x73000000), blurRadius: w * .12, offset: Offset(0, w * .05)),
+      if (selected) BoxShadow(color: _gold.withAlpha(200), blurRadius: w * .22, spreadRadius: 1),
+      if (glow != null) BoxShadow(color: glow!, blurRadius: w * .3, spreadRadius: 1),
+    ]) {
+      canvas.drawRRect(card.shift(s.offset).inflate(s.spreadRadius), s.toPaint());
+    }
+    face.paint(canvas, size);
+  }
+
+  @override
+  bool shouldRepaint(_CardPainter old) => true;
 }
 
 class _FacePainter extends CustomPainter {

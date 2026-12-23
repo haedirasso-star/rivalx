@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'baked.dart';
+
 // Real dice: a small rigid-body simulation (gravity, bounces on the floor and the walls,
 // friction, spin, dice knocking each other) drawn as lit 3D cubes in perspective.
 //
@@ -308,7 +310,7 @@ class DiceThrowView extends StatefulWidget {
 
 class _DiceThrowViewState extends State<DiceThrowView> with SingleTickerProviderStateMixin {
   late final Ticker _ticker = createTicker(_tick);
-  int _frame = 0;
+  final _frame = ValueNotifier(0);
   int _nextImpact = 0;
   bool _done = false;
 
@@ -322,7 +324,7 @@ class _DiceThrowViewState extends State<DiceThrowView> with SingleTickerProvider
   void didUpdateWidget(DiceThrowView old) {
     super.didUpdateWidget(old);
     if (!identical(old.plan, widget.plan)) {
-      _frame = 0;
+      _frame.value = 0;
       _nextImpact = 0;
       _done = false;
       _ticker
@@ -340,32 +342,34 @@ class _DiceThrowViewState extends State<DiceThrowView> with SingleTickerProvider
     }
     if (f >= plan.length - 1) {
       _ticker.stop();
-      setState(() => _frame = plan.length - 1);
+      _frame.value = plan.length - 1;
       if (!_done) {
         _done = true;
         widget.onSettled?.call();
       }
       return;
     }
-    setState(() => _frame = f);
+    _frame.value = f;
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    _frame.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-        child: CustomPaint(size: Size.infinite, painter: _DicePainter(widget.plan, _frame, widget.dim, widget.camera)),
+        // only the dice are drawn again while they roll, nothing is rebuilt
+        child: RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: _DicePainter(widget.plan, _frame, widget.dim, widget.camera))),
       );
 }
 
 class _DicePainter extends CustomPainter {
-  _DicePainter(this.plan, this.frame, this.dim, this.camera);
+  _DicePainter(this.plan, this.at, this.dim, this.camera) : super(repaint: at);
   final DiceThrowPlan plan;
-  final int frame;
+  final ValueNotifier<int> at;
   final List<bool> dim;
   final double camera;
 
@@ -383,6 +387,7 @@ class _DicePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final frame = at.value;
     final cam = Offset(size.width / 2, size.height / 2);
     Offset proj(_V p) {
       final k = camera / (camera - p.z);
@@ -395,11 +400,17 @@ class _DicePainter extends CustomPainter {
       final f = plan.frames[i][math.min(frame, plan.frames[i].length - 1)];
       final lift = f.p.z - h;
       final c = Offset(f.p.x + lift * 0.45 + plan.size * 0.12, f.p.y + lift * 0.6 + plan.size * 0.16);
-      canvas.drawOval(
-        Rect.fromCenter(center: c, width: plan.size * (1.25 + lift / plan.size * 0.25), height: plan.size * (1.15 + lift / plan.size * 0.25)),
-        Paint()
-          ..color = Color.fromARGB((120 - (lift / plan.size * 30)).clamp(25, 120).round(), 0, 0, 0)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 3 + lift * 0.12),
+      // a soft round picture kept once, stretched and faded: no blur to work out while dice fly
+      final soft = 1 + (lift / plan.size).clamp(0.0, 3.0) * 0.32;
+      Baked.draw(
+        canvas,
+        'die_shadow',
+        const Size.square(64),
+        1,
+        (cv, s) => cv.drawCircle(s.center(Offset.zero), 32, Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5)),
+        pad: 16,
+        into: Rect.fromCenter(center: c, width: plan.size * 1.25 * soft, height: plan.size * 1.15 * soft),
+        alpha: ((120 - (lift / plan.size * 30)).clamp(25, 120)) / 255,
       );
     }
     // dice, lower ones first
@@ -479,5 +490,5 @@ class _DicePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DicePainter old) => old.frame != frame || !identical(old.plan, plan) || old.dim != dim;
+  bool shouldRepaint(_DicePainter old) => !identical(old.plan, plan) || old.dim != dim;
 }

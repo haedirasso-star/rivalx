@@ -66,7 +66,12 @@ class DominoFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: CustomPaint(painter: _TilePainter(v1, v2, vertical, faceDown, glow, dim, shadow)),
+      child: BakedPaint(
+        id: ('tile', faceDown ? -1 : v1, faceDown ? -1 : v2, vertical, glow, dim, shadow),
+        painter: _TilePainter(v1, v2, vertical, faceDown, glow, dim, shadow),
+        padOf: (short) => short * 0.45,
+        small: true,
+      ),
     );
   }
 }

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../widgets/baked.dart';
 import '../widgets/dice3d.dart';
 import 'engine.dart';
 
@@ -226,7 +227,7 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
             }
           },
           child: Stack(children: [
-            RepaintBoundary(child: CustomPaint(size: size, painter: _StaticBoard(g))),
+            RepaintBoundary(child: SizedBox.fromSize(size: size, child: BakedPaint(id: 'tawla_board', painter: _StaticBoard(g), sharp: 2.5))),
             RepaintBoundary(
               child: AnimatedBuilder(
               animation: Listenable.merge([_slide, _pulse]),
@@ -659,42 +660,27 @@ class _PiecesPainter extends CustomPainter {
     }
   }
 
-  /// A resting piece, painted once and kept as a picture: thirty of these on the board cost
-  /// no more than thirty small images.
-  static final Map<(int, bool, bool), ui.Image> _kept = {};
-  static const _dpr = 3.0;
-
-  ui.Image _picture(bool mine, bool dim) {
-    final key = ((g.checker * 4).round(), mine, dim);
-    final have = _kept[key];
-    if (have != null) return have;
-    if (_kept.length > 12) _kept.clear(); // the board changed size
-    final box = g.checker * 1.5;
-    final rec = ui.PictureRecorder();
-    final canvas = Canvas(rec)..scale(_dpr);
-    _checker(canvas, Offset(box / 2, box / 2), mine, dim: dim, fresh: true);
-    final px = (box * _dpr).ceil();
-    return _kept[key] = rec.endRecording().toImageSync(px, px);
+  /// Every piece is painted once and kept as a picture; moving, lifting and glowing only
+  /// place that picture differently, so a turn costs the phone almost nothing.
+  void _checker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, bool dim = false, double scale = 1, double shadowLift = 0}) {
+    final box = g.checker;
+    void put(String kind, double k, {double alpha = 1, required void Function(Canvas canvas, Offset c) paint}) =>
+        Baked.draw(canvas, ('tw', kind, mine), Size.square(box), 3, (cv, _) => paint(cv, Offset(box / 2, box / 2)), pad: box * 0.45, into: Rect.fromCenter(center: c, width: box * k, height: box * k), alpha: alpha);
+    if (lit && !selected) {
+      // a pulsing halo: "this one can move"
+      scale *= 1.04 + pulse * 0.05;
+      put('halo', scale, alpha: 0.45 + 0.55 * pulse, paint: (cv, o) => cv.drawCircle(o, box * 0.485 * 1.3, Paint()
+        ..color = _hl.withAlpha(200)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, box * 0.145)));
+    }
+    put(selected ? 'selected${lit ? '_lit' : ''}' : (lit ? 'lit' : (dim ? 'dim' : 'plain')), scale, paint: (cv, o) => _paintChecker(cv, o, mine, lit: lit, selected: selected, dim: dim));
   }
 
-  void _checker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, bool dim = false, double scale = 1, double shadowLift = 0, bool fresh = false}) {
-    if (!fresh && !lit && !selected && scale == 1 && shadowLift == 0) {
-      final img = _picture(mine, dim);
-      final box = g.checker * 1.5;
-      canvas.drawImageRect(img, Rect.fromLTWH(0, 0, box * _dpr, box * _dpr), Rect.fromCenter(center: c, width: box, height: box), Paint()..filterQuality = FilterQuality.medium);
-      return;
-    }
-    if (lit && !selected) scale *= 1.04 + pulse * 0.05;
-    final r = g.checker / 2 * 0.97 * scale;
-    if (lit) {
-      // a bright pulsing halo: "this one can move"
-      canvas.drawCircle(c, r * (1.22 + pulse * 0.12), Paint()
-        ..color = _hl.withAlpha((90 + 110 * pulse).round())
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.3));
-    }
-    canvas.drawCircle(c + Offset(r * 0.06, r * 0.16 + shadowLift * 0.5), r, Paint()
+  void _paintChecker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, bool dim = false}) {
+    final r = g.checker / 2 * 0.97;
+    canvas.drawCircle(c + Offset(r * 0.06, r * 0.16), r, Paint()
       ..color = const Color(0x99000000)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.22 + shadowLift * 0.2));
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.22));
     if (selected) {
       canvas.drawCircle(c, r * 1.28, Paint()
         ..color = _hl.withAlpha(150)
@@ -740,7 +726,7 @@ class _PiecesPainter extends CustomPainter {
       canvas.drawCircle(c, r * 1.04, Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = math.max(2.5, r * 0.13)
-        ..color = Colors.white.withAlpha((170 + 85 * pulse).round()));
+        ..color = Colors.white.withAlpha(215));
     }
     if (dim) canvas.drawCircle(c, r * 1.01, Paint()..color = const Color(0x8C000000));
   }

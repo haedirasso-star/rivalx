@@ -95,6 +95,9 @@ class MatchOdds {
 
   static String fmt(double v) => v >= 10 ? v.toStringAsFixed(1) : v.toStringAsFixed(v >= 3 ? 2 : 3);
 
+  /// A price that is already final (the server's or the bookmaker's): not one digit is lost.
+  static String exact(double v) => double.parse(fmt(v)) == v ? fmt(v) : '$v';
+
   static List<Market> buildMarkets(double lh, double la) {
     // every score by halves, with its chance
     const top = 5;
@@ -307,6 +310,7 @@ class Pick {
   final double chance;
   final double? real; // the bookmaker's own price, when the server has it
   double get price => real ?? MatchOdds.price(chance);
+  String get text => real != null ? MatchOdds.exact(real!) : MatchOdds.fmt(price);
   String label(bool isAr) => isAr ? ar : en;
 }
 

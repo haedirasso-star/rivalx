@@ -36,7 +36,7 @@ TextStyle _s(double size, {Color? color}) => RxText.score(size, color: color);
 TextStyle _m(double size, {Color? color, FontWeight weight = FontWeight.w700}) => RxText.mono(size, color: color, weight: weight);
 
 /// Whose prices these are, and how fresh.
-String _priceNote(S s, bool real) {
+String _priceNote(Strings s, bool real) {
   final at = LiveOdds.instance.at;
   return real && at != null ? '${s.t('odds_real')} ${_hhmm(at)}. ${s.t('odds_note')}' : s.t('odds_note');
 }
@@ -74,7 +74,7 @@ class OddTile extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 FittedBox(fit: BoxFit.scaleDown, child: Text(pick.label(context.s.isAr), maxLines: 1, style: _b(12.5, color: _muted).copyWith(height: 1.3))),
-                Text(MatchOdds.fmt(pick.price), style: _m(14).copyWith(height: 1.25)),
+                Text(pick.text, style: _m(14).copyWith(height: 1.25)),
               ]),
             ),
           ),

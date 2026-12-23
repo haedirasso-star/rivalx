@@ -4920,6 +4920,11 @@ var AX_MAX_ATTEMPTS = 5;
 function axDev(ctx) {
     return !!ctx.env && ctx.env['RIVALX_DEV'] === '1';
 }
+// A password reset code opens somebody's account, so it only ever goes to their mailbox. The
+// automatic tests read it from the reply; that needs its own switch, never set on the real server.
+function axTestCodes(ctx) {
+    return axDev(ctx) && ctx.env['RIVALX_TEST_CODES'] === '1';
+}
 function axStrongPassword(p) {
     return p.length >= 8 && p.length <= 64 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /[0-9]/.test(p) && /[^A-Za-z0-9]/.test(p) && !/\s/.test(p);
 }
@@ -4974,7 +4979,7 @@ function axSixDigits(nk) {
 function axIssueCode(ctx, nk, logger, userId, email, purpose) {
     var key = purpose + ':' + userId;
     var prev = nk.storageRead([{ collection: AX_CODES, key: key, userId: RX.SYSTEM_USER }]);
-    if (!axDev(ctx) && prev.length > 0 && Date.now() - prev[0].value['sentAt'] < AX_RESEND_GAP_MS) {
+    if (!(purpose === 'reset' ? axTestCodes(ctx) : axDev(ctx)) && prev.length > 0 && Date.now() - prev[0].value['sentAt'] < AX_RESEND_GAP_MS) {
         throw rxError(ERR.FAILED_PRECONDITION, 'wait a minute before asking for another code');
     }
     var code = axSixDigits(nk);
@@ -4992,7 +4997,7 @@ function axIssueCode(ctx, nk, logger, userId, email, purpose) {
     var subject = purpose === 'verify' ? 'Your RivalX verification code' : 'Your RivalX password reset code';
     var intro = purpose === 'verify' ? 'Welcome to RivalX. Your email verification code is:' : 'Your password reset code is:';
     var sent = axSendEmail(ctx, nk, logger, email, subject, code, intro);
-    if (axDev(ctx))
+    if (purpose === 'reset' ? axTestCodes(ctx) : axDev(ctx))
         return code;
     if (!sent)
         throw rxError(ERR.INTERNAL, 'could not send the email, try again later');
@@ -5055,10 +5060,19 @@ function axBeforeEmail(ctx, logger, nk, data) {
     acc.email = id;
     // Forgot password, step 1: email a code. Answers with an error the app understands.
     if (vars['reset'] === 'request') {
+        // Without an email service nobody can be sent a code: the same answer for every address.
+        if (!axTestCodes(ctx) && !ctx.env['RESEND_API_KEY'])
+            throw rxError(ERR.INTERNAL, 'could not send the email, try again later');
         var uid = axUserIdByEmail(nk, id);
         var dev = '';
-        if (uid)
-            dev = axIssueCode(ctx, nk, logger, uid, id, 'reset');
+        if (uid) {
+            try {
+                dev = axIssueCode(ctx, nk, logger, uid, id, 'reset');
+            }
+            catch (e) {
+                logger.warn('reset code for %s: %s', uid, String(e.message || e));
+            }
+        }
         // Same answer whether or not the email exists, so accounts cannot be discovered.
         throw rxError(ERR.FAILED_PRECONDITION, 'reset_code_sent' + (dev ? ':' + dev : ''));
     }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../widgets/baked.dart';
 
 /// Pip positions for a half of a vertical tile (x, y in 0..1). Horizontal tiles swap x/y.
 const _pips = <int, List<List<double>>>{

@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -613,9 +612,9 @@ class _PiecesPainter extends CustomPainter {
       final b = f.to <= 0 ? g.slot(0, f.mine, 0) : g.checkerAt(f.to, math.min(4, math.max(0, (f.mine ? v.mine[f.to] : v.theirs[f.to]) - 1)));
       final lift = math.sin(flightT * math.pi) * g.checker * 0.7;
       final pos = Offset.lerp(a, b, flightT)! - Offset(0, lift);
-      _checker(canvas, pos, f.mine, scale: 1 + math.sin(flightT * math.pi) * 0.16, shadowLift: lift);
+      _checker(canvas, pos, f.mine, scale: 1 + math.sin(flightT * math.pi) * 0.16);
     }
-    if (drag != null && from != null) _checker(canvas, drag! - Offset(0, g.checker * 0.7), true, scale: 1.18, selected: true, shadowLift: g.checker * 0.5);
+    if (drag != null && from != null) _checker(canvas, drag! - Offset(0, g.checker * 0.7), true, scale: 1.18, selected: true);
   }
 
   void _targetGlow(Canvas canvas, int t) {
@@ -662,7 +661,7 @@ class _PiecesPainter extends CustomPainter {
 
   /// Every piece is painted once and kept as a picture; moving, lifting and glowing only
   /// place that picture differently, so a turn costs the phone almost nothing.
-  void _checker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, bool dim = false, double scale = 1, double shadowLift = 0}) {
+  void _checker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, bool dim = false, double scale = 1}) {
     final box = g.checker;
     void put(String kind, double k, {double alpha = 1, required void Function(Canvas canvas, Offset c) paint}) =>
         Baked.draw(canvas, ('tw', kind, mine), Size.square(box), 3, (cv, _) => paint(cv, Offset(box / 2, box / 2)), pad: box * 0.45, into: Rect.fromCenter(center: c, width: box * k, height: box * k), alpha: alpha);

@@ -112,7 +112,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
     case 'pred_quote':
       return {'price': 1.593, 'open': true, 'points': 1850, 'min': 10};
     case 'pred_place':
-      return payload!['price'] == 1.593
+      return p!['price'] == 1.593
           ? {'changed': true, 'price': 1.612}
           : {'ok': true, 'points': 850, 'item': {'id': 'n', 'h': 'لاتسيو', 'a': 'إنتر', 'market': '1x2', 'pick': 'Home', 'points': 1000, 'price': 1.612, 'pays': 1612, 'status': 'open', 'ts': 1798288200}};
     case 'pred_home':

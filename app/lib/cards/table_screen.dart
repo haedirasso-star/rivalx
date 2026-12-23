@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../widgets/baked.dart';
 import '../widgets/game_audio.dart';
 import '../widgets/table_kit.dart';
 import '../core/i18n.dart';
@@ -466,9 +467,10 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
 
   Widget _table(CardView v) {
     final s = context.s;
-    return CustomPaint(
-      painter: _FeltPainter(v.isKonkan ? 'KONKAN' : '51'),
-      child: Padding(
+    final mark = v.isKonkan ? 'KONKAN' : '51';
+    return Stack(fit: StackFit.passthrough, children: [
+      Positioned.fill(child: RepaintBoundary(child: BakedPaint(id: ('cards_felt', mark), painter: _FeltPainter(mark), padOf: (_) => 28, sharp: 2.5))),
+      Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
         child: LayoutBuilder(builder: (context, box) {
           final cw = (box.maxWidth / 11).clamp(28.0, 40.0);
@@ -530,7 +532,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
           ]);
         }),
       ),
-    );
+    ]);
   }
 
   // ---------------------------------------------------------- my hand
@@ -1012,7 +1014,7 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => widget.enabled ? FadeTransition(opacity: Tween(begin: 0.55, end: 1.0).animate(_a), child: widget.child) : widget.child;
+  Widget build(BuildContext context) => widget.enabled ? RepaintBoundary(child: FadeTransition(opacity: Tween(begin: 0.55, end: 1.0).animate(_a), child: widget.child)) : widget.child;
 }
 
 class _FeltPainter extends CustomPainter {

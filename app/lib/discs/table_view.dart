@@ -74,12 +74,14 @@ class DiscsBoard extends StatelessWidget {
     final g = DiscsGeom(side);
     final children = <Widget>[
       Positioned.fill(
-        child: DecoratedBox(
+        child: RepaintBoundary(
+          child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(side * 0.012),
             boxShadow: [BoxShadow(color: const Color(0xCC000000), blurRadius: side * 0.06, offset: Offset(0, side * 0.025))],
           ),
           child: Image.asset('assets/discs/board.jpg', fit: BoxFit.fill, filterQuality: FilterQuality.medium, gaplessPlayback: true),
+        ),
         ),
       ),
     ];

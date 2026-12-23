@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../widgets/baked.dart';
 
 /// Pip positions for a half of a vertical tile (x, y in 0..1). Horizontal tiles swap x/y.
 const _pips = <int, List<List<double>>>{
@@ -66,7 +67,12 @@ class DominoFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: CustomPaint(painter: _TilePainter(v1, v2, vertical, faceDown, glow, dim, shadow)),
+      child: BakedPaint(
+        id: ('tile', faceDown ? -1 : v1, faceDown ? -1 : v2, vertical, glow, dim, shadow),
+        painter: _TilePainter(v1, v2, vertical, faceDown, glow, dim, shadow),
+        padOf: (short) => short * 0.45,
+        small: true,
+      ),
     );
   }
 }

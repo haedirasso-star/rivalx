@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +61,23 @@ final _now = DateTime.now().millisecondsSinceEpoch;
 final _profile = {'userId': '7f3c9a10-2b44-4d1e-9a51-0c6e1f2a7b88', 'username': 'Haedir', 'coins': 2480, 'avatar': '', 'email': 'h@rivalx.app', 'emailVerified': true, 'phone': '+9647700000000', 'walletId': '482913675', 'trust': 92, 'ratings': {'tawla': {'games': 18, 'wins': 12}, 'domino': {'games': 9, 'wins': 5}}};
 var _fakeCreator = false;
 bool realOdds = false;
+
+/// How long one picture of the table takes on this machine (drawn by the processor, so the
+/// number only means something next to another run): the average of 40 frames.
+Future<void> smooth(WidgetTester t, String name) async {
+  await t.pump(const Duration(milliseconds: 16));
+  final w = Stopwatch();
+  for (var i = 0; i < 44; i++) {
+    if (i == 4) w.start(); // the first frames may prepare things
+    await t.pump(const Duration(milliseconds: 16));
+    // ignore: invalid_use_of_protected_member
+    final layer = t.binding.renderViews.first.debugLayer! as OffsetLayer;
+    await t.runAsync(() async => (await layer.toImage(Offset.zero & t.view.physicalSize)).dispose());
+  }
+  w.stop();
+  // ignore: avoid_print
+  print('SMOOTH $name ${(w.elapsedMicroseconds / 40000).toStringAsFixed(1)} ms');
+}
 
 Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
   switch (id) {
@@ -560,6 +578,7 @@ void main() {
     await t.pumpWidget(host(TawlaTableScreen(controller: c)));
     await run(t, 600);
     await shoot(t, 'tawla_start');
+    await smooth(t, 'tawla_wait');
     // play a few turns: I roll and play the first legal moves, the computer answers
     for (var turn = 0; turn < 3; turn++) {
       final v = c.view;
@@ -567,6 +586,7 @@ void main() {
         c.roll();
         await run(t, 1500);
         if (turn == 0) await shoot(t, 'tawla_dice');
+        if (turn == 0) await smooth(t, 'tawla_move');
         var guard = 0;
         while (c.view.myTurn && c.view.phase == 'move' && c.view.legal.isNotEmpty && guard++ < 6) {
           final m = c.view.legal.first;
@@ -594,6 +614,7 @@ void main() {
     await t.pumpWidget(host(const DiscsScreen(need: 1, myName: 'Haedir', myAvatar: '', botName: 'Pro Bot')));
     await run(t, 300);
     await shoot(t, 'marboot_start');
+    await smooth(t, 'dice');
     // let both sides throw a few times
     for (var i = 0; i < 6; i++) {
       final cup = find.byType(ThrowButton);
@@ -601,6 +622,7 @@ void main() {
       await t.tap(cup, warnIfMissed: false);
       await run(t, 300);
       if (i == 0) await shoot(t, 'marboot_shake');
+      if (i == 0) await smooth(t, 'dice_throw');
       await run(t, 4500);
       if (i == 0) await shoot(t, 'marboot_result');
     }
@@ -616,6 +638,7 @@ void main() {
     await t.pumpWidget(host(CardsTableScreen(controller: c)));
     await run(t, 3000);
     await shoot(t, 'cards_konkan');
+    await smooth(t, 'cards');
     await t.pumpWidget(const SizedBox());
     await run(t, 2000);
     c.dispose();
@@ -628,6 +651,7 @@ void main() {
     await t.pumpWidget(host(DominoTableScreen(controller: c)));
     await run(t, 2500);
     await shoot(t, 'domino_landscape');
+    await smooth(t, 'domino');
     await t.pumpWidget(const SizedBox());
     await run(t, 2000);
     c.dispose();

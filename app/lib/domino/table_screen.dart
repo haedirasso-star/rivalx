@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../widgets/baked.dart';
 import '../widgets/game_audio.dart';
 import '../widgets/table_kit.dart';
 import '../core/i18n.dart';
@@ -333,7 +334,7 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
 class _Felt extends StatelessWidget {
   const _Felt();
   @override
-  Widget build(BuildContext context) => const RepaintBoundary(child: CustomPaint(painter: _FeltPainter()));
+  Widget build(BuildContext context) => const RepaintBoundary(child: BakedPaint(id: 'domino_felt', painter: _FeltPainter(), sharp: 2));
 }
 
 class _FeltPainter extends CustomPainter {
@@ -672,7 +673,7 @@ class _Board extends StatelessWidget {
               child: DragTarget<Tile>(
                 onWillAcceptWithDetails: (d) => view.legal.any((m) => m.tile == d.data && m.side == side),
                 onAcceptWithDetails: (d) => onDrop(d.data, side),
-                builder: (_, cand, __) => _DropTarget(onTap: () => onSide(side), label: side == 'L' ? view.ends[0] : view.ends[1], hot: cand.isNotEmpty),
+                builder: (_, cand, __) => RepaintBoundary(child: _DropTarget(onTap: () => onSide(side), label: side == 'L' ? view.ends[0] : view.ends[1], hot: cand.isNotEmpty)),
               ),
             ),
         if (view.myTurn && view.canDraw)
@@ -683,14 +684,14 @@ class _Board extends StatelessWidget {
             child: Center(
               child: GestureDetector(
                 onTap: onDraw,
-                child: _DrawPrompt(text: context.s.t('dom_must_draw')),
+                child: RepaintBoundary(child: _DrawPrompt(text: context.s.t('dom_must_draw'))),
               ),
             ),
           ),
         PositionedDirectional(
           start: 14,
           bottom: 10,
-          child: _Boneyard(count: view.boneyard, active: view.myTurn && view.canDraw, onTap: onDraw),
+          child: RepaintBoundary(child: _Boneyard(count: view.boneyard, active: view.myTurn && view.canDraw, onTap: onDraw)),
         ),
       ]);
     });

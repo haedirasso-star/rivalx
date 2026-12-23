@@ -1,0 +1,73 @@
+name: Web app (iPhone)
+# Builds the same app for the browser (added to the iPhone's home screen from Safari), opens it
+# in WebKit at an iPhone's size against the real server as a visitor, and keeps pictures of it.
+# On main the result goes to the release "web-app"; pages.yml serves it at /rivalx/app/.
+on:
+  push:
+    paths: ["app/**", ".github/workflows/web.yml"]
+  workflow_dispatch:
+  # newly promoted teams and leagues bring new badges
+  schedule:
+    - cron: "23 2 * * 1"
+permissions:
+  contents: write
+concurrency:
+  group: web-app-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build
+        working-directory: app
+        env:
+          RX_KEY: ${{ secrets.RX_SERVER_KEY || 'rvx_688211901afc60456103ad4dea834506' }}
+        run: |
+          flutter create . --org app.rivalx --project-name rivalx --platforms web >/dev/null
+          rm -f test/widget_test.dart
+          rm -rf web/icons && mkdir web/icons
+          cp web_shell/* web/ && cp branding/web/Icon-*.png web/icons/ && cp branding/web/favicon.png web/
+          cp branding/ios/Icon-App-60x60@3x.png web/icons/apple-180.png
+          flutter pub get
+          flutter build web --release --no-web-resources-cdn --pwa-strategy=none --base-href /rivalx/app/ \
+            --dart-define=RX_HOST=rivalx-server.onrender.com --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY="$RX_KEY"
+          sed -i "s/__VERSION__/${GITHUB_SHA::10}/" build/web/sw.js
+          rm -f build/web/flutter_service_worker.js
+          node tool/feed_logos.mjs build/web
+          du -sh build/web; ls -l build/web
+      - name: May the browser read the football feed?
+        run: |
+          for u in https://cdn.totv.app/matches.json https://cdn.totv.app/logos/t10000362.png https://cdn.totv.app/live/live.json https://cdn.totv.app/tlive/main/live.m3u8 https://haedirasso-star.github.io/rivalx/content/avatars/fox.png https://raw.githubusercontent.com/haedirasso-star/rivalx/config/app.json; do
+            echo "$u"; curl -s -m 20 -A "Mozilla/5.0" -H "Origin: https://haedirasso-star.github.io" -o /dev/null -D - "$u" | grep -iE "^HTTP|access-control-allow-origin" || true
+          done
+      - name: Open it like an iPhone (WebKit)
+        env:
+          TABLE: ${{ contains(github.event.head_commit.message, '[table]') && '1' || '' }}
+          RX_KEY: ${{ secrets.RX_SERVER_KEY || 'rvx_688211901afc60456103ad4dea834506' }}
+        run: |
+          mkdir -p /tmp/www/rivalx /tmp/shots && cp -r app/build/web /tmp/www/rivalx/app
+          (cd /tmp/www && python3 -m http.server 8080 >/dev/null 2>&1 &)
+          mkdir -p /tmp/pw && cp app/tool/web_look.mjs /tmp/pw/ && cd /tmp/pw && npm init -y >/dev/null && npm i playwright >/dev/null
+          npx playwright install --with-deps webkit >/dev/null
+          node web_look.mjs
+      - name: Keep the pictures (branch screens-web)
+        if: always()
+        run: |
+          cd /tmp/shots && git init -q -b screens-web
+          git config user.name "rivalx-bot"; git config user.email "bot@users.noreply.github.com"
+          echo "Web app from ${GITHUB_SHA}" > README.md; git add -A; git commit -qm "Web app ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" screens-web
+      - name: Hand it to the site
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd app/build/web && zip -qr /tmp/web-app.zip .)
+          gh release view web-app -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create web-app -R "$GITHUB_REPOSITORY" --title "Web app (iPhone)" --notes "Built by web.yml, served at /rivalx/app/." --prerelease
+          gh release upload web-app /tmp/web-app.zip -R "$GITHUB_REPOSITORY" --clobber

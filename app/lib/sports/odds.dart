@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'live_odds.dart';
 import 'sports_data.dart';
 
 /// Indicative football prices before kick-off, worked out in the app (no betting company).
@@ -74,6 +75,13 @@ class MatchOdds {
   static final _cache = <String, MatchOdds>{};
 
   static MatchOdds of(Match m, Map<String, dynamic>? std) {
+    final real = LiveOdds.instance.strength(m.id);
+    if (real != null) {
+      return MatchOdds._([
+        for (final k in buildMarkets(real.$1, real.$2))
+          Market(k.id, k.group, k.cols, [for (final p in k.picks) Pick(p.ar, p.en, p.chance, LiveOdds.instance.price(m.id, k.id, p.en))]),
+      ]);
+    }
     final (lh, la) = strength(m, std);
     final key = '${lh.toStringAsFixed(3)}/${la.toStringAsFixed(3)}';
     if (_cache.length > 200) _cache.clear();
@@ -86,6 +94,9 @@ class MatchOdds {
   }
 
   static String fmt(double v) => v >= 10 ? v.toStringAsFixed(1) : v.toStringAsFixed(v >= 3 ? 2 : 3);
+
+  /// A price that is already final (the server's or the bookmaker's): not one digit is lost.
+  static String exact(double v) => double.parse(fmt(v)) == v ? fmt(v) : '$v';
 
   static List<Market> buildMarkets(double lh, double la) {
     // every score by halves, with its chance
@@ -294,10 +305,12 @@ class _S {
 
 /// One outcome of a market.
 class Pick {
-  const Pick(this.ar, this.en, this.chance);
+  const Pick(this.ar, this.en, this.chance, [this.real]);
   final String ar, en;
   final double chance;
-  double get price => MatchOdds.price(chance);
+  final double? real; // the bookmaker's own price, when the server has it
+  double get price => real ?? MatchOdds.price(chance);
+  String get text => real != null ? MatchOdds.exact(real!) : MatchOdds.fmt(price);
   String label(bool isAr) => isAr ? ar : en;
 }
 

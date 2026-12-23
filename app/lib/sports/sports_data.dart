@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+import '../core/net/net.dart';
 
 /// Football data from the same feed the TOTV app uses (cdn.totv.app): today's and the coming
 /// days' matches, each match's events, line-ups and statistics, and league tables.
@@ -15,26 +18,24 @@ class SportsData {
   static Map<String, dynamic>? _cache;
   static DateTime _at = DateTime(2000);
 
+  /// In a browser the feed is read through the game server (set by the app).
+  static Future<dynamic> Function(String path)? relay;
+
   static String url(String? p) {
     if (p == null || p.isEmpty) return '';
     if (p.startsWith('http')) return p;
-    return '$cdn/${p.replaceFirst(RegExp(r'^/+'), '')}';
+    final path = p.replaceFirst(RegExp(r'^/+'), '');
+    // the web app keeps the badges beside itself (tool/feed_logos.mjs)
+    return kIsWeb ? '${Uri.base.resolve('feed/$path')}' : '$cdn/$path';
   }
 
   static Future<dynamic> _json(String path, {int bustMin = 1}) async {
+    final through = relay;
+    if (through != null) return through(path);
     final b = DateTime.now().millisecondsSinceEpoch ~/ (bustMin * 60000);
-    final http = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-    try {
-      final req = await http.getUrl(Uri.parse('$cdn/$path?b=$b'));
-      final res = await req.close().timeout(const Duration(seconds: 10));
-      if (res.statusCode != 200) {
-        await res.drain<void>();
-        throw HttpException('HTTP ${res.statusCode}');
-      }
-      return jsonDecode(await res.transform(utf8.decoder).join());
-    } finally {
-      http.close(force: true);
-    }
+    final res = await netSend('GET', Uri.parse('$cdn/$path?b=$b'), wait: const Duration(seconds: 10));
+    if (res.status != 200) throw NetDown('HTTP ${res.status}');
+    return jsonDecode(res.body);
   }
 
   /// All matches (a few days around today) and the leagues. Kept for a minute.

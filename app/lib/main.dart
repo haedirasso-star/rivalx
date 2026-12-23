@@ -1,12 +1,15 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app_state.dart';
+import 'core/browser.dart';
 import 'core/firebase.dart';
 import 'core/i18n.dart';
 import 'core/theme.dart';
 import 'screens/splash_screen.dart';
+import 'sports/sports_data.dart';
 import 'sports/sports_screen.dart';
 
 /// Lets goal alerts show a banner on whatever page is open.
@@ -16,6 +19,7 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final state = AppState();
+  if (kIsWeb) SportsData.relay = (path) async => (await state.rpc('feed_get', {'path': path}))['d'];
   GoalAlerts.init(rxMessenger);
   // a phone notification that arrives while the app is open shows as a banner
   RxFirebase.foreground.stream.listen((m) {
@@ -28,6 +32,7 @@ void main() {
     ));
   });
   runApp(AppScope(state: state, child: const RivalXApp()));
+  if (kIsWeb) WidgetsBinding.instance.addPostFrameCallback((_) => browserReady());
 }
 
 class RivalXApp extends StatefulWidget {

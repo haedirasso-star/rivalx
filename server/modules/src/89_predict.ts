@@ -46,8 +46,8 @@ function prPointsWrite(userId: string, points: number, day: number, version: str
 }
 
 // The football feed, kept for a short while so a busy evening asks for it once a minute.
-function prFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, path: string, keepSec: number, trim: (d: any) => any): any {
-  var key = path.replace(/\W/g, '_');
+function prFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, path: string, keepSec: number, trim: (d: any) => any, as?: string): any {
+  var key = (as || '') + path.replace(/\W/g, '_');
   var had = nk.storageRead([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER }]);
   if (had.length && Date.now() - Number(had[0].value['at']) < keepSec * 1000) return had[0].value['d'];
   var env = ctx.env || {};
@@ -64,19 +64,43 @@ function prFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, path: string, keep
   return had.length ? had[0].value['d'] : null;
 }
 
-function prMatch(ctx: nkruntime.Context, nk: nkruntime.Nakama, id: string): any {
+// The football pages of the web app: a browser may not read the feed itself, so it comes
+// through here. Only these four kinds of page, kept for a moment for everybody.
+function rpcFeedGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  rxRequireUser(ctx);
+  var path = String(rxParse(payload).path || '');
+  var keep = path === 'matches.json' ? 60 : path === 'live/live.json' ? 10 : /^m\/\d{1,12}\.json$/.test(path) ? 20 : /^standings\/\d{1,6}\.json$/.test(path) ? 600 : 0;
+  if (!keep) throw rxError(ERR.INVALID, 'no such page');
+  var d = prFeed(ctx, nk, path, keep, function (x) { return x; }, 'raw_');
+  if (!d) throw rxError(ERR.NOT_FOUND, 'not found');
+  return JSON.stringify({ d: d });
+}
+
+function prMatches(ctx: nkruntime.Context, nk: nkruntime.Nakama): any[] {
   var list = prFeed(ctx, nk, 'matches.json', 60, function (d) {
     return (d.matches || []).map(function (m: any) {
-      return { id: String(m.id), lg: String(m.lg), ts: Number(m.ts) || 0, st: String(m.st || ''), h: { id: String(m.h.id || ''), n: m.h.ar || m.h.n || '' }, a: { id: String(m.a.id || ''), n: m.a.ar || m.a.n || '' } };
+      return { id: String(m.id), lg: String(m.lg), ts: Number(m.ts) || 0, st: String(m.st || ''), h: { id: String(m.h.id || ''), n: m.h.ar || m.h.n || '', e: m.h.n || '' }, a: { id: String(m.a.id || ''), n: m.a.ar || m.a.n || '', e: m.a.n || '' } };
     });
   });
   if (!list) throw rxError(ERR.INTERNAL, 'matches are not available now');
+  return list;
+}
+
+function prMatch(ctx: nkruntime.Context, nk: nkruntime.Nakama, id: string): any {
+  var list = prMatches(ctx, nk);
   for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
   throw rxError(ERR.NOT_FOUND, 'match not found');
 }
 
 function prPriceNow(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any, market: string, pick: string): number {
   if (!/^\w+$/.test(m.lg)) throw rxError(ERR.INVALID, 'bad league');
+  var real = roOn(ctx) ? roMatch(ctx, nk, m, roLeagues(prMatches(ctx, nk)).length) : null;
+  if (real) {
+    var exact = real.x[market] && real.x[market][pick];
+    var fitted = omPrice(omChance(market, pick, real.s[0], real.s[1]));
+    if (exact || fitted) return exact || fitted;
+    throw rxError(ERR.INVALID, 'no such pick');
+  }
   var std = prFeed(ctx, nk, 'standings/' + m.lg + '.json', 1800, function (d) {
     return { groups: (d.groups || []).map(function (g: any) {
       return { rows: (g.rows || []).map(function (r: any) { return { id: r.id, p: r.p, gf: r.gf, ga: r.ga, gd: r.gd, pts: r.pts }; }) };

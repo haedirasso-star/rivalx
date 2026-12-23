@@ -15,6 +15,9 @@ class Strings {
 
   static const _all = <String, Map<String, String>>{
     'ar': {
+      'robot_tap': 'اضغط هنا للتأكد أنك لست روبوتاً',
+      'robot_ok': 'تم التحقق',
+      'odds_real': 'النتيجة ومجموع الأهداف بسعر 1xBet، وباقي الأسواق محسوبة منها. آخر تحديث',
       'pd_free': 'نقاط مجانية',
       'pd_if_changes': 'إذا تغيّر السعر',
       'pd_asks': 'نسألك قبل التأكيد',
@@ -823,6 +826,9 @@ class Strings {
       'r_correction': 'تصحيح',
     },
     'en': {
+      'robot_tap': 'Tap to show you are not a robot',
+      'robot_ok': 'Checked',
+      'odds_real': "Result and total goals at 1xBet's price; the other markets are worked out from them. Updated",
       'pd_free': 'Free points',
       'pd_if_changes': 'If the price changes',
       'pd_asks': 'We ask you first',

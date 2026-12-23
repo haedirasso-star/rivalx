@@ -7,7 +7,7 @@ on:
     paths: ["site/**", ".github/workflows/pages.yml"]
   # after every Android build, so the download page always carries the newest APK
   workflow_run:
-    workflows: ["Build Android app", "Web preview (games)"]
+    workflows: ["Build Android app", "Web preview (games)", "Web app (iPhone)"]
     types: [completed]
   workflow_dispatch:
 
@@ -41,6 +41,15 @@ jobs:
               echo "::warning::no $g preview yet"
             fi
           done
+      - name: The web app for iPhone (site/app/)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download web-app -R "$GITHUB_REPOSITORY" -p web-app.zip -D /tmp --clobber; then
+            mkdir -p site/app && unzip -qo /tmp/web-app.zip -d site/app
+          else
+            echo "::warning::no web app yet"
+          fi
       - name: Push site/ to gh-pages
         run: |
           cd site

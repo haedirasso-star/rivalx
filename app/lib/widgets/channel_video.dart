@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import 'clip_store.dart';
 
 /// The channel's own video, set in the dashboard: it plays while nothing is on air. An uploaded
 /// file is fetched once in small parts and kept on the phone, so it starts at once afterwards.
@@ -20,8 +20,8 @@ class ChannelVideo extends ChangeNotifier {
   String title = '';
   String url = '';
 
-  /// The file, once it is on the phone.
-  File? file;
+  /// Where the file is, once it is on the phone.
+  String? file;
 
   /// 0..1 while the file is coming.
   double progress = 0;
@@ -34,7 +34,7 @@ class ChannelVideo extends ChangeNotifier {
   VideoPlayerController player() {
     final options = VideoPlayerOptions(mixWithOthers: true);
     final f = file;
-    return f != null ? VideoPlayerController.file(f, videoPlayerOptions: options) : VideoPlayerController.networkUrl(Uri.parse(url), videoPlayerOptions: options);
+    return f != null ? clipPlayer(f, options) : VideoPlayerController.networkUrl(Uri.parse(url), videoPlayerOptions: options);
   }
 
   /// Asks what the channel plays; brings the file when it is new.
@@ -63,33 +63,15 @@ class ChannelVideo extends ChangeNotifier {
 
   Future<void> _fetch(AppState app, String id, int parts) async {
     if (!RegExp(r'^[a-z0-9]{8,24}$').hasMatch(id) || parts < 1) return;
-    final dir = Directory('${Directory.systemTemp.path}/rx_channel');
-    await dir.create(recursive: true);
-    final done = File('${dir.path}/$id.mp4');
-    if (!await done.exists()) {
-      // older videos and unfinished files are not needed any more
-      await for (final f in dir.list()) {
-        await f.delete(recursive: true).catchError((_) => f);
-      }
-      final part = File('${dir.path}/$id.part');
-      final out = part.openWrite();
-      try {
-        const together = 3;
-        for (var n = 0; n < parts; n += together) {
-          final got = await Future.wait([
-            for (var i = n; i < parts && i < n + together; i++) app.rpc('channel_part', {'id': id, 'n': i}),
-          ]);
-          for (final g in got) {
-            out.add(base64Decode('${g['d']}'));
-          }
-          progress = (n + got.length) / parts;
-          notifyListeners();
-        }
-      } finally {
-        await out.close();
-      }
-      await part.rename(done.path);
-    }
+    final done = await clipKeep(id, parts, (n) async {
+      const together = 3;
+      final got = await Future.wait([
+        for (var i = n; i < parts && i < n + together; i++) app.rpc('channel_part', {'id': id, 'n': i}),
+      ]);
+      progress = (n + got.length) / parts;
+      notifyListeners();
+      return [for (final g in got) base64Decode('${g['d']}')];
+    });
     if (_id == id) {
       file = done;
       progress = 1;
@@ -312,7 +294,7 @@ class _ChannelVideoCardState extends State<ChannelVideoCard> {
           aspectRatio: 16 / 9,
           child: Stack(fit: StackFit.expand, children: [
             Image.asset('assets/home/stadium.jpg', fit: BoxFit.cover),
-            if (v.ready) ChannelPreview(key: ValueKey(v.file?.path ?? v.url), paused: _full),
+            if (v.ready) ChannelPreview(key: ValueKey(v.file ?? v.url), paused: _full),
             const DecoratedBox(
               decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0, .35, .6, 1], colors: [Color(0x80000000), Color(0x00000000), Color(0x00000000), Color(0xCC000000)])),
             ),

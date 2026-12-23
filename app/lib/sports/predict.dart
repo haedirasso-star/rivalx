@@ -33,7 +33,7 @@ class _PredictSheetState extends State<PredictSheet> {
   bool _changed = false; // the price moved since it was shown: ask again
   bool _open = true;
   String? _error;
-  late double _price = double.parse(MatchOdds.fmt(widget.pick.price));
+  late double _price = double.parse(widget.pick.text);
 
   Points get _pts => Points.instance;
   int get _n => int.tryParse(_amount.text) ?? 0;
@@ -187,7 +187,7 @@ class _PredictSheetState extends State<PredictSheet> {
                   Text(widget.market.title(s.isAr), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(13.5, color: const Color(0xCCFFFFFF))),
                 ]),
               ),
-              Text(MatchOdds.fmt(_price), key: const ValueKey('pd_price'), style: _m(22, color: Colors.white)),
+              Text(MatchOdds.exact(_price), key: const ValueKey('pd_price'), style: _m(22, color: Colors.white)),
             ]),
           ),
           const SizedBox(height: 10),
@@ -440,7 +440,7 @@ class PredictionRow extends StatelessWidget {
             const SizedBox(height: 2),
             Text('${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${p['pick']}', s.isAr)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(13.5)),
             const SizedBox(height: 2),
-            Text('${at.day}/${at.month}  ${_hhmm(at)}  ·  ${MatchOdds.fmt((p['price'] as num? ?? 0).toDouble())}', style: _b(12.5, color: _muted)),
+            Text('${at.day}/${at.month}  ${_hhmm(at)}  ·  ${MatchOdds.exact((p['price'] as num? ?? 0).toDouble())}', style: _b(12.5, color: _muted)),
           ]),
         ),
         const SizedBox(width: 10),

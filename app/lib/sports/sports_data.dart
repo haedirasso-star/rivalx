@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import '../core/net/net.dart';
 
 /// Football data from the same feed the TOTV app uses (cdn.totv.app): today's and the coming
@@ -22,7 +24,9 @@ class SportsData {
   static String url(String? p) {
     if (p == null || p.isEmpty) return '';
     if (p.startsWith('http')) return p;
-    return '$cdn/${p.replaceFirst(RegExp(r'^/+'), '')}';
+    final path = p.replaceFirst(RegExp(r'^/+'), '');
+    // the web app keeps the badges beside itself (tool/feed_logos.mjs)
+    return kIsWeb ? '${Uri.base.resolve('feed/$path')}' : '$cdn/$path';
   }
 
   static Future<dynamic> _json(String path, {int bustMin = 1}) async {

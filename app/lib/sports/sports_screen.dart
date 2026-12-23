@@ -358,7 +358,7 @@ class _LeagueHead extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(RxSpace.l, 6, RxSpace.l, 6),
       child: Row(children: [
-        if ('${league['logo'] ?? ''}'.isNotEmpty) Image.network(SportsData.url('${league['logo']}'), webHtmlElementStrategy: WebHtmlElementStrategy.fallback, width: 22, height: 22, errorBuilder: (_, __, ___) => const SizedBox(width: 22)),
+        if ('${league['logo'] ?? ''}'.isNotEmpty) Image.network(SportsData.url('${league['logo']}'), width: 22, height: 22, errorBuilder: (_, __, ___) => const SizedBox(width: 22)),
         const SizedBox(width: 8),
         Expanded(child: Text('${league['ar'] ?? ''}', style: _disp(16))),
         TextButton(onPressed: onTable, child: Text(context.s.t('sp_table'), style: _b(13, color: _blue, weight: FontWeight.w800))),
@@ -533,7 +533,7 @@ class _Logo extends StatelessWidget {
     final u = SportsData.url('${path ?? ''}');
     final none = Icon(Icons.shield_rounded, size: size, color: const Color(0xFF7A828C));
     if (u.isEmpty) return none;
-    return Image.network(u, webHtmlElementStrategy: WebHtmlElementStrategy.fallback, width: size, height: size, fit: BoxFit.contain, errorBuilder: (_, __, ___) => none);
+    return Image.network(u, width: size, height: size, fit: BoxFit.contain, errorBuilder: (_, __, ___) => none);
   }
 }
 
@@ -948,7 +948,7 @@ class _Player extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white, border: Border.all(color: Colors.white, width: 1.5)),
             child: pid != null
-                ? Image.network('${SportsData.cdn}/p/$pid.webp', webHtmlElementStrategy: WebHtmlElementStrategy.fallback, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _No(p['no']))
+                ? Image.network('${SportsData.cdn}/p/$pid.webp', fit: BoxFit.cover, errorBuilder: (_, __, ___) => _No(p['no']))
                 : _No(p['no']),
           ),
           if (p['out'] == true) const Positioned(right: -4, top: -4, child: Icon(Icons.arrow_downward_rounded, size: 13, color: Color(0xFFFF6B6B))),

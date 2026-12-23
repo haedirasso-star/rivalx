@@ -378,7 +378,6 @@ class NetImage extends StatelessWidget {
     if (url.isEmpty) return empty;
     return Image.network(
       RemoteConfig.mediaUrl(url),
-      webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
       fit: fit,
       errorBuilder: (_, __, ___) => empty,
       frameBuilder: (_, child, frame, sync) => sync

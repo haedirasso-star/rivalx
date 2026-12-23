@@ -6,6 +6,9 @@ on:
   push:
     paths: ["app/**", ".github/workflows/web.yml"]
   workflow_dispatch:
+  # newly promoted teams and leagues bring new badges
+  schedule:
+    - cron: "23 2 * * 1"
 permissions:
   contents: write
 concurrency:
@@ -36,6 +39,7 @@ jobs:
             --dart-define=RX_HOST=rivalx-server.onrender.com --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY="$RX_KEY"
           sed -i "s/__VERSION__/${GITHUB_SHA::10}/" build/web/sw.js
           rm -f build/web/flutter_service_worker.js
+          node tool/feed_logos.mjs build/web
           du -sh build/web; ls -l build/web
       - name: May the browser read the football feed?
         run: |

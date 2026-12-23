@@ -9,14 +9,17 @@
 
 var VOICE_OP = 90;
 
-function rxVoiceRelay(nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, m: nkruntime.MatchMessage): void {
+function rxVoiceRelay(nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, m: nkruntime.MatchMessage, players: { [userId: string]: nkruntime.Presence }): void {
   var raw = nk.binaryToString(m.data);
   if (raw.length > 16000) return; // call setup is a few kilobytes
   var body = rxParse(raw);
   var t = String(body.t || '');
   if (t !== 'hello' && t !== 'offer' && t !== 'answer' && t !== 'ice') return;
   body.from = m.sender.userId; // a player cannot pretend to be someone else
-  dispatcher.broadcastMessage(VOICE_OP, JSON.stringify(body), null, m.sender);
+  // only to the other players: the setup holds network addresses, which watchers must not see
+  var to: nkruntime.Presence[] = [];
+  for (var id in players) if (id !== m.sender.userId) to.push(players[id]);
+  if (to.length) dispatcher.broadcastMessage(VOICE_OP, JSON.stringify(body), to, m.sender);
 }
 
 function rpcVoiceIce(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {

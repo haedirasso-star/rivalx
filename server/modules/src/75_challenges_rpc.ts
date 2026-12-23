@@ -45,6 +45,7 @@ function chSettleAtomic(nk: nkruntime.Nakama, logger: nkruntime.Logger, ch: Chal
 // so a challenge can never be paid twice.
 function chApply(nk: nkruntime.Nakama, logger: nkruntime.Logger, ch: Challenge, version: string): Challenge {
   var d = challengeEvaluate(ch, Date.now());
+  if (d.action === 'none' && chOrphan(nk, ch)) d = { action: 'void', winnerId: '', by: 'server:match_lost' };
   if (d.action === 'none') return ch;
   if (d.action === 'dispute') {
     ch.status = 'disputed';
@@ -130,11 +131,13 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES) throw rxError(ERR.PERMISSION, 'trust score too low');
 
   var open = 0;
-  var list = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100);
-  var objs = list.objects || [];
-  for (var i = 0; i < objs.length; i++) {
-    var c = objs[i].value as Challenge;
-    if (c.creatorId === userId && (c.status === 'open' || c.status === 'live')) open++;
+  var mineNow = chFind(nk, "value->>'creatorId' = $1 AND value->>'status' IN ('open', 'live')", [userId], 10);
+  for (var i = 0; i < mineNow.length; i++) {
+    var c = mineNow[i].ch;
+    try {
+      c = chApply(nk, logger, c, mineNow[i].version);
+    } catch (e) {}
+    if (c.status === 'open' || c.status === 'live') open++;
   }
   if (open >= 3) throw rxError(ERR.FAILED_PRECONDITION, 'you already have 3 active challenges');
 
@@ -193,10 +196,14 @@ function rpcChallengeList(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
   var filter = String(req.filter || 'open'); // open | mine
   var game = String(req.game || '');
   var out: any[] = [];
-  var list = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100);
-  var objs = list.objects || [];
+  var objs =
+    filter === 'open'
+      ? chFind(nk, "value->>'status' = 'open'", [], 100)
+      : filter === 'mine'
+        ? chFind(nk, "value->>'creatorId' = $1 OR value->>'opponentId' = $1 OR (value->>'inviteId' = $1 AND value->>'status' = 'open')", [userId], 100)
+        : chFind(nk, 'true', [], 100);
   for (var i = 0; i < objs.length; i++) {
-    var ch = objs[i].value as Challenge;
+    var ch = objs[i].ch;
     try {
       ch = chApply(nk, logger, ch, objs[i].version);
     } catch (e) {}
@@ -311,11 +318,11 @@ function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   var mode = picked.mode ? String(picked.mode.id) : '';
   var exactOnly = req.exact === true;
   var far: Challenge[] = []; // any other dinar amount: real people come first, at the lower amount
-  var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+  var objs = chFind(nk, "value->>'status' = 'open' AND value->>'game' = $1", [game], 300);
   var exact: Challenge[] = [];
   var near: Challenge[] = [];
   for (var i = 0; i < objs.length; i++) {
-    var c = objs[i].value as Challenge;
+    var c = objs[i].ch;
     if (c.status !== 'open' || c.game !== game || (c.mode || '') !== mode) continue;
     if (c.inviteId && c.inviteId !== userId) continue; // private match for someone else
     if (c.creatorId === userId) {
@@ -406,9 +413,9 @@ function rpcAdminDisputes(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
   var userId = rxRequireUser(ctx);
   if (!rxIsAdmin(ctx, nk, userId)) throw rxError(ERR.PERMISSION, 'referees only');
   var out: any[] = [];
-  var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+  var objs = chFind(nk, "value->>'status' = 'disputed'", [], 200);
   for (var i = 0; i < objs.length; i++) {
-    var ch = objs[i].value as Challenge;
+    var ch = objs[i].ch;
     if (ch.status === 'disputed') out.push(chView(ch, userId, true));
   }
   return JSON.stringify({ challenges: out });

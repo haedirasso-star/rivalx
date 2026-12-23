@@ -151,7 +151,7 @@ class NakamaSocket {
       queryParameters: {'lang': 'en', 'status': 'true', 'token': s.token},
     );
     final ws = await WebSocket.connect(url.toString()).timeout(const Duration(seconds: 10));
-    ws.pingInterval = const Duration(seconds: 15);
+    ws.pingInterval = const Duration(seconds: 6);
     return NakamaSocket._(ws);
   }
 
@@ -203,6 +203,7 @@ class NakamaSocket {
   }
 
   void _onDone() {
+    if (!isOpen) return;
     isOpen = false;
     for (final c in _pending.values) {
       c.completeError(NakamaException(14, 'disconnected'));
@@ -211,12 +212,26 @@ class NakamaSocket {
     _closed.add(null);
   }
 
-  Future<Map<String, dynamic>> _send(Map<String, dynamic> body) {
+  /// Does the server still answer on this line?
+  Future<bool> alive() async {
+    try {
+      await _send({'ping': {}}).timeout(const Duration(seconds: 4));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<Map<String, dynamic>> _send(Map<String, dynamic> body) async {
     final id = '${++_cid}';
     final c = Completer<Map<String, dynamic>>();
+    if (!isOpen) throw NakamaException(14, 'disconnected');
     _pending[id] = c;
     _ws.add(jsonEncode({'cid': id, ...body}));
-    return c.future.timeout(const Duration(seconds: 15));
+    return c.future.timeout(const Duration(seconds: 10), onTimeout: () {
+      _pending.remove(id);
+      throw NakamaException(14, 'no answer');
+    });
   }
 
   /// Queue for a match. Players are only paired with the same game and the same stake.
@@ -253,6 +268,7 @@ class NakamaSocket {
   }
 
   void sendMatchData(String matchId, int opCode, Map<String, dynamic> data) {
+    if (!isOpen) return;
     _ws.add(jsonEncode({
       'match_data_send': {
         'match_id': matchId,
@@ -263,8 +279,9 @@ class NakamaSocket {
   }
 
   Future<void> close() async {
-    isOpen = false;
+    _onDone();
     await _sub.cancel();
-    await _ws.close();
+    // a dead line never answers the goodbye: do not wait for it
+    unawaited(_ws.close().catchError((_) => null));
   }
 }

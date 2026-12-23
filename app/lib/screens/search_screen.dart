@@ -18,7 +18,14 @@ import 'challenge_screen.dart';
 Future<void> startChallenge(BuildContext context, {required String game, String? mode, required int stake}) async {
   final app = AppScope.read(context);
   LastGame.save(game, mode ?? '', stake);
-  final res = await app.rpc('challenge_quick', {'game': game, 'stake': stake, if (mode != null) 'mode': mode});
+  final Map<String, dynamic> res;
+  try {
+    res = await app.rpc('challenge_quick', {'game': game, 'stake': stake, if (mode != null) 'mode': mode});
+  } catch (_) {
+    // the answer may have been lost on the way after the search had started: find it again
+    unawaited(app.refreshActive());
+    rethrow;
+  }
   await app.refreshProfile();
   if (!context.mounted) return;
   final ch = (res['challenge'] as Map).cast<String, dynamic>();
@@ -180,9 +187,16 @@ class SearchScreen extends StatefulWidget {
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
-class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderStateMixin {
+class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _radar = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..repeat();
   Timer? _poll, _tick;
+  StreamSubscription? _notes;
+  int _misses = 0; // checks in a row without an answer
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _check();
+  }
   final _since = DateTime.now();
   bool _busy = false;
   bool _done = false;
@@ -192,6 +206,11 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // the server says at once when somebody joined; asking every few seconds is the spare way
+    _notes = AppScope.read(context).notifications.listen((n) {
+      if (n['code'] == 120) _check();
+    });
     _poll = Timer.periodic(const Duration(seconds: 3), (_) => _check());
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
@@ -229,6 +248,8 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _notes?.cancel();
     _poll?.cancel();
     _tick?.cancel();
     _radar.dispose();
@@ -239,7 +260,8 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     if (_done) return;
     try {
       final c = await AppScope.read(context).rpc('challenge_get', {'id': widget.id});
-      if (!mounted) return;
+      if (!mounted || _done) return;
+      _misses = 0;
       final status = c['status'];
       if (status == 'open') {
         setState(() {}); // refresh the timer
@@ -257,7 +279,9 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
       }
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ChallengeScreen(id: widget.id)));
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _misses++);
+    }
   }
 
   Future<void> _cancel() async {
@@ -317,7 +341,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                   ),
                 ),
                 const SizedBox(height: RxSpace.xl),
-                Text(s.t('searching'), textAlign: TextAlign.center, style: RxText.display(26)),
+                Text(s.t(_misses > 1 ? 'search_offline' : 'searching'), textAlign: TextAlign.center, style: RxText.display(26)),
                 const SizedBox(height: 8),
                 Text(g?.name(s.isAr) ?? '', textAlign: TextAlign.center, style: RxText.body(15, color: RxColors.muted)),
                 const SizedBox(height: RxSpace.l),
@@ -331,7 +355,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                   ],
                 ]),
                 const SizedBox(height: RxSpace.l),
-                Text(s.t('searching_sub'), textAlign: TextAlign.center, style: RxText.body(13, color: RxColors.muted)),
+                Text(s.t(_misses > 1 ? 'search_offline_sub' : 'searching_sub'), textAlign: TextAlign.center, style: RxText.body(13, color: RxColors.muted)),
                 // nobody yet in a dinar game: offer the platform's player, clearly named
                 if (widget.stake > 0 && _offer?['money'] == true && _gameHasBots && waited.inMilliseconds > _waitMs) ...[
                   const SizedBox(height: RxSpace.l),

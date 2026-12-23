@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../widgets/game_audio.dart';
+import '../widgets/table_kit.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
@@ -281,6 +282,13 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     _scheduleBot();
   }
 
+  /// A game on the server is never left by a stray tap.
+  Future<void> _back() async {
+    final link = widget.online?.link;
+    if (link != null && _over == null && !await askToLeave(context, link)) return;
+    if (mounted) Navigator.of(context).pop();
+  }
+
   void _rules() {
     final s = context.s;
     showModalBottomSheet<void>(
@@ -310,7 +318,12 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   Widget build(BuildContext context) {
     final s = context.s;
     final myTurn = _e.phase == 'roll' && _e.turn == 0 && !_busy && !_waitingThrow && (!_online || _started);
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (did, _) {
+        if (!did) _back();
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFF0B0806),
       body: Stack(children: [
         // a warm lamp over the table in a dark room
@@ -322,9 +335,10 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
         SafeArea(
           child: LayoutBuilder(builder: (context, outer) {
             final top = Row(children: [
-              IconButton(onPressed: () => Navigator.of(context).pop(), icon: const BackButtonIcon(), color: RxDark.bone),
+              IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxDark.bone),
               Expanded(child: Text(s.t('game_discs3'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.display(18))),
-              const GameAudioBar(),
+              GameAudioBar(link: widget.online?.link),
+              if (_online) ...[const SizedBox(width: 6), MicButton(link: widget.online!.link, size: 38)],
               const SizedBox(width: 8),
               if (_need > 1) Directionality(textDirection: TextDirection.ltr, child: Text('${_e.wins[0]} - ${_e.wins[1]}', style: RxTextDark.score(16))),
               const SizedBox(width: 10),
@@ -388,7 +402,8 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
         // online the server starts the next round by itself after a few seconds
         if (!_busy && _e.phase == 'round_over')
           Positioned.fill(child: _Overlay(won: _e.roundWinner == 0, title: _e.roundWinner == 0 ? s.t('cd_round_won') : s.t('cd_round_lost'), wins: _e.wins, button: _online ? null : s.t('cd_next_round'), onTap: _online ? null : _nextRound)),
-        if (_online && !_busy && _over != null && _e.phase != 'round_over')
+        if (_online && _over == null) Positioned.fill(child: TableWatch(link: widget.online!.link)),
+        if (_online && !_busy && _over != null && (_e.phase != 'round_over' || _over!['reason'] != 'finished'))
           Positioned.fill(
             child: Container(
               color: const Color(0xCC000000),
@@ -419,6 +434,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
             ),
           ),
       ]),
+      ),
     );
   }
 

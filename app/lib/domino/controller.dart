@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../core/app_state.dart';
+import '../core/match_link.dart';
 import '../core/nakama.dart';
 import 'engine.dart';
 
@@ -64,6 +65,9 @@ abstract class DominoController extends ChangeNotifier {
   void draw();
   void nextRound();
   Future<void> leave();
+
+  /// The line to the server (null when playing the computer).
+  MatchLink? get link => null;
 }
 
 /// You against the computer: free, no UT, three levels.
@@ -225,9 +229,8 @@ class OnlineDomino extends DominoController {
   OnlineDomino({required this.app, required this.matchId});
   final AppState app;
   final String matchId;
-  NakamaSocket? _sock;
-  StreamSubscription? _sub;
-  StreamSubscription? _closed;
+  @override
+  late final MatchLink link = MatchLink(app: app, matchId: matchId, onData: _onData, onGone: _onGone);
   DominoView? _view;
   List<String> _names = ['', ''];
   List<String> _avatars = ['', ''];
@@ -241,29 +244,22 @@ class OnlineDomino extends DominoController {
   String? _error;
   bool _disposed = false;
 
-  Future<void> connect() async {
-    try {
-      final s = await app.socket();
-      _sock = s;
-      _sub = s.onMatchData.listen(_onData);
-      _closed = s.onClosed.listen((_) => _reconnect());
-      await s.joinMatch(matchId);
-    } catch (e) {
-      _error = 'connection';
-      _notify();
-      Future.delayed(const Duration(seconds: 3), _reconnect);
-    }
-  }
+  void connect() => link.connect();
 
-  Future<void> _reconnect() async {
-    if (_disposed || _result != null) return;
-    await _sub?.cancel();
-    await _closed?.cancel();
-    await connect();
+  /// The game ended while this phone was away.
+  void _onGone(Map<String, dynamic> r) {
+    _result = DominoResult(
+      won: r['won'] as bool?,
+      reason: '${r['reason'] ?? ''}',
+      scores: const [0, 0],
+      prize: (r['prize'] as num?)?.toInt() ?? 0,
+      stake: (r['stake'] as num?)?.toInt() ?? 0,
+    );
+    app.refreshProfile();
+    _notify();
   }
 
   void _onData(MatchData d) {
-    if (d.matchId != matchId) return;
     switch (d.opCode) {
       case 21:
         final j = d.data;
@@ -344,25 +340,24 @@ class OnlineDomino extends DominoController {
   String? get error => _error;
 
   @override
-  void sendEmote(String id) => _sock?.sendMatchData(matchId, 26, {'id': id});
+  void sendEmote(String id) => link.send(26, {'id': id});
 
   @override
-  void play(Move m) => _sock?.sendMatchData(matchId, 22, m.toJson());
+  void play(Move m) => link.send(22, m.toJson());
   @override
-  void draw() => _sock?.sendMatchData(matchId, 23, const {});
+  void draw() => link.send(23, const {});
   @override
   void nextRound() {} // the server starts the next round by itself
 
   @override
   Future<void> leave() async {
-    await _sock?.leaveMatch(matchId);
+    await link.leave();
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _sub?.cancel();
-    _closed?.cancel();
+    link.dispose();
     super.dispose();
   }
 }

@@ -62,9 +62,9 @@ function rpcAdminLive(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
     if (who.length) {
       // the player's last games, when they are not playing now
       var recent: { [k: string]: any }[] = [];
-      var objs = nk.storageList(RX.SYSTEM_USER, CH_COLLECTION, 100).objects || [];
+      var objs = chFind(nk, "value->>'creatorId' = $1 OR value->>'opponentId' = $1", [who[0]], 100);
       for (var o = 0; o < objs.length; o++) {
-        var c = objs[o].value as Challenge;
+        var c = objs[o].ch;
         if (c.creatorId !== who[0] && c.opponentId !== who[0]) continue;
         recent.push({ id: c.id, game: c.game, stake: c.stake, status: c.status, winner: c.winnerId === who[0] ? 'me' : c.winnerId ? 'other' : '', vs: c.creatorId === who[0] ? c.opponentName || '' : c.creatorName || '', at: c.resolvedAt || c.acceptedAt || c.createdAt, matchId: c.matchId || '' });
       }

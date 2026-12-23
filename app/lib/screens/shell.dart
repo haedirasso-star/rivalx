@@ -8,6 +8,7 @@ import '../core/config.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../sports/sports_screen.dart';
+import '../widgets/active_game.dart';
 import '../widgets/guest_gate.dart';
 import '../widgets/look.dart';
 import 'arena_screen.dart';
@@ -26,7 +27,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int _index = 0;
-  StreamSubscription? _notes;
+  StreamSubscription? _notes, _down;
 
   @override
   void initState() {
@@ -35,36 +36,58 @@ class _ShellState extends State<Shell> {
     Future.microtask(() async {
       if (!mounted) return;
       final app = AppScope.read(context);
-      try {
-        final socket = await app.socket();
-        _notes = socket.onNotification.listen((n) {
-          if (!mounted) return;
-          if (n['code'] == 120) {
-            // the opponent joined a challenge this player was waiting on
-            HapticFeedback.heavyImpact();
-            final c = n['content'] as Map<String, dynamic>;
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${context.s.t('opponent_found')} ${c['opponent'] ?? ''}')));
-            app.refreshProfile();
-            return;
-          }
-          if (n['code'] != RxConfig.notifyCoins) return;
-          final c = n['content'] as Map<String, dynamic>;
-          HapticFeedback.heavyImpact();
-          final s = context.s;
-          final note = (c['note'] ?? '') as String;
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            duration: const Duration(seconds: 5),
-            content: Text('${s.t('you_received')} ${c['amount']} ${s.t('coins')}${note.isEmpty ? '' : ' · $note'}'),
-          ));
-          app.refreshProfile();
-        });
-      } catch (_) {}
+      _notes = app.notifications.listen(_note);
+      // the line stays open: after a drop it is opened again, slower and slower while offline
+      _down = app.socketDown.listen((_) => _keepOpen());
+      _keepOpen();
     });
+  }
+
+  bool _connecting = false;
+  Future<void> _keepOpen() async {
+    if (_connecting) return;
+    _connecting = true;
+    for (var wait = 2; mounted; wait = wait < 20 ? wait * 2 : 30) {
+      final app = AppScope.read(context);
+      if (app.session == null) break;
+      try {
+        await app.socket();
+        break;
+      } catch (_) {
+        await Future.delayed(Duration(seconds: wait));
+      }
+    }
+    _connecting = false;
+  }
+
+  void _note(Map<String, dynamic> n) {
+    if (!mounted) return;
+    final app = AppScope.read(context);
+    if (n['code'] == 120) {
+      // the opponent joined a challenge this player was waiting on
+      HapticFeedback.heavyImpact();
+      final c = n['content'] as Map<String, dynamic>;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${context.s.t('opponent_found')} ${c['opponent'] ?? ''}')));
+      app.refreshProfile();
+      app.refreshActive();
+      return;
+    }
+    if (n['code'] != RxConfig.notifyCoins) return;
+    final c = n['content'] as Map<String, dynamic>;
+    HapticFeedback.heavyImpact();
+    final s = context.s;
+    final note = (c['note'] ?? '') as String;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      duration: const Duration(seconds: 5),
+      content: Text('${s.t('you_received')} ${c['amount']} ${s.t('coins')}${note.isEmpty ? '' : ' · $note'}'),
+    ));
+    app.refreshProfile();
   }
 
   @override
   void dispose() {
     _notes?.cancel();
+    _down?.cancel();
     _pages.dispose();
     super.dispose();
   }
@@ -108,10 +131,13 @@ class _ShellState extends State<Shell> {
           HapticFeedback.selectionClick();
           setState(() => _index = i);
         },
-        children: [for (final p in pages) _KeepAlive(child: p)],
+        children: [
+          // a page that is not on screen stands still: no animations, no video
+          for (final (i, p) in pages.indexed) _KeepAlive(child: TickerMode(enabled: i == _index, child: p)),
+        ],
       ),
       ]),
-      bottomNavigationBar: _NavBar(index: _index, onTap: go),
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [if (!guest) const ActiveGameStrip(), _NavBar(index: _index, onTap: go)]),
       ),
     );
   }

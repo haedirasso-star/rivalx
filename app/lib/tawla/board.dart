@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -107,7 +108,7 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
   int? _from;
   Offset? _drag;
   late final AnimationController _slide = AnimationController(vsync: this, duration: const Duration(milliseconds: 360));
-  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
   _Flight? _flight;
   int _lastMoveNo = -1;
   bool _throwMine = true;
@@ -121,11 +122,19 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _lastMoveNo = widget.view.moveNo;
+    _syncPulse();
+  }
+
+  /// The pieces that can move glow while it is my move; otherwise nothing is redrawn at all.
+  void _syncPulse() {
+    if (_canMove == _pulse.isAnimating) return;
+    _canMove ? _pulse.repeat(reverse: true) : _pulse.value = 0;
   }
 
   @override
   void didUpdateWidget(TawlaBoard old) {
     super.didUpdateWidget(old);
+    _syncPulse();
     final v = widget.view;
     if (v.moveNo != _lastMoveNo) {
       _lastMoveNo = v.moveNo;
@@ -218,7 +227,8 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
           },
           child: Stack(children: [
             RepaintBoundary(child: CustomPaint(size: size, painter: _StaticBoard(g))),
-            AnimatedBuilder(
+            RepaintBoundary(
+              child: AnimatedBuilder(
               animation: Listenable.merge([_slide, _pulse]),
               builder: (_, __) => CustomPaint(
                 size: size,
@@ -235,8 +245,9 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
                   trail: List.of(_trail),
                 ),
               ),
+              ),
             ),
-            Positioned.fill(child: _dice(g)),
+            Positioned.fill(child: RepaintBoundary(child: _dice(g))),
           ]),
         );
       }),
@@ -648,7 +659,31 @@ class _PiecesPainter extends CustomPainter {
     }
   }
 
-  void _checker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, bool dim = false, double scale = 1, double shadowLift = 0}) {
+  /// A resting piece, painted once and kept as a picture: thirty of these on the board cost
+  /// no more than thirty small images.
+  static final Map<(int, bool, bool), ui.Image> _kept = {};
+  static const _dpr = 3.0;
+
+  ui.Image _picture(bool mine, bool dim) {
+    final key = ((g.checker * 4).round(), mine, dim);
+    final have = _kept[key];
+    if (have != null) return have;
+    if (_kept.length > 12) _kept.clear(); // the board changed size
+    final box = g.checker * 1.5;
+    final rec = ui.PictureRecorder();
+    final canvas = Canvas(rec)..scale(_dpr);
+    _checker(canvas, Offset(box / 2, box / 2), mine, dim: dim, fresh: true);
+    final px = (box * _dpr).ceil();
+    return _kept[key] = rec.endRecording().toImageSync(px, px);
+  }
+
+  void _checker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, bool dim = false, double scale = 1, double shadowLift = 0, bool fresh = false}) {
+    if (!fresh && !lit && !selected && scale == 1 && shadowLift == 0) {
+      final img = _picture(mine, dim);
+      final box = g.checker * 1.5;
+      canvas.drawImageRect(img, Rect.fromLTWH(0, 0, box * _dpr, box * _dpr), Rect.fromCenter(center: c, width: box, height: box), Paint()..filterQuality = FilterQuality.medium);
+      return;
+    }
     if (lit && !selected) scale *= 1.04 + pulse * 0.05;
     final r = g.checker / 2 * 0.97 * scale;
     if (lit) {

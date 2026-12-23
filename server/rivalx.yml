@@ -8,10 +8,12 @@ session:
 socket:
   max_message_size_bytes: 4096
   max_request_size_bytes: 393216
+  ping_period_ms: 8000            # a dead phone line is noticed within 15 s, so the game stops for it
+  pong_wait_ms: 15000
 runtime:
   js_entrypoint: index.js
 match:
-  max_empty_sec: 60
+  max_empty_sec: 0                # never drop a match by itself: each game ends (and pays) by its own rules
 matchmaker:
   interval_sec: 2
   max_intervals: 30

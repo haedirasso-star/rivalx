@@ -18,6 +18,10 @@ class _BetsScreenState extends State<BetsScreen> {
   List<Map<String, dynamic>>? _items;
   Map<String, dynamic> _sum = const {};
   String _filter = 'all';
+  String _kind = 'all';
+
+  /// Which part of the app a bet belongs to.
+  static String _kindOf(String game) => const {'tawla', 'domino', 'cards51', 'discs3', 'ludo'}.contains(game) ? 'casino' : (game == 'football' ? 'sport' : 'video');
 
   @override
   void initState() {
@@ -47,8 +51,20 @@ class _BetsScreenState extends State<BetsScreen> {
   Widget build(BuildContext context) {
     final s = context.s;
     final all = _items;
-    final list = (all ?? const []).where((x) => _filter == 'all' || x['result'] == _filter).toList();
-    final net = _n('net');
+    final kind = (all ?? const <Map<String, dynamic>>[]).where((x) => _kind == 'all' || _kindOf('${x['game']}') == _kind).toList();
+    final list = kind.where((x) => _filter == 'all' || x['result'] == _filter).toList();
+    // the totals follow the chosen section
+    int n(String k) {
+      if (_kind == 'all') return _n(k);
+      final done = kind.where((x) => x['result'] == 'won' || x['result'] == 'lost');
+      return switch (k) {
+        'won' || 'lost' => done.where((x) => x['result'] == k).length,
+        'staked' => done.fold(0, (a, x) => a + (x['stake'] as num? ?? 0).toInt()),
+        _ => done.fold(0, (a, x) => a + (x['net'] as num? ?? 0).toInt()),
+      };
+    }
+
+    final net = n('net');
     return Scaffold(
       appBar: AppBar(title: Text(s.t('bets_title'), style: RxText.display(24))),
       body: RefreshIndicator(
@@ -56,6 +72,29 @@ class _BetsScreenState extends State<BetsScreen> {
         backgroundColor: RxColors.surface,
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
+          Container(
+            height: 48,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(14)),
+            child: Row(children: [
+              for (final k in const ['all', 'casino', 'sport', 'video'])
+                Expanded(
+                  child: Tap(
+                    key: ValueKey('bets_kind_$k'),
+                    label: s.t('bets_k_$k'),
+                    onTap: () => setState(() => _kind = k),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: BoxDecoration(color: _kind == k ? RxColors.flare : Colors.transparent, borderRadius: BorderRadius.circular(11)),
+                      child: FittedBox(fit: BoxFit.scaleDown, child: Text(s.t('bets_k_$k'), style: RxText.body(14, color: _kind == k ? Colors.white : RxColors.muted, weight: FontWeight.w700))),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(24)),
@@ -65,12 +104,12 @@ class _BetsScreenState extends State<BetsScreen> {
               CoinAmount(net, size: 34, signed: true, color: net > 0 ? RxColors.win : net < 0 ? RxColors.flare2 : RxColors.bone),
               const SizedBox(height: 16),
               Row(children: [
-                _Fact('${_n('won')}', s.t('bets_won'), RxColors.win),
-                _Fact('${_n('lost')}', s.t('bets_lost'), RxColors.flare2),
+                _Fact('${n('won')}', s.t('bets_won'), RxColors.win),
+                _Fact('${n('lost')}', s.t('bets_lost'), RxColors.flare2),
                 Expanded(
                   flex: 2,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    CoinAmount(_n('staked'), size: 18),
+                    CoinAmount(n('staked'), size: 18),
                     Text(s.t('bets_staked'), style: RxText.body(12.5, color: RxColors.muted, weight: FontWeight.w700)),
                   ]),
                 ),
@@ -93,7 +132,7 @@ class _BetsScreenState extends State<BetsScreen> {
               child: Column(children: [
                 Icon(Icons.receipt_long_rounded, size: 46, color: RxColors.muted),
                 const SizedBox(height: 10),
-                Text(s.t('bets_empty'), style: RxText.body(15, color: RxColors.muted, weight: FontWeight.w700)),
+                Text(s.t(_kind == 'sport' ? 'bets_no_sport' : 'bets_empty'), textAlign: TextAlign.center, style: RxText.body(15, color: RxColors.muted, weight: FontWeight.w700)),
               ]),
             )
           else

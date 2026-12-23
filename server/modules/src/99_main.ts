@@ -104,6 +104,8 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('content_get', rpcContentGet);
   initializer.registerRpc('content_set', rpcContentSet);
   initializer.registerRpc('channel_get', rpcChannelGet);
+  initializer.registerRpc('active_match', rpcActiveMatch);
+  initializer.registerRpc('match_result', rpcMatchResult);
   initializer.registerRpc('channel_part', rpcChannelPart);
   initializer.registerRpc('channel_put', rpcChannelPut);
   initializer.registerRpc('channel_save', rpcChannelSave);

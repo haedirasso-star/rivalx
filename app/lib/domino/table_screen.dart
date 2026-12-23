@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../widgets/game_audio.dart';
+import '../widgets/table_kit.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
@@ -49,7 +50,7 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
     super.initState();
     c.addListener(_onChange);
     _emoteSub = c.emotes.listen(_onEmote);
-    _clock = Timer.periodic(const Duration(milliseconds: 200), (_) => _tick());
+    _clock = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
     GameOrientation.enter();
     WidgetsBinding.instance.addPostFrameCallback((_) => _onChange());
   }
@@ -127,14 +128,13 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
   void _tick() {
     final d = c.deadline;
     final v = c.view;
-    if (d == null || v == null || v.phase != 'play') return;
+    if (d == null || v == null || v.phase != 'play' || (c.link?.rivalAway ?? false)) return;
     final left = d.difference(DateTime.now()).inMilliseconds;
     final sec = (left / 1000).ceil();
     if (v.myTurn && sec <= 5 && sec >= 1 && sec != _lastTickSecond) {
       _lastTickSecond = sec;
       _sfx.play('tick', volume: 0.6);
     }
-    if (mounted) setState(() {});
   }
 
   void _tapTile(Tile t) {
@@ -233,21 +233,9 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
   }
 
   Future<bool> _confirmLeave() async {
-    if (c.result != null || !c.online || (c.view?.spectator ?? false)) return true;
-    final s = context.s;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: RxDark.surface,
-        title: Text(s.t('dom_leave_title'), style: RxTextDark.display(18)),
-        content: Text(s.t('dom_leave_body'), style: RxTextDark.body(14)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.t('cancel'), style: RxTextDark.body(14))),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(s.t('dom_leave'), style: RxTextDark.body(14, color: RxDark.flare))),
-        ],
-      ),
-    );
-    return ok == true;
+    final link = c.link;
+    if (c.result != null || link == null || (c.view?.spectator ?? false)) return true;
+    return askToLeave(context, link);
   }
 
   @override
@@ -334,8 +322,7 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
               ),
           if (v != null && v.phase == 'round_over' && c.result == null) Positioned.fill(child: _RoundSummary(c: c, view: v)),
           if (c.result != null) Positioned.fill(child: _ResultView(c: c, onPlayAgain: widget.onPlayAgain)),
-          if (v != null && c.online && !c.opponentConnected && c.result == null)
-            Positioned(left: 0, right: 0, top: 90, child: Center(child: _Pill(text: s.t('dom_opponent_left'), color: RxDark.gold))),
+          if (c.result == null) Positioned.fill(child: TableWatch(link: c.link)),
         ]),
       ),
     );
@@ -426,7 +413,7 @@ class _TopBar extends StatelessWidget {
           Row(children: [
             IconButton(onPressed: onBack, icon: const BackButtonIcon(), color: RxDark.bone),
             Expanded(child: Text(s.t('game_domino'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.display(16))),
-            GameAudioBar(matchId: c is OnlineDomino ? (c as OnlineDomino).matchId : null),
+            GameAudioBar(link: c.link),
           ]),
           Padding(
             padding: const EdgeInsetsDirectional.only(start: 10),
@@ -444,7 +431,7 @@ class _TopBar extends StatelessWidget {
         IconButton(onPressed: onBack, icon: const BackButtonIcon(), color: RxDark.bone),
         Text(s.t('game_domino'), style: RxTextDark.display(18)),
         const Spacer(),
-        GameAudioBar(matchId: c is OnlineDomino ? (c as OnlineDomino).matchId : null),
+        GameAudioBar(link: c.link),
         const SizedBox(width: 6),
         if (v != null)
           _Pill(
@@ -497,12 +484,7 @@ class _PlayerStrip extends StatelessWidget {
     final s = context.s;
     final v = c.view!;
     final active = v.phase == 'play' && v.turn == seat;
-    double progress = 0;
     final d = c.deadline;
-    if (active && d != null) {
-      progress = (d.difference(DateTime.now()).inMilliseconds / c.turnTotal.inMilliseconds).clamp(0.0, 1.0);
-    }
-    final urgent = active && d != null && progress < 0.25;
     final name = seat < c.names.length ? c.names[seat] : '';
     final avatar = seat < c.avatars.length ? c.avatars[seat] : '';
     final count = seat == v.seat ? v.hand.length : v.otherCount;
@@ -515,18 +497,7 @@ class _PlayerStrip extends StatelessWidget {
           height: 52,
           child: Stack(alignment: Alignment.center, children: [
             if (active)
-              SizedBox(
-                width: 52,
-                height: 52,
-                child: d == null
-                    ? const CircularProgressIndicator(strokeWidth: 2.5, color: RxDark.flare)
-                    : CircularProgressIndicator(
-                        value: progress,
-                        strokeWidth: 3,
-                        backgroundColor: const Color(0x33FFFFFF),
-                        color: urgent ? const Color(0xFFFF3B30) : RxDark.flare,
-                      ),
-              ),
+              TurnRing(deadline: d, total: c.turnTotal, size: 52, color: RxDark.flare, frozen: c.link?.rivalAway ?? false),
             Avatar(name: name, avatar: avatar, size: 42, ring: active ? Colors.transparent : const Color(0x55FFFFFF)),
           ]),
         ),
@@ -549,6 +520,7 @@ class _PlayerStrip extends StatelessWidget {
           ]),
         ),
         if (top && seat != v.seat && !compact) _BackFan(count: v.otherCount),
+        if (onEmote != null && c.link != null) ...[MicButton(link: c.link, size: 42), const SizedBox(width: 8)],
         if (onEmote != null)
           GestureDetector(
             onTap: onEmote,
@@ -797,7 +769,25 @@ class _Boneyard extends StatefulWidget {
 }
 
 class _BoneyardState extends State<_Boneyard> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 800))..repeat(reverse: true);
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 800));
+
+  void _sync() {
+    if (widget.active == _a.isAnimating) return;
+    widget.active ? _a.repeat(reverse: true) : _a.value = 0;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_Boneyard old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
   @override
   void dispose() {
     _a.dispose();

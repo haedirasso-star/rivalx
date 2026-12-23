@@ -4,9 +4,8 @@
 
 var DOM = {
   TICK_RATE: 5,
-  JOIN_TIMEOUT_MS: 60000,
+  JOIN_TIMEOUT_MS: 90000,
   TURN_MS: 20000,
-  DISCONNECT_GRACE_MS: 45000,
   MAX_TIMEOUTS: 3,
   ROUND_PAUSE_MS: 5000,
   AUTO_PASS_MS: 1200,
@@ -81,6 +80,7 @@ function dominoMatchInit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
   }
   state.bots = botFlags(nk, players);
   botPreJoin(state);
+  tbInit(ctx, state);
   var label = JSON.stringify({ game: 'domino', challenge: state.challengeId });
   return { state: state, tickRate: DOM.TICK_RATE, label: label };
 }
@@ -96,12 +96,7 @@ function dominoMatchJoinAttempt(ctx: nkruntime.Context, logger: nkruntime.Logger
 
 function dominoMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DominoMatchState, presences: nkruntime.Presence[]) {
   presences = lvJoin(state, presences);
-  for (var i = 0; i < presences.length; i++) {
-    var p = presences[i];
-    state.presences[p.userId] = p;
-    state.joined[p.userId] = true;
-    delete state.leftAt[p.userId];
-  }
+  tbJoin(state, presences);
   var all = true;
   for (var k = 0; k < state.players.length; k++) if (!state.joined[state.players[k]]) all = false;
   if (!state.engine && all) {
@@ -116,10 +111,7 @@ function dominoMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
 
 function dominoMatchLeave(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DominoMatchState, presences: nkruntime.Presence[]) {
   presences = lvLeave(state, presences);
-  for (var i = 0; i < presences.length; i++) {
-    state.leftAt[presences[i].userId] = Date.now();
-    delete state.presences[presences[i].userId];
-  }
+  tbLeave(state, presences);
   if (!state.ended) domBroadcast(dispatcher, state);
   return { state: state };
 }
@@ -127,6 +119,7 @@ function dominoMatchLeave(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
 function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DominoMatchState, messages: nkruntime.MatchMessage[]) {
   var now = Date.now();
   if (state.ended) {
+    if (tbRetry(nk, logger, state, tick, DOM.TICK_RATE)) return { state: state };
     state.endTicks--;
     return state.endTicks <= 0 ? null : { state: state };
   }
@@ -135,28 +128,37 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     if (now - state.createdAt > DOM.JOIN_TIMEOUT_MS) {
       var present: string[] = [];
       for (var j = 0; j < state.players.length; j++) if (state.joined[state.players[j]]) present.push(state.players[j]);
-      if (present.length === 1 && !botOnlyPresent(state, present)) domFinish(nk, logger, dispatcher, state, present[0], 'opponent_did_not_join');
-      else domFinish(nk, logger, dispatcher, state, '', 'nobody_joined');
+      // the game never started: nobody loses money over a phone that could not get in
+      domFinish(nk, logger, dispatcher, state, '', present.length ? 'opponent_did_not_join' : 'nobody_joined');
       return { state: state };
     }
     return { state: state };
   }
   var eng = state.engine;
-  // a player who left and did not come back loses
-  for (var s = 0; s < state.players.length; s++) {
-    var left = state.leftAt[state.players[s]];
-    if (left && now - left > DOM.DISCONNECT_GRACE_MS) {
-      domFinish(nk, logger, dispatcher, state, state.players[1 - s], 'opponent_left');
-      return { state: state };
-    }
+  // someone's phone dropped off: the game waits (61_table)
+  var table = tbTick(state, now, eng.phase === 'game_over');
+  if (table === 'void' || table === 'lost0' || table === 'lost1') {
+    domFinish(nk, logger, dispatcher, state, table === 'void' ? '' : state.players[table === 'lost0' ? 1 : 0], table === 'void' ? 'both_left' : 'opponent_left');
+    return { state: state };
   }
+  var waiting = table === 'wait';
   var changed = false;
+  var tell = false;
   for (var i = 0; i < messages.length; i++) {
     var m = messages[i];
     var seat = rxIndexOf(state.players, m.sender.userId);
     if (seat === -1) continue;
+    if (m.opCode === TB.OP_RESIGN) {
+      if (eng.phase === 'game_over') continue; // already decided
+      domFinish(nk, logger, dispatcher, state, state.players[1 - seat], 'opponent_resigned');
+      return { state: state };
+    }
+    if (tbPhone(nk, state, m, seat)) {
+      tell = true;
+      continue;
+    }
     if (m.opCode === VOICE_OP) {
-      rxVoiceRelay(nk, dispatcher, m);
+      rxVoiceRelay(nk, dispatcher, m, state.presences);
       continue;
     }
     if (m.opCode === DOP.EMOTE) {
@@ -188,7 +190,7 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
   if (eng.phase === 'play' && !domCanPass(eng, eng.turn)) {
     // the platform's player in turn: thinks, then plays (or draws)
     var bs = eng.turn;
-    if (botDue(nk, state, bs, now, domLegal(eng, bs).length ? 'think' : 'move') && domBotAct(eng, bs, botConfig(nk).level, domRand(nk))) {
+    if (!waiting && botDue(nk, state, bs, now, domLegal(eng, bs).length ? 'think' : 'move') && domBotAct(eng, bs, botConfig(nk).level, domRand(nk))) {
       state.timeouts[bs] = 0;
       state.deadline = now + DOM.TURN_MS;
       changed = true;
@@ -196,11 +198,11 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
   }
   if (eng.phase === 'play') {
     // nothing to play and nothing to draw: pass after a short beat so both see it
-    if (domCanPass(eng, eng.turn) && now >= state.deadline - DOM.TURN_MS + DOM.AUTO_PASS_MS) {
+    if (!waiting && domCanPass(eng, eng.turn) && now >= state.deadline - DOM.TURN_MS + DOM.AUTO_PASS_MS) {
       domPass(eng, eng.turn);
       state.deadline = now + DOM.TURN_MS;
       changed = true;
-    } else if (now > state.deadline) {
+    } else if (!waiting && now > state.deadline) {
       var who = eng.turn;
       state.timeouts[who]++;
       if (state.timeouts[who] >= DOM.MAX_TIMEOUTS) {
@@ -226,7 +228,7 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
       changed = true;
     }
   }
-  if (changed || tick % (DOM.TICK_RATE * 5) === 0) domBroadcast(dispatcher, state);
+  if (changed || tell || tick % (DOM.TICK_RATE * 5) === 0) domBroadcast(dispatcher, state);
   return { state: state };
 }
 
@@ -242,6 +244,7 @@ function domBroadcast(dispatcher: nkruntime.MatchDispatcher, state: DominoMatchS
     turnMs: DOM.TURN_MS,
     // dinar games show the platform's players as such
     bots: state.stake > 0 && state.bots ? state.bots : [false, false],
+    waits: tbWaits(state),
     connected: [!state.leftAt[state.players[0]] && !!state.joined[state.players[0]], !state.leftAt[state.players[1]] && !!state.joined[state.players[1]]],
   };
   for (var s = 0; s < state.players.length; s++) {
@@ -268,25 +271,7 @@ function domFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, dispatcher: n
     logger.warn('label: %s', String(e));
   }
   state.endTicks = DOM.TICK_RATE * 10;
-  try {
-    var loaded = chLoad(nk, state.challengeId);
-    var ch = loaded.ch;
-    if (ch.status === 'live') {
-      if (winnerId) {
-        ch.status = 'resolved';
-        ch.winnerId = winnerId;
-        ch.resolvedBy = 'server:' + reason;
-      } else {
-        ch.status = 'void';
-        ch.resolvedBy = 'server:' + reason;
-      }
-      ch.resolvedAt = Date.now();
-      // the result and the money in one transaction: it can never be paid twice or half-paid
-      chSettleAtomic(nk, logger, ch, loaded.version, winnerId || '', 'refund_void');
-    }
-  } catch (e) {
-    logger.error('domino settle failed for %s: %s', state.challengeId, String(e));
-  }
+  tbSettle(nk, logger, state, winnerId, reason);
   var eng = state.engine;
   state.result = {
     winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,

@@ -18,7 +18,8 @@ if man.exists():
         if f"android.permission.{perm}" not in s:
             s = s.replace("<application", f'<uses-permission android:name="android.permission.{perm}"/>\n    <application', 1)
     if "usesCleartextTraffic" not in s:
-        s = s.replace("<application", '<application\n        android:usesCleartextTraffic="true"', 1)
+        # encrypted connections only, and the signed-in session is never copied into phone backups
+        s = s.replace("<application", '<application\n        android:usesCleartextTraffic="false"\n        android:allowBackup="false"\n        android:fullBackupContent="false"', 1)
     if "android:roundIcon" not in s:
         s = s.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"', 1)
     s = re.sub(r'android:label="[^"]*"', 'android:label="RivalX"', s, count=1)

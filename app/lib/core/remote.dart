@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'net/net.dart';
 
 /// Settings the app reads from the internet at start, so the server address, the media
 /// address and the TOTV Live channel can change without building a new app.
@@ -68,25 +69,15 @@ class RemoteConfig {
   }
 
   static Future<Map<String, dynamic>?> _fetch() async {
-    final http = HttpClient()..connectionTimeout = const Duration(seconds: 3);
-    try {
-      for (final src in sources) {
-        try {
-          final req = await http.getUrl(Uri.parse('$src?t=${DateTime.now().millisecondsSinceEpoch ~/ 60000}'));
-          final res = await req.close().timeout(const Duration(seconds: 4));
-          if (res.statusCode != 200) {
-            await res.drain<void>();
-            continue;
-          }
-          final text = await res.transform(utf8.decoder).join();
-          final v = jsonDecode(text);
-          if (v is Map && v.isNotEmpty) return v.cast<String, dynamic>();
-        } catch (_) {}
-      }
-      return null;
-    } finally {
-      http.close(force: true);
+    for (final src in sources) {
+      try {
+        final res = await netSend('GET', Uri.parse('$src?t=${DateTime.now().millisecondsSinceEpoch ~/ 60000}'), wait: const Duration(seconds: 4));
+        if (res.status != 200) continue;
+        final v = jsonDecode(res.body);
+        if (v is Map && v.isNotEmpty) return v.cast<String, dynamic>();
+      } catch (_) {}
     }
+    return null;
   }
 
   /// The connection to the game server must be encrypted. Plain http is allowed only in debug

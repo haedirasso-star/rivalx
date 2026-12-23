@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
-/// A small Nakama client built on dart:io only (REST + realtime websocket).
+import 'net/net.dart';
+
+/// A small Nakama client (REST + realtime websocket).
 /// It speaks the same wire protocol as the official clients, so it can be swapped later.
 
 class NakamaException implements Exception {
@@ -40,7 +41,6 @@ class NakamaClient {
   final int port;
   final bool ssl;
   final String serverKey;
-  final HttpClient _http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
 
   Uri _uri(String path, [Map<String, String>? query]) =>
       Uri(scheme: ssl ? 'https' : 'http', host: host, port: port, path: path, queryParameters: query);
@@ -49,20 +49,16 @@ class NakamaClient {
 
   Future<Map<String, dynamic>> _post(Uri uri, String auth, Object body) async {
     try {
-      final req = await _http.postUrl(uri);
-      req.headers.set(HttpHeaders.authorizationHeader, auth);
-      req.headers.contentType = ContentType.json;
-      req.add(utf8.encode(body is String ? body : jsonEncode(body)));
-      final res = await req.close().timeout(const Duration(seconds: 20));
-      final text = await res.transform(utf8.decoder).join();
-      if (res.statusCode >= 500 && !text.trimLeft().startsWith('{')) throw NakamaException(14, 'network');
+      final res = await netSend('POST', uri, headers: {'authorization': auth, 'content-type': 'application/json'}, body: body is String ? body : jsonEncode(body));
+      final text = res.body;
+      if (res.status >= 500 && !text.trimLeft().startsWith('{')) throw NakamaException(14, 'network');
       final data = text.isEmpty ? <String, dynamic>{} : jsonDecode(text);
-      if (res.statusCode != 200) {
+      if (res.status != 200) {
         final map = data is Map<String, dynamic> ? data : <String, dynamic>{};
-        throw NakamaException((map['code'] ?? res.statusCode) as int, (map['message'] ?? 'request failed').toString());
+        throw NakamaException((map['code'] ?? res.status) as int, (map['message'] ?? 'request failed').toString());
       }
       return data is Map<String, dynamic> ? data : <String, dynamic>{'value': data};
-    } on SocketException {
+    } on NetDown {
       throw NakamaException(14, 'network');
     } on TimeoutException {
       throw NakamaException(4, 'timeout');
@@ -124,10 +120,10 @@ class MatchData {
 
 class NakamaSocket {
   NakamaSocket._(this._ws) {
-    _sub = _ws.listen(_onMessage, onDone: _onDone, onError: (_) => _onDone());
+    _sub = _ws.messages.listen(_onMessage, onDone: _onDone, onError: (_) => _onDone());
   }
 
-  final WebSocket _ws;
+  final NetSocket _ws;
   late final StreamSubscription _sub;
   int _cid = 0;
   final Map<String, Completer<Map<String, dynamic>>> _pending = {};
@@ -150,9 +146,7 @@ class NakamaSocket {
       path: '/ws',
       queryParameters: {'lang': 'en', 'status': 'true', 'token': s.token},
     );
-    final ws = await WebSocket.connect(url.toString()).timeout(const Duration(seconds: 10));
-    ws.pingInterval = const Duration(seconds: 6);
-    return NakamaSocket._(ws);
+    return NakamaSocket._(await netSocket(url));
   }
 
   void _onMessage(dynamic raw) {
@@ -227,7 +221,7 @@ class NakamaSocket {
     final c = Completer<Map<String, dynamic>>();
     if (!isOpen) throw NakamaException(14, 'disconnected');
     _pending[id] = c;
-    _ws.add(jsonEncode({'cid': id, ...body}));
+    _ws.send(jsonEncode({'cid': id, ...body}));
     return c.future.timeout(const Duration(seconds: 10), onTimeout: () {
       _pending.remove(id);
       throw NakamaException(14, 'no answer');
@@ -269,7 +263,7 @@ class NakamaSocket {
 
   void sendMatchData(String matchId, int opCode, Map<String, dynamic> data) {
     if (!isOpen) return;
-    _ws.add(jsonEncode({
+    _ws.send(jsonEncode({
       'match_data_send': {
         'match_id': matchId,
         'op_code': '$opCode',
@@ -282,6 +276,6 @@ class NakamaSocket {
     _onDone();
     await _sub.cancel();
     // a dead line never answers the goodbye: do not wait for it
-    unawaited(_ws.close().catchError((_) => null));
+    unawaited(_ws.close().catchError((_) {}));
   }
 }

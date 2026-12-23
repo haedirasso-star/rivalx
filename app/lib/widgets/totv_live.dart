@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +7,7 @@ import 'package:video_player/video_player.dart';
 
 import '../core/app_state.dart';
 import '../core/i18n.dart';
+import '../core/net/net.dart';
 import '../core/remote.dart';
 import '../core/theme.dart';
 import 'channel_video.dart';
@@ -65,20 +65,14 @@ class _TotvLiveCardState extends State<TotvLiveCard> with WidgetsBindingObserver
       if (mounted) setState(() => _state = {'visible': true, 'on_air': true});
       return;
     }
-    final http = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
-      final req = await http.getUrl(Uri.parse(stateUrl));
       final key = '${_cfg['apikey'] ?? ''}';
-      if (key.isNotEmpty) req.headers.set('apikey', key);
-      final res = await req.close().timeout(const Duration(seconds: 6));
-      final text = await res.transform(utf8.decoder).join();
+      final text = (await netSend('GET', Uri.parse(stateUrl), headers: {if (key.isNotEmpty) 'apikey': key}, wait: const Duration(seconds: 6))).body;
       final v = jsonDecode(text);
       final row = v is List ? (v.isEmpty ? null : v.first) : v;
       if (mounted) setState(() => _state = row is Map ? row.cast<String, dynamic>() : null);
     } catch (_) {
       // keep the last known state
-    } finally {
-      http.close(force: true);
     }
   }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 
 import '../domino/sfx.dart';
@@ -119,7 +120,8 @@ class MatchLink extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (done || _closed) return;
-    if (state == AppLifecycleState.paused) send(opPhone, {'away': true});
+    // a browser page only says "hidden"
+    if (state == AppLifecycleState.paused || (kIsWeb && state == AppLifecycleState.hidden)) send(opPhone, {'away': true});
     if (state == AppLifecycleState.resumed) {
       send(opPhone, {'away': false});
       // a phone that slept often holds a dead line that still looks open

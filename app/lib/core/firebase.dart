@@ -5,6 +5,8 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import 'browser.dart';
+
 /// Firebase project "RivalX" (rivalx-32c00). These values are public identifiers that ship in
 /// every Android app; the secret service-account key lives only on the server.
 class RxFirebase {
@@ -54,6 +56,7 @@ class RxFirebase {
 
   /// Google account picker; returns the ID token for our server, or null if cancelled.
   static Future<String?> googleIdToken() async {
+    if (kIsWeb) return browserGoogle(googleServerClientId);
     if (!supported) throw UnsupportedError('google');
     final g = GoogleSignIn.instance;
     if (!_googleReady) {

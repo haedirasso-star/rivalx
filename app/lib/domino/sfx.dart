@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+import '../core/browser.dart';
 
 /// Short table sounds. Each sound is loaded once and stays ready, so a move is heard at the
 /// moment it happens and the game never stops to open a file. They play over the voice of the
@@ -20,7 +23,7 @@ class DominoSfx {
   bool _closed = false;
 
   DominoSfx() {
-    if (silent || _mixed) return;
+    if (silent || _mixed || kIsWeb) return;
     _mixed = true;
     unawaited(AudioPlayer.global.setAudioContext(AudioContextConfig(focus: AudioContextConfigFocus.mixWithOthers).build()).catchError((_) {}));
   }
@@ -42,6 +45,8 @@ class DominoSfx {
     }
     final v = (volume * DominoSfx.volume).clamp(0.0, 1.0);
     if (v <= 0.01) return;
+    final file = name.startsWith(RegExp('tw_|cd_|ds_')) ? 'audio/$name.wav' : 'audio/dom_$name.wav';
+    if (kIsWeb) return browserSound(file, v);
     try {
       // two of each, so the same sound twice in a row is not cut off
       final set = _ready[name] ??= [];
@@ -51,7 +56,7 @@ class DominoSfx {
         set.add(p);
         await p.setPlayerMode(PlayerMode.lowLatency);
         await p.setReleaseMode(ReleaseMode.stop);
-        await p.setSource(AssetSource(name.startsWith(RegExp('tw_|cd_|ds_')) ? 'audio/$name.wav' : 'audio/dom_$name.wav'));
+        await p.setSource(AssetSource(file));
       }
       final p = set[turn < set.length ? turn : 0];
       await p.stop();

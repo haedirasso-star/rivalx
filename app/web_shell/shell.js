@@ -1,0 +1,83 @@
+// The browser side of the web app (lib/core/browser_web.dart calls these).
+'use strict';
+(() => {
+  const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
+  const script = (src) => new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = src; s.async = true; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('not loaded')); };
+    document.head.append(s);
+  });
+
+  // a sheet over the app that ends with a value, or null when it is closed
+  const sheet = (title, fill) => new Promise((done) => {
+    const box = el(`<div class="sheet" role="dialog" aria-modal="true"><div><h2></h2><div class="slot">…</div><button class="x" type="button">إغلاق</button></div></div>`);
+    const end = (v) => { box.remove(); done(v); };
+    box.querySelector('h2').textContent = title;
+    box.querySelector('.x').onclick = () => end(null);
+    document.body.append(box);
+    const slot = box.querySelector('.slot');
+    fill(slot, end).catch(() => { slot.textContent = 'تعذّر الاتصال، حاول مرة أخرى'; });
+  });
+
+  const google = (clientId) => sheet('الدخول بحساب Google', async (slot, end) => {
+    if (!window.google?.accounts?.id) await script('https://accounts.google.com/gsi/client');
+    window.google.accounts.id.initialize({ client_id: clientId, callback: (r) => end(r.credential || null), ux_mode: 'popup' });
+    slot.textContent = '';
+    window.google.accounts.id.renderButton(slot, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', locale: 'ar', width: 280 });
+  });
+
+  const captcha = (sitekey, language) => sheet('تأكيد أنك لست روبوتاً', async (slot, end) => {
+    if (!window.turnstile) await script('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
+    slot.textContent = '';
+    window.turnstile.render(slot, { sitekey, language, theme: 'dark', callback: end });
+  });
+
+  // sounds: one audio line, opened by the first touch (an iPhone rule), files kept decoded
+  let line = null;
+  const files = new Map();
+  const open = () => {
+    if (!line) { const A = window.AudioContext || window.webkitAudioContext; if (A) line = new A(); }
+    if (line && line.state !== 'running') line.resume().catch(() => {});
+  };
+  for (const e of ['touchend', 'pointerup', 'keydown']) addEventListener(e, open, { passive: true, capture: true });
+  const sound = async (asset, volume) => {
+    if (!line || line.state !== 'running') return;
+    try {
+      if (!files.has(asset)) files.set(asset, fetch('assets/assets/' + asset).then((r) => r.arrayBuffer()).then((b) => new Promise((ok, no) => line.decodeAudioData(b, ok, no))));
+      const src = line.createBufferSource(), vol = line.createGain();
+      src.buffer = await files.get(asset);
+      vol.gain.value = volume;
+      src.connect(vol).connect(line.destination);
+      src.start();
+    } catch (_) { files.delete(asset); }
+  };
+
+  const file = (parts, type) => URL.createObjectURL(new Blob(parts, { type }));
+
+  // on an iPhone the app is installed from Safari's share menu: show how, once
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const how = () => {
+    let seen = false;
+    try { seen = localStorage.getItem('rx_install') === '1'; } catch (_) {}
+    if (standalone || !iPhone || seen) return;
+    const share = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4CA6FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg>';
+    const safari = !/CriOS|FxiOS|EdgiOS|FBAN|FBAV|Instagram|Snapchat|TikTok/i.test(navigator.userAgent);
+    const box = el(`<div class="sheet" id="install" role="dialog" aria-modal="true"><div><h2>ثبّت RivalX على الآيفون</h2>${safari ? '' : '<p>افتح هذه الصفحة في Safari أولاً.</p>'}<ol><li>اضغط زر المشاركة ${share}</li><li>اختر «إضافة إلى الشاشة الرئيسية»</li><li>اضغط «إضافة»، ثم افتح RivalX من شاشتك</li></ol><button class="x" type="button">أكمل في المتصفح</button></div></div>`);
+    box.querySelector('.x').onclick = () => { box.remove(); try { localStorage.setItem('rx_install', '1'); } catch (_) {} };
+    document.body.append(box);
+  };
+
+  let started = false;
+  const ready = () => {
+    if (started) return;
+    started = true;
+    const s = document.getElementById('start');
+    s.style.opacity = 0;
+    setTimeout(() => s.remove(), 320);
+    setTimeout(how, 3500); // after the intro
+  };
+
+  window.rx = { google, captcha, sound, file, ready };
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+})();

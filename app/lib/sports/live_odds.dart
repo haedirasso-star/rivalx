@@ -28,7 +28,7 @@ class LiveOdds extends ChangeNotifier {
   }
 
   Future<void> load(AppState app) async {
-    if (app.session == null) return;
+    if (app.session == null && AppState.fakeServer == null) return;
     try {
       final r = await app.rpc('odds_live');
       items = {

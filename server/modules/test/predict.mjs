@@ -79,6 +79,12 @@ assert.strictEqual(me.points, a1.pays - 200);
 await fail({ match: '9001', market: '1x2', pick: 'Home', points: 10, price: win.price }, /has started/);
 ok('judged from the real result, paid once, on the weekly list');
 
+const raw = await rpc(A, 'feed_get', { path: 'matches.json' });
+assert.strictEqual(raw.d.matches[0].h.n, files['/matches.json'].matches[0].h.n);
+assert.strictEqual((await rpc(A, 'feed_get', { path: 'm/9001.json' })).d.score[0], 2);
+for (const path of ['../x', 'm/1.json?x', 'http://a.b/c', 'matches.jsonx', '']) assert.notStrictEqual((await call(A, 'feed_get', { path })).status, 200, path);
+ok('the web app reads the football pages through the server, and nothing else');
+
 const lo = await rpc(A, 'odds_live');
 assert.strictEqual(lo.on, true);
 assert.strictEqual(lo.items['9004'].x['1x2'].Away, 1.572);

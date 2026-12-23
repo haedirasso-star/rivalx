@@ -9,12 +9,19 @@ p.on('pageerror', (e) => bad.push('page: ' + e.message));
 p.on('console', (m) => { if (m.type() === 'error') bad.push('console: ' + m.text().slice(0, 300)); });
 p.on('requestfailed', (r) => bad.push('request: ' + r.url().slice(0, 140) + ' ' + r.failure()?.errorText));
 const shot = async (n) => p.screenshot({ path: out + n + '.png' });
+// until the server has the football relay, the feed is handed over here (LIVE=1 uses the real one)
+if (!process.env.LIVE) await p.route('**/v2/rpc/feed_get*', async (r) => {
+  if (r.request().method() === 'OPTIONS') return r.fallback();
+  const { path } = JSON.parse(r.request().postData());
+  const x = await fetch('https://cdn.totv.app/' + path, { headers: { 'user-agent': 'Mozilla/5.0' } });
+  await r.fulfill({ status: x.ok ? 200 : 404, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(x.ok ? { d: await x.json() } : { code: 5, message: 'not found' }) });
+});
 await p.goto('http://localhost:8080/rivalx/app/');
 await p.waitForFunction(() => !document.getElementById('start'), null, { timeout: 90000 });
 await p.waitForSelector('#install', { timeout: 30000 });
 await shot('1_install');
 await p.click('#install .x');
-await p.waitForTimeout(9000);
+await p.waitForTimeout(16000);
 await shot('2_home');
 const { width: W, height: H } = p.viewportSize();
 // the five sections of the bottom bar, right to left
@@ -23,12 +30,11 @@ for (const i of [1, 2, 3, 4]) {
   await p.waitForTimeout(3500);
   await shot('3_tab' + i);
 }
-await p.touchscreen.tap(W - W / 10, H - 34);
-await p.waitForTimeout(1500);
-await p.mouse.move(W / 2, H / 2);
-await p.mouse.wheel(0, 500);
+const tap = async (x, y, wait, name) => { await p.touchscreen.tap(x, y); await p.waitForTimeout(wait); await shot(name); };
+// a match, then a table against the computer
+await p.touchscreen.tap(W / 2, H - 34); // football
 await p.waitForTimeout(2500);
-await shot('4_home_down');
+await tap(W / 2, 430, 5000, '4_match');
 console.log('problems:', bad.length ? '\n' + [...new Set(bad)].slice(0, 40).join('\n') : 'none');
 console.log(JSON.stringify(await p.evaluate(() => ({ sw: !!navigator.serviceWorker, rx: Object.keys(window.rx) }))));
 await b.close();

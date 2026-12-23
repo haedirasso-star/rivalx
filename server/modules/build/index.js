@@ -7772,8 +7772,8 @@ function prPointsWrite(userId, points, day, version) {
     return { collection: PR.PTS, key: 'main', userId: userId, value: { points: Math.max(0, Math.round(points)), day: day }, version: version, permissionRead: 1, permissionWrite: 0 };
 }
 // The football feed, kept for a short while so a busy evening asks for it once a minute.
-function prFeed(ctx, nk, path, keepSec, trim) {
-    var key = path.replace(/\W/g, '_');
+function prFeed(ctx, nk, path, keepSec, trim, as) {
+    var key = (as || '') + path.replace(/\W/g, '_');
     var had = nk.storageRead([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER }]);
     if (had.length && Date.now() - Number(had[0].value['at']) < keepSec * 1000)
         return had[0].value['d'];
@@ -7791,6 +7791,19 @@ function prFeed(ctx, nk, path, keepSec, trim) {
     }
     catch (e) { }
     return had.length ? had[0].value['d'] : null;
+}
+// The football pages of the web app: a browser may not read the feed itself, so it comes
+// through here. Only these four kinds of page, kept for a moment for everybody.
+function rpcFeedGet(ctx, logger, nk, payload) {
+    rxRequireUser(ctx);
+    var path = String(rxParse(payload).path || '');
+    var keep = path === 'matches.json' ? 60 : path === 'live/live.json' ? 10 : /^m\/\d{1,12}\.json$/.test(path) ? 20 : /^standings\/\d{1,6}\.json$/.test(path) ? 600 : 0;
+    if (!keep)
+        throw rxError(ERR.INVALID, 'no such page');
+    var d = prFeed(ctx, nk, path, keep, function (x) { return x; }, 'raw_');
+    if (!d)
+        throw rxError(ERR.NOT_FOUND, 'not found');
+    return JSON.stringify({ d: d });
 }
 function prMatches(ctx, nk) {
     var list = prFeed(ctx, nk, 'matches.json', 60, function (d) {
@@ -10170,6 +10183,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('pred_home', rpcPredHome);
     initializer.registerRpc('pred_quote', rpcPredQuote);
     initializer.registerRpc('odds_live', rpcOddsLive);
+    initializer.registerRpc('feed_get', rpcFeedGet);
     initializer.registerRpc('pred_place', rpcPredPlace);
     initializer.registerRpc('active_match', rpcActiveMatch);
     initializer.registerRpc('match_result', rpcMatchResult);

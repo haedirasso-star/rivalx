@@ -9,6 +9,7 @@ import 'core/firebase.dart';
 import 'core/i18n.dart';
 import 'core/theme.dart';
 import 'screens/splash_screen.dart';
+import 'sports/sports_data.dart';
 import 'sports/sports_screen.dart';
 
 /// Lets goal alerts show a banner on whatever page is open.
@@ -18,6 +19,7 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final state = AppState();
+  if (kIsWeb) SportsData.relay = (path) async => (await state.rpc('feed_get', {'path': path}))['d'];
   GoalAlerts.init(rxMessenger);
   // a phone notification that arrives while the app is open shows as a banner
   RxFirebase.foreground.stream.listen((m) {

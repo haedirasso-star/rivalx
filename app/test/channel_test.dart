@@ -24,7 +24,7 @@ void main() {
     final v = ChannelVideo.instance;
     await v.refresh(AppState());
     expect(v.ready, isTrue);
-    expect(v.file!.readAsBytesSync(), bytes);
+    expect(File(v.file!).readAsBytesSync(), bytes);
     await v.refresh(AppState());
     expect(asked, 4);
     AppState.fakeServer = null;

@@ -16,6 +16,9 @@ class SportsData {
   static Map<String, dynamic>? _cache;
   static DateTime _at = DateTime(2000);
 
+  /// In a browser the feed is read through the game server (set by the app).
+  static Future<dynamic> Function(String path)? relay;
+
   static String url(String? p) {
     if (p == null || p.isEmpty) return '';
     if (p.startsWith('http')) return p;
@@ -23,6 +26,8 @@ class SportsData {
   }
 
   static Future<dynamic> _json(String path, {int bustMin = 1}) async {
+    final through = relay;
+    if (through != null) return through(path);
     final b = DateTime.now().millisecondsSinceEpoch ~/ (bustMin * 60000);
     final res = await netSend('GET', Uri.parse('$cdn/$path?b=$b'), wait: const Duration(seconds: 10));
     if (res.status != 200) throw NetDown('HTTP ${res.status}');

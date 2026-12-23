@@ -46,8 +46,8 @@ function prPointsWrite(userId: string, points: number, day: number, version: str
 }
 
 // The football feed, kept for a short while so a busy evening asks for it once a minute.
-function prFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, path: string, keepSec: number, trim: (d: any) => any): any {
-  var key = path.replace(/\W/g, '_');
+function prFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, path: string, keepSec: number, trim: (d: any) => any, as?: string): any {
+  var key = (as || '') + path.replace(/\W/g, '_');
   var had = nk.storageRead([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER }]);
   if (had.length && Date.now() - Number(had[0].value['at']) < keepSec * 1000) return had[0].value['d'];
   var env = ctx.env || {};
@@ -62,6 +62,18 @@ function prFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, path: string, keep
     if (res.code === 404) return null;
   } catch (e) {}
   return had.length ? had[0].value['d'] : null;
+}
+
+// The football pages of the web app: a browser may not read the feed itself, so it comes
+// through here. Only these four kinds of page, kept for a moment for everybody.
+function rpcFeedGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  rxRequireUser(ctx);
+  var path = String(rxParse(payload).path || '');
+  var keep = path === 'matches.json' ? 60 : path === 'live/live.json' ? 10 : /^m\/\d{1,12}\.json$/.test(path) ? 20 : /^standings\/\d{1,6}\.json$/.test(path) ? 600 : 0;
+  if (!keep) throw rxError(ERR.INVALID, 'no such page');
+  var d = prFeed(ctx, nk, path, keep, function (x) { return x; }, 'raw_');
+  if (!d) throw rxError(ERR.NOT_FOUND, 'not found');
+  return JSON.stringify({ d: d });
 }
 
 function prMatches(ctx: nkruntime.Context, nk: nkruntime.Nakama): any[] {

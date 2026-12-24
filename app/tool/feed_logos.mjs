@@ -6,15 +6,16 @@ const out = process.argv[2], cdn = 'https://cdn.totv.app/', ua = { 'user-agent':
 const json = async (p) => { const r = await fetch(cdn + p, { headers: ua }); return r.ok ? r.json() : null; };
 const want = new Set();
 const walk = (x) => { if (x && typeof x === 'object') for (const v of Object.values(x)) typeof v === 'string' ? /^logos\/[\w-]+\.(png|webp|svg|jpg)$/.test(v) && want.add(v) : walk(v); };
-const m = await json('matches.json');
+const m = await json('matches.json').catch(() => null);
 walk(m);
 for (const lg of Object.keys(m?.leagues ?? {})) walk(await json(`standings/${lg}.json`).catch(() => null));
 let n = 0;
 const all = [...want];
 while (all.length) await Promise.all(all.splice(0, 16).map(async (p) => {
+  const f = path.join(out, 'feed', p);
+  if (fs.existsSync(f)) return; // kept in the project (web_feed/), already small
   const r = await fetch(cdn + p, { headers: ua }).catch(() => null);
   if (!r?.ok) return;
-  const f = path.join(out, 'feed', p);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
   n++;

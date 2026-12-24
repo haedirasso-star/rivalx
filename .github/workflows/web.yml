@@ -39,7 +39,10 @@ jobs:
             --dart-define=RX_HOST=rivalx-server.onrender.com --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY="$RX_KEY"
           sed -i "s/__VERSION__/${GITHUB_SHA::10}/" build/web/sw.js
           rm -f build/web/flutter_service_worker.js
-          node tool/feed_logos.mjs build/web
+          # the badges kept in the project, plus any new team's when the feed lets this machine read it
+          mkdir -p build/web/feed && cp -r web_feed/. build/web/feed/
+          node tool/feed_logos.mjs build/web || true
+          test $(ls build/web/feed/logos | wc -l) -gt 200
           du -sh build/web; ls -l build/web
       - name: May the browser read the football feed?
         run: |
@@ -48,6 +51,7 @@ jobs:
           done
       - name: Open it like an iPhone (WebKit)
         env:
+          LIVE: "1"
           OLD: https://haedirasso-star.github.io/rivalx/app/
           TABLE: ${{ contains(github.event.head_commit.message, '[table]') && '1' || '' }}
           RX_KEY: ${{ secrets.RX_SERVER_KEY || 'rvx_688211901afc60456103ad4dea834506' }}

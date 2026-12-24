@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rivalx/cards/controller.dart';
+import 'package:rivalx/cards/hand.dart';
 import 'package:rivalx/cards/table_screen.dart';
 import 'package:rivalx/core/app_state.dart';
 import 'package:rivalx/core/i18n.dart';
@@ -639,6 +640,43 @@ void main() {
     await run(t, 3000);
     await shoot(t, 'cards_konkan');
     await smooth(t, 'cards');
+    // a card follows the finger and the others make room
+    final hand = find.byType(HandView);
+    final r = t.getRect(hand);
+    List<int> ids() => t.widget<HandView>(hand).ids;
+    final first = ids().first;
+    final g = await t.startGesture(Offset(r.left + 40, r.bottom - 30));
+    for (var i = 1; i <= 12; i++) {
+      await g.moveBy(Offset(r.width * .5 / 12, 0));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    await run(t, 200);
+    await shoot(t, 'cards_drag');
+    await smooth(t, 'cards_drag');
+    await g.up();
+    await run(t, 500);
+    expect(ids().indexOf(first), greaterThan(3), reason: 'the card stays where it was dropped');
+    // my turn: draw when needed, then throw a card by dragging it onto the table
+    for (var i = 0; i < 20 && !c.view!.myTurn; i++) {
+      await run(t, 400);
+    }
+    if (c.view!.phase == 'draw') c.act({'a': 'draw'});
+    await run(t, 600);
+    final n = ids().length;
+    final up = await t.startGesture(Offset(r.left + 40, r.bottom - 30));
+    for (var i = 1; i <= 8; i++) {
+      await up.moveBy(const Offset(22, -20));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    await shoot(t, 'cards_throw');
+    await up.up();
+    await run(t, 60);
+    expect(ids().length, n - 1, reason: 'the thrown card leaves the hand');
+    await run(t, 500);
+    // upright (the web app on a phone held upright)
+    t.view.physicalSize = const Size(1170, 2532);
+    await run(t, 600);
+    await shoot(t, 'cards_upright');
     await t.pumpWidget(const SizedBox());
     await run(t, 2000);
     c.dispose();

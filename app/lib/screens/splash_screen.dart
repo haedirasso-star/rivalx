@@ -57,6 +57,14 @@ class _SplashScreenState extends State<SplashScreen> {
         if (mounted) _go(const Shell());
         return;
       }
+      if (app.profile != null) {
+        // seen on this phone before: open now, and let the server answer when it is awake
+        final live = app.resume().then((_) => true, onError: (Object e) => e is NakamaException && e.code == 16 ? throw e : false);
+        await _intro.future;
+        if (!await live.timeout(const Duration(milliseconds: 600), onTimeout: () => false)) unawaited(app.connectInBackground());
+        if (mounted) goAfterAuth(context);
+        return;
+      }
       await _withWakeUp(app.resume);
       await _intro.future;
       if (mounted) goAfterAuth(context);
@@ -73,17 +81,19 @@ class _SplashScreenState extends State<SplashScreen> {
     }
   }
 
-  /// A free or sleeping server can take a minute to wake; keep trying for ~2 minutes.
+  /// A free or sleeping server can take a minute to wake; ask again every 2 seconds for
+  /// about 3 minutes.
   Future<void> _withWakeUp(Future<void> Function() action) async {
-    for (var attempt = 0;; attempt++) {
+    final until = DateTime.now().add(const Duration(minutes: 3));
+    while (true) {
       try {
         await action();
         return;
       } on NakamaException catch (e) {
         final network = e.message == 'network' || e.message == 'timeout' || e.code >= 500;
-        if (!network || attempt >= 5) rethrow;
+        if (!network || DateTime.now().isAfter(until)) rethrow;
         if (mounted) setState(() => _waking = true);
-        await Future.delayed(const Duration(seconds: 10));
+        await Future.delayed(const Duration(seconds: 2));
       }
     }
   }

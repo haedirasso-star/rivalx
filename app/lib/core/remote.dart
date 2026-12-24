@@ -53,18 +53,20 @@ class RemoteConfig {
     return m + url.substring(pagesBase.length);
   }
 
-  /// Loads the saved copy, then asks the sources (at most [wait]). Never throws.
-  static Future<void> load(SharedPreferences prefs, {Duration wait = const Duration(seconds: 4)}) async {
+  /// Loads the saved copy, then asks the sources (for a moment). Never throws.
+  static Future<void> load(SharedPreferences prefs) async {
     try {
       final saved = prefs.getString(_kCache);
       if (saved != null) data = (jsonDecode(saved) as Map).cast<String, dynamic>();
     } catch (_) {}
+    final fresh = _fetch().then((v) async {
+      if (v == null) return;
+      data = v;
+      await prefs.setString(_kCache, jsonEncode(v));
+    });
+    // with a copy on the phone there is no need to hold the start for a slow line
     try {
-      final fresh = await _fetch().timeout(wait);
-      if (fresh != null) {
-        data = fresh;
-        await prefs.setString(_kCache, jsonEncode(fresh));
-      }
+      await fresh.timeout(Duration(milliseconds: data.isEmpty ? 4000 : 1200));
     } catch (_) {}
   }
 

@@ -104,7 +104,8 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    final guest = AppScope.of(context).isGuest;
+    final app = AppScope.of(context);
+    final guest = app.isGuest;
     final pages = [
       HomeScreen(onNavigate: go),
       const ArenaScreen(),
@@ -133,11 +134,11 @@ class _ShellState extends State<Shell> {
         },
         children: [
           // a page that is not on screen stands still: no animations, no video
-          for (final (i, p) in pages.indexed) _KeepAlive(child: TickerMode(enabled: i == _index, child: p)),
+          for (final (i, p) in pages.indexed) _KeepAlive(key: ValueKey('$i-${app.cameBack}'), child: TickerMode(enabled: i == _index, child: p)),
         ],
       ),
       ]),
-      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [if (!guest) const ActiveGameStrip(), _NavBar(index: _index, onTap: go)]),
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [if (app.connecting) const _Connecting(), if (!guest) const ActiveGameStrip(), _NavBar(index: _index, onTap: go)]),
       ),
     );
   }
@@ -145,7 +146,7 @@ class _ShellState extends State<Shell> {
 
 /// Keeps a tab's scroll position and data while the user swipes to another.
 class _KeepAlive extends StatefulWidget {
-  const _KeepAlive({required this.child});
+  const _KeepAlive({super.key, required this.child});
   final Widget child;
   @override
   State<_KeepAlive> createState() => _KeepAliveState();
@@ -159,6 +160,22 @@ class _KeepAliveState extends State<_KeepAlive> with AutomaticKeepAliveClientMix
     super.build(context);
     return widget.child;
   }
+}
+
+/// Shown over the bottom bar while the server wakes up; the app stays usable.
+class _Connecting extends StatelessWidget {
+  const _Connecting();
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        color: RxColors.surface,
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: RxColors.flare)),
+          const SizedBox(width: 9),
+          Text(context.s.t('connecting'), style: RxText.body(12.5, color: RxColors.muted, weight: FontWeight.w600)),
+        ]),
+      );
 }
 
 /// The bottom bar: the app's sections, on every one of them.

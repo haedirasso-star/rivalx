@@ -28,3 +28,5 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Game rules tests
         run: flutter test $(ls test/*_test.dart)
+      - name: The football list over the real network
+        run: flutter test test/net/feed_net_test.dart || echo "::warning::the football list did not arrive"

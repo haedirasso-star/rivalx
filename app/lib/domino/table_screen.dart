@@ -10,7 +10,7 @@ import '../widgets/table_kit.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
-import '../widgets/rematch.dart';
+import '../widgets/match_end.dart';
 import '../widgets/media.dart' show LiveDot;
 import 'controller.dart';
 import 'engine.dart';
@@ -107,13 +107,6 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
     if (v != null && p != null && p.phase == 'play' && v.phase != 'play') {
       _sfx.play('round');
     }
-    if (c.result != null && (p == null || p.phase != 'game_over' || _prevResult == null)) {
-      if (_prevResult == null) {
-        _sfx.play(c.result!.won == true ? 'win' : 'lose');
-        HapticFeedback.heavyImpact();
-      }
-    }
-    _prevResult = c.result;
     if (c.error != null && c.error != _lastError && c.error != 'connection') {
       HapticFeedback.mediumImpact();
     }
@@ -123,7 +116,6 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
     setState(() {});
   }
 
-  DominoResult? _prevResult;
   String? _lastError;
 
   void _tick() {
@@ -322,7 +314,20 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
                 child: IgnorePointer(child: Center(child: _EmoteBubble(id: b.id, up: b.seat == v.seat))),
               ),
           if (v != null && v.phase == 'round_over' && c.result == null) Positioned.fill(child: _RoundSummary(c: c, view: v)),
-          if (c.result != null) Positioned.fill(child: _ResultView(c: c, onPlayAgain: widget.onPlayAgain)),
+          if (c.result != null) Positioned.fill(
+              child: MatchEnd(
+                result: c.result!,
+                me: c.view?.seat ?? 0,
+                names: c.names,
+                avatars: c.avatars,
+                scores: c.result!.scores,
+                spectator: c.view?.spectator ?? false,
+                game: 'domino',
+                matchId: c is OnlineDomino ? (c as OnlineDomino).matchId : null,
+                onPlayAgain: widget.onPlayAgain,
+                onShown: (won) => _sfx.play(won ? 'win' : 'lose'),
+              ),
+            ),
           if (c.result == null) Positioned.fill(child: TableWatch(link: c.link)),
         ]),
       ),
@@ -1068,7 +1073,7 @@ class _RoundSummary extends StatelessWidget {
             if (!c.online)
               RxButton(label: s.t('dom_next_round'), onPressed: c.nextRound)
             else
-              Text(s.t('dom_next_soon'), style: RxTextDark.body(13, color: RxDark.muted)),
+              NextRoundIn(c.deadline),
           ]),
         ),
       ),
@@ -1077,103 +1082,6 @@ class _RoundSummary extends StatelessWidget {
 }
 
 /// Match over: win with confetti and the prize, or a loss.
-class _ResultView extends StatelessWidget {
-  const _ResultView({required this.c, this.onPlayAgain});
-  final DominoController c;
-  final VoidCallback? onPlayAgain;
-  @override
-  Widget build(BuildContext context) {
-    final s = context.s;
-    final r = c.result!;
-    final won = r.won == true;
-    final refunded = r.won == null;
-    final reason = r.reason == 'finished' || r.reason.isEmpty ? '' : s.t('dom_reason_${r.reason}');
-    final rematch = c is OnlineDomino && !(c.view?.spectator ?? false) ? RematchPanel(game: 'domino', matchId: (c as OnlineDomino).matchId, stake: r.stake) : null;
-    return Container(
-      color: const Color(0xCC000000),
-      child: Stack(children: [
-        if (won) const Positioned.fill(child: IgnorePointer(child: _Confetti())),
-        ResultLayout(
-            panel: rematch,
-            info: Column(mainAxisSize: MainAxisSize.min, children: [
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0.4, end: 1),
-                duration: const Duration(milliseconds: 600),
-                curve: Curves.elasticOut,
-                builder: (_, t, ch) => Transform.scale(scale: t, child: ch),
-                child: Text(
-                  refunded ? s.t('dom_refunded') : ((c.view?.spectator ?? false) ? '${c.names[won ? (c.view?.seat ?? 0) : 1 - (c.view?.seat ?? 0)]} ${s.t('won_word')}' : (won ? s.t('dom_you_win') : s.t('dom_you_lose'))),
-                  textAlign: TextAlign.center,
-                  style: RxTextDark.display(44, color: won ? RxDark.flare : RxDark.bone, weight: FontWeight.w900),
-                ),
-              ),
-              if (reason.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(reason, textAlign: TextAlign.center, style: RxTextDark.body(14, color: RxDark.muted)),
-              ],
-              const SizedBox(height: 14),
-              Text('${r.scores[0]} — ${r.scores[1]}', style: RxTextDark.score(26)),
-              if (c.online && !refunded && !(c.view?.spectator ?? false)) ...[
-                const SizedBox(height: 18),
-                CoinAmount(won ? r.prize : -r.stake, size: 30, signed: true, color: won ? RxDark.win : RxDark.flare),
-              ],
-              const SizedBox(height: 28),
-              if (!c.online && onPlayAgain != null) ...[
-                RxButton(label: s.t('dom_play_again'), onPressed: onPlayAgain),
-                const SizedBox(height: 10),
-              ],
-              if (rematch == null) RxButton(label: s.t('dom_back'), secondary: true, onPressed: () => Navigator.of(context).pop()),
-            ]),
-        ),
-      ]),
-    );
-  }
-}
-
-class _Confetti extends StatefulWidget {
-  const _Confetti();
-  @override
-  State<_Confetti> createState() => _ConfettiState();
-}
-
-class _ConfettiState extends State<_Confetti> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(seconds: 4))..forward();
-  final _rnd = math.Random();
-  late final List<List<double>> _bits = List.generate(90, (_) => [_rnd.nextDouble(), _rnd.nextDouble() * 0.4, 0.4 + _rnd.nextDouble() * 0.8, _rnd.nextDouble() * 6, _rnd.nextInt(4).toDouble()]);
-  @override
-  void dispose() {
-    _a.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(animation: _a, builder: (_, __) => CustomPaint(painter: _ConfettiPainter(_a.value, _bits)));
-}
-
-class _ConfettiPainter extends CustomPainter {
-  _ConfettiPainter(this.t, this.bits);
-  final double t;
-  final List<List<double>> bits;
-  static const _colors = [RxDark.flare, Color(0xFFF2EEE6), Color(0xFFE8C468), Color(0xFF3DDC84)];
-  @override
-  void paint(Canvas canvas, Size size) {
-    for (final b in bits) {
-      final y = (-0.1 - b[1] + t * b[2] * 1.6) * size.height;
-      if (y < -20 || y > size.height + 20) continue;
-      final x = b[0] * size.width + math.sin(t * 8 + b[3]) * 18;
-      canvas.save();
-      canvas.translate(x, y);
-      canvas.rotate(t * 10 + b[3]);
-      canvas.drawRect(const Rect.fromLTWH(-4, -2, 8, 4), Paint()..color = _colors[b[4].toInt()].withAlpha(((1 - t * 0.6) * 255).round()));
-      canvas.restore();
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ConfettiPainter o) => o.t != t;
-}
-
-
 class _BubbleData {
   _BubbleData(this.n, this.seat, this.id);
   final int n;

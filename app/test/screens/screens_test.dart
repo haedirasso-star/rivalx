@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rivalx/cards/controller.dart';
+import 'package:rivalx/cards/engine.dart' show CardView;
 import 'package:rivalx/cards/hand.dart';
 import 'package:rivalx/cards/table_screen.dart';
 import 'package:rivalx/core/app_state.dart';
@@ -18,6 +19,8 @@ import 'package:rivalx/discs/discs_screen.dart';
 import 'package:rivalx/discs/table_view.dart';
 import 'package:rivalx/domino/controller.dart';
 import 'package:rivalx/domino/table_screen.dart';
+import 'package:rivalx/widgets/common.dart' show RxButton;
+import 'package:rivalx/widgets/match_end.dart';
 import 'package:rivalx/widgets/rematch.dart';
 import 'package:rivalx/domino/sfx.dart';
 import 'package:rivalx/main.dart' show RivalXApp;
@@ -80,12 +83,73 @@ Future<void> smooth(WidgetTester t, String name) async {
   print('SMOOTH $name ${(w.elapsedMicroseconds / 40000).toStringAsFixed(1)} ms');
 }
 
+/// A 51 table set by the test, that remembers what the player sent.
+class _Staged extends CardsController {
+  _Staged() {
+    show(melds: false);
+  }
+  final sent = <Map<String, dynamic>>[];
+  CardView? _v;
+  DominoResult? _r;
+
+  void show({required bool melds}) {
+    _v = CardView.fromJson({
+      'seat': 0, 'variant': 'c51', 'turn': 0, 'phase': 'play', 'taken': -1, 'moveNo': melds ? 2 : 1, 'roundNo': 1, 'stock': 60,
+      // four aces, 9 10 J Q of spades, and loose cards
+      'hand': melds ? [39, 15, 30, 44, 20] : [0, 13, 26, 39, 8, 9, 10, 11, 15, 30, 44, 20],
+      'oppCount': 7, 'discard': [33], 'discardCount': 4, 'opened': [melds, true], 'scores': [22, 48],
+      'last': {'seat': melds ? 0 : 1, 'kind': melds ? 'open' : 'discard', 'card': -1, 'meld': melds ? 3 : -1},
+      'melds': [
+        {'mine': false, 'kind': 'run', 'cards': [16, 17, 18, 19], 'reps': [104, 105, 106, 107]},
+        {'mine': false, 'kind': 'set', 'cards': [12, 25, 38], 'reps': [13, 113, 213]},
+        if (melds) {'mine': true, 'kind': 'set', 'cards': [0, 13, 26], 'reps': [1, 101, 201]},
+        if (melds) {'mine': true, 'kind': 'run', 'cards': [8, 9, 10, 11], 'reps': [9, 10, 11, 12]},
+      ],
+    });
+    notifyListeners();
+  }
+
+  void end() {
+    _r = const DominoResult(won: true, reason: 'finished', scores: [1, 0]);
+    notifyListeners();
+  }
+
+  @override
+  CardView? get view => _v;
+  @override
+  List<String> get names => const ['Haedir', 'Noor'];
+  @override
+  List<String> get avatars => const ['', ''];
+  @override
+  bool get online => false;
+  @override
+  int get prize => 0;
+  @override
+  DateTime? get deadline => null;
+  @override
+  Duration get turnTotal => const Duration(seconds: 45);
+  @override
+  bool get opponentConnected => true;
+  @override
+  DominoResult? get result => _r;
+  @override
+  void act(Map<String, dynamic> action) => sent.add(action);
+  @override
+  void nextRound() {}
+  @override
+  void sendEmote(String id) {}
+  @override
+  Future<void> leave() async {}
+}
+
 Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
   switch (id) {
     case 'channel_get':
       return {'on': true, 'title': 'ملخص أهداف الأسبوع', 'id': '', 'parts': 0, 'size': 0, 'url': 'https://example.com/a.mp4'};
     case 'profile_get':
       return {..._profile, 'creator': _fakeCreator};
+    case 'match_result':
+      return {'over': true, 'status': 'resolved', 'won': true};
     case 'verify_status':
       return {'status': 'none'};
     case 'sales_info':
@@ -680,6 +744,67 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await run(t, 2000);
     c.dispose();
+  });
+
+  testWidgets('51: the player chooses what to lay down, on his own side', (t) async {
+    t.view.physicalSize = const Size(2532, 1170);
+    t.view.devicePixelRatio = 3;
+    final c = _Staged();
+    await t.pumpWidget(host(CardsTableScreen(controller: c)));
+    await run(t, 1600);
+    // the big button lifts the best cards first and plays nothing
+    await t.tap(find.textContaining('اختر النزول'));
+    await run(t, 300);
+    expect(c.sent, isEmpty);
+    await shoot(t, 'cards_pick');
+    // one card dropped from a set of four stays in the hand
+    final hand = find.byType(HandView);
+    t.widget<HandView>(hand).onTap(39);
+    await run(t, 400);
+    await t.tap(find.textContaining('انزل ·'));
+    await run(t, 100);
+    expect(c.sent.single['a'], 'open');
+    expect([for (final g in c.sent.single['melds'] as List) ...g as List], isNot(contains(39)));
+    c.show(melds: true);
+    await run(t, 900);
+    await shoot(t, 'cards_sides');
+    t.view.physicalSize = const Size(1170, 2532);
+    await run(t, 500);
+    await shoot(t, 'cards_sides_upright');
+    t.view.physicalSize = const Size(2532, 1170);
+    c.end();
+    await run(t, 600);
+    expect(find.byType(RxButton), findsNothing, reason: 'the last move is seen first');
+    await run(t, 3200);
+    await shoot(t, 'match_end');
+    await t.pumpWidget(const SizedBox());
+    await run(t, 4500);
+    c.dispose();
+  });
+
+  testWidgets('the end of a dinar match: winner, prize, wallet', (t) async {
+    t.view.physicalSize = const Size(2532, 1170);
+    t.view.devicePixelRatio = 3;
+    for (final won in [true, false]) {
+      await t.pumpWidget(host(Scaffold(
+        backgroundColor: const Color(0xFF07231A),
+        body: MatchEnd(
+          key: ValueKey(won),
+          result: DominoResult(won: won, reason: won ? 'opponent_resigned' : 'finished', scores: const [], prize: 9500, stake: 5000),
+          me: 0,
+          names: const ['Haedir', 'Noor'],
+          avatars: const ['', ''],
+          scores: const [101, 64],
+          game: 'domino',
+          matchId: 'm1',
+        ),
+      )));
+      await run(t, 3600);
+      expect(find.textContaining('رصيدك الآن'), findsOneWidget);
+      await shoot(t, won ? 'match_end_won' : 'match_end_lost');
+    }
+    await t.pumpWidget(const SizedBox());
+    await run(t, 4500);
   });
 
   testWidgets('domino: sideways table and hand', (t) async {

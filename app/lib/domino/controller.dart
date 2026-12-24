@@ -18,6 +18,12 @@ class DominoResult {
   final int stake;
 }
 
+/// Two numbers by seat, turned into mine and theirs.
+List<int> _mineFirst(dynamic v, int seat) {
+  final l = [for (final x in (v as List? ?? const [])) (x as num).toInt()];
+  return l.length == 2 && seat == 1 ? [l[1], l[0]] : l;
+}
+
 /// A reaction thrown on the table (no text, only animated smileys).
 class Emote {
   const Emote(this.seat, this.id);
@@ -251,7 +257,7 @@ class OnlineDomino extends DominoController {
     _result = DominoResult(
       won: r['won'] as bool?,
       reason: '${r['reason'] ?? ''}',
-      scores: const [0, 0],
+      scores: const [],
       prize: (r['prize'] as num?)?.toInt() ?? 0,
       stake: (r['stake'] as num?)?.toInt() ?? 0,
     );
@@ -287,7 +293,7 @@ class OnlineDomino extends DominoController {
         _result = DominoResult(
           won: w < 0 ? null : w == seat,
           reason: (j['reason'] ?? '') as String,
-          scores: [for (final s in (j['scores'] as List? ?? const [0, 0])) (s as num).toInt()],
+          scores: _mineFirst(j['scores'], seat),
           prize: (j['prize'] as num?)?.toInt() ?? 0,
           stake: (j['stake'] as num?)?.toInt() ?? 0,
         );

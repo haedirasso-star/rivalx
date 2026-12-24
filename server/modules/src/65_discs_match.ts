@@ -200,7 +200,9 @@ function discsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   }
   if (eng.phase === 'round_over' || eng.phase === 'match_over') {
     if (changed) state.deadline = now + DSL.ROUND_PAUSE_MS;
-    if (eng.phase === 'match_over' && now >= state.deadline) {
+    // decided: everyone sees the last move, and the prize moves in the same moment
+    if (eng.phase === 'match_over') {
+      dsBroadcast(dispatcher, state);
       dsFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
       return { state: state };
     }
@@ -259,6 +261,7 @@ function dsFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, dispatcher: nk
     winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
     reason: reason,
     prize: rxPrize(state.stake, 2),
+    paid: !(state as any).unpaid, // the money has moved (false: it is being tried again)
     stake: state.stake,
     wins: eng ? eng.wins : [0, 0],
     rounds: eng ? eng.roundNo : 0,

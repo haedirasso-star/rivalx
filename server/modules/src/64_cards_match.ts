@@ -211,11 +211,13 @@ function cardsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   }
   if (eng.phase === 'round_over' || eng.phase === 'game_over' || eng.phase === 'match_over') {
     if (changed) state.deadline = now + CDL.ROUND_PAUSE_MS;
-    if (eng.phase === 'match_over' && now >= state.deadline) {
+    // decided: everyone sees the last move, and the prize moves in the same moment
+    if (eng.phase === 'match_over') {
+      cdBroadcast(dispatcher, state);
       cdFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
       return { state: state };
     }
-    if (eng.phase !== 'match_over' && now >= state.deadline) {
+    if (now >= state.deadline) {
       cdNextRound(eng, cdRandFn(nk));
       state.deadline = now + CDL.TURN_MS;
       changed = true;
@@ -270,6 +272,7 @@ function cdFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, dispatcher: nk
     winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
     reason: reason,
     prize: rxPrize(state.stake, 2),
+    paid: !(state as any).unpaid, // the money has moved (false: it is being tried again)
     stake: state.stake,
     scores: eng ? eng.scores : [0, 0],
     games: eng ? eng.gameNo : 0,

@@ -218,7 +218,9 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
   }
   if (eng.phase === 'round_over' || eng.phase === 'game_over') {
     if (changed) state.deadline = now + DOM.ROUND_PAUSE_MS;
-    if (eng.phase === 'game_over' && now >= state.deadline) {
+    // decided: everyone sees the last move, and the prize moves in the same moment
+    if (eng.phase === 'game_over') {
+      domBroadcast(dispatcher, state);
       domFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
       return { state: state };
     }
@@ -277,6 +279,7 @@ function domFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, dispatcher: n
     winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
     reason: reason,
     prize: rxPrize(state.stake, 2),
+    paid: !(state as any).unpaid, // the money has moved (false: it is being tried again)
     stake: state.stake,
     scores: eng ? eng.scores : [0, 0],
     wins: eng ? eng.wins : [0, 0],

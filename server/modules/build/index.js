@@ -2982,7 +2982,9 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     if (eng.phase === 'round_over' || eng.phase === 'game_over') {
         if (changed)
             state.deadline = now + DOM.ROUND_PAUSE_MS;
-        if (eng.phase === 'game_over' && now >= state.deadline) {
+        // decided: everyone sees the last move, and the prize moves in the same moment
+        if (eng.phase === 'game_over') {
+            domBroadcast(dispatcher, state);
             domFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
             return { state: state };
         }
@@ -3045,6 +3047,7 @@ function domFinish(nk, logger, dispatcher, state, winnerId, reason) {
         winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
         reason: reason,
         prize: rxPrize(state.stake, 2),
+        paid: !state.unpaid, // the money has moved (false: it is being tried again)
         stake: state.stake,
         scores: eng ? eng.scores : [0, 0],
         wins: eng ? eng.wins : [0, 0],
@@ -3274,7 +3277,9 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     if (eng.phase === 'round_over' || eng.phase === 'game_over') {
         if (changed)
             state.deadline = now + TWL.ROUND_PAUSE_MS;
-        if (eng.phase === 'game_over' && now >= state.deadline) {
+        // decided: everyone sees the last move, and the prize moves in the same moment
+        if (eng.phase === 'game_over') {
+            twBroadcast(dispatcher, state);
             twFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
             return { state: state };
         }
@@ -3337,6 +3342,7 @@ function twFinish(nk, logger, dispatcher, state, winnerId, reason) {
         winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
         reason: reason,
         prize: rxPrize(state.stake, 2),
+        paid: !state.unpaid, // the money has moved (false: it is being tried again)
         stake: state.stake,
         scores: eng ? eng.scores : [0, 0],
         games: eng ? eng.gameNo : 0,
@@ -3550,11 +3556,13 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     if (eng.phase === 'round_over' || eng.phase === 'game_over' || eng.phase === 'match_over') {
         if (changed)
             state.deadline = now + CDL.ROUND_PAUSE_MS;
-        if (eng.phase === 'match_over' && now >= state.deadline) {
+        // decided: everyone sees the last move, and the prize moves in the same moment
+        if (eng.phase === 'match_over') {
+            cdBroadcast(dispatcher, state);
             cdFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
             return { state: state };
         }
-        if (eng.phase !== 'match_over' && now >= state.deadline) {
+        if (now >= state.deadline) {
             cdNextRound(eng, cdRandFn(nk));
             state.deadline = now + CDL.TURN_MS;
             changed = true;
@@ -3613,6 +3621,7 @@ function cdFinish(nk, logger, dispatcher, state, winnerId, reason) {
         winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
         reason: reason,
         prize: rxPrize(state.stake, 2),
+        paid: !state.unpaid, // the money has moved (false: it is being tried again)
         stake: state.stake,
         scores: eng ? eng.scores : [0, 0],
         games: eng ? eng.gameNo : 0,
@@ -3851,7 +3860,9 @@ function discsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     if (eng.phase === 'round_over' || eng.phase === 'match_over') {
         if (changed)
             state.deadline = now + DSL.ROUND_PAUSE_MS;
-        if (eng.phase === 'match_over' && now >= state.deadline) {
+        // decided: everyone sees the last move, and the prize moves in the same moment
+        if (eng.phase === 'match_over') {
+            dsBroadcast(dispatcher, state);
             dsFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
             return { state: state };
         }
@@ -3914,6 +3925,7 @@ function dsFinish(nk, logger, dispatcher, state, winnerId, reason) {
         winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
         reason: reason,
         prize: rxPrize(state.stake, 2),
+        paid: !state.unpaid, // the money has moved (false: it is being tried again)
         stake: state.stake,
         wins: eng ? eng.wins : [0, 0],
         rounds: eng ? eng.roundNo : 0,

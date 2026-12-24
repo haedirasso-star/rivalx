@@ -224,7 +224,7 @@ class OnlineCards extends CardsController {
     _result = DominoResult(
       won: r['won'] as bool?,
       reason: '${r['reason'] ?? ''}',
-      scores: const [0, 0],
+      scores: const [],
       prize: (r['prize'] as num?)?.toInt() ?? 0,
       stake: (r['stake'] as num?)?.toInt() ?? 0,
     );

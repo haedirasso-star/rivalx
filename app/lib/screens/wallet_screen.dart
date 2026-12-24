@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/calm.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
@@ -216,7 +217,13 @@ class _BalanceCard extends StatefulWidget {
 }
 
 class _BalanceCardState extends State<_BalanceCard> with SingleTickerProviderStateMixin {
-  late final AnimationController _sweep = AnimationController(vsync: this, duration: const Duration(milliseconds: 5200))..repeat();
+  late final AnimationController _sweep = AnimationController(vsync: this, duration: const Duration(milliseconds: 5200));
+  @override
+  void initState() {
+    super.initState();
+    if (!calm) _sweep.repeat();
+  }
+
   @override
   void dispose() {
     _sweep.dispose();

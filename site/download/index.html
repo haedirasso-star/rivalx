@@ -4,67 +4,123 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>تحميل RivalX</title>
-<meta name="description" content="حمّل تطبيق RivalX للأندرويد: تحديات الطاولي والدومينو والورق والنرد">
+<meta name="description" content="حمّل RivalX: طاولي ودومينو وورق ونرد وتوقعات كرة القدم ضد لاعبين حقيقيين">
+<meta name="theme-color" content="#000000">
+<meta property="og:title" content="حمّل RivalX">
+<meta property="og:description" content="طاولي ودومينو وورق ونرد وتوقعات كرة القدم">
+<link rel="icon" href="../app/favicon.png">
+<link rel="preload" as="image" href="stadium.webp">
+<link rel="preload" as="font" type="font/woff2" href="noto.woff2" crossorigin>
 <style>
-  @font-face { font-family: Anton; src: url(Anton-Regular.ttf); }
-  :root { --bg: #0b0d12; --card: #151821; --line: #262b38; --text: #f3efe6; --muted: #9aa3b5; --flare: #ff5a1f; --gold: #f6c453; }
-  * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; background: radial-gradient(120% 80% at 50% 0%, #2a1408 0%, var(--bg) 55%); color: var(--text);
-    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; display: flex; align-items: center; justify-content: center; padding: 24px; }
-  .wrap { width: 100%; max-width: 460px; text-align: center; }
-  .logo { font-family: Anton, Impact, sans-serif; font-size: 64px; letter-spacing: 2px; line-height: 1; }
+  @font-face { font-family: Anton; src: url(Anton-Regular.ttf); font-display: swap; }
+  @font-face { font-family: Noto; src: url(noto.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+  :root { color-scheme: dark; --ink: #f5f5f7; --mute: #a8a8b0; --flare: #ff4a1c; --card: #141416; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: #000; color: var(--ink); font: 17px/1.65 Noto, system-ui, sans-serif; overflow-x: clip; }
+  a { color: inherit; }
+  .in { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  .hero { position: relative; isolation: isolate; padding: 22px 0 0; text-align: center; overflow: clip; }
+  .hero::before { content: ""; position: absolute; inset: 0 0 auto; height: min(760px, 100%); z-index: -1; background: url(stadium.webp) 50% 0 / cover;
+    -webkit-mask: linear-gradient(#000 45%, transparent); mask: linear-gradient(#000 45%, transparent); opacity: .85; }
+  .logo { font: 400 34px/1 Anton, Impact, sans-serif; letter-spacing: 1px; direction: ltr; }
   .logo b { color: var(--flare); font-weight: 400; }
-  .tag { color: var(--muted); margin: 10px 0 28px; font-size: 16px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 22px; }
-  .btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 18px; border-radius: 16px; border: 0;
-    background: linear-gradient(180deg, #ff7a3d, var(--flare)); color: #fff; font-size: 20px; font-weight: 800; text-decoration: none;
-    box-shadow: 0 10px 30px rgba(255, 90, 31, .35); }
+  h1 { font-size: clamp(26px, 7.2vw, 58px); line-height: 1.25; font-weight: 800; margin: 26px 0 6px; text-shadow: 0 2px 24px #000a; }
+  .sub { margin: 0 auto 22px; max-width: 32ch; font-size: 18px; text-shadow: 0 1px 12px #000; }
+  .get { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 62px; width: min(100%, 340px); padding: 10px 24px; border-radius: 18px;
+    font-weight: 800; font-size: 20px; text-decoration: none; background: #26262b; color: var(--ink); }
+  .btn.main { background: var(--flare); color: #180400; }
   .btn:active { transform: scale(.98); }
-  .meta { margin-top: 12px; color: var(--muted); font-size: 13px; min-height: 18px; }
-  .games { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin: 18px 0 4px; }
-  .games span { background: #1d2130; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; }
-  h2 { font-size: 16px; margin: 26px 0 10px; text-align: right; }
-  ol { text-align: right; margin: 0; padding-inline-start: 20px; color: #d9d4c9; line-height: 1.9; font-size: 14.5px; }
-  .note { margin-top: 16px; background: rgba(246, 196, 83, .08); border: 1px solid rgba(246, 196, 83, .35); border-radius: 14px; padding: 12px;
-    color: var(--gold); font-size: 13.5px; text-align: right; line-height: 1.7; }
-  .foot { margin-top: 22px; color: #6b7385; font-size: 12px; }
+  .btn:focus-visible, summary:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  .meta { color: #d5d5da; font-size: 14px; margin: 12px 0 0; min-height: 24px; text-shadow: 0 1px 10px #000; }
+  .phones { position: relative; width: min(100%, 620px); aspect-ratio: 1 / .96; margin: 22px auto 0; }
+  .phones img { position: absolute; display: block; height: auto; border-radius: 9% / 5%; border: 6px solid #0a0a0c; box-shadow: 0 0 0 1.5px #6b6f78, 0 24px 50px #000c; background: #0a0a0c; }
+  .phones .c { width: 45%; left: 27.5%; top: 2%; z-index: 2; border-radius: 9% / 5.6%; }
+  .phones .l, .phones .r { width: 35%; top: 11%; }
+  .phones .l { left: 4%; transform: rotate(-9deg); }
+  .phones .r { right: 4%; transform: rotate(9deg); }
+  h2 { font-size: 26px; line-height: 1.35; font-weight: 800; margin: 0 0 16px; }
+  section { padding: 34px 0 0; }
+  .games { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; padding: 0; margin: 0; list-style: none; text-align: center; font-weight: 700; }
+  .games img { width: 100%; height: auto; max-width: 150px; aspect-ratio: 1; border-radius: 24%; display: block; margin: 0 auto 8px; }
+  @media (max-width: 560px) { .games { gap: 8px; font-size: 13.5px; } .hero::before { height: 520px; } }
+  .steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+  .steps li { counter-increment: s; background: var(--card); border-radius: 20px; padding: 18px 20px; }
+  .steps li::before { content: counter(s); display: block; font-size: 30px; line-height: 1.2; font-weight: 800; color: var(--flare); }
+  details { background: var(--card); border-radius: 18px; padding: 4px 20px; margin-top: 12px; }
+  summary { cursor: pointer; font-weight: 700; min-height: 52px; display: flex; align-items: center; }
+  details p { margin: 0 0 16px; color: #d0d0d6; }
+  footer { padding: 34px 0 44px; text-align: center; color: var(--mute); font-size: 14.5px; }
+  footer a { display: inline-block; padding: 10px; }
+  .android .ios, .iphone .apk { display: none; }
 </style>
 </head>
 <body>
-<div class="wrap">
+<header class="hero"><div class="in">
   <div class="logo">RIVAL<b>X</b></div>
-  <div class="tag">تحدَّ أصدقاءك والعب أونلاين</div>
-  <div class="card">
-    <!-- always the newest build: the site copies it here after every Android build (works on every Android 7+ phone) -->
-    <a class="btn" id="dl" href="RivalX.apk" download="RivalX.apk" type="application/vnd.android.package-archive">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
-      تحميل للأندرويد
+  <h1>تحدَّ ربعك والعب أونلاين</h1>
+  <p class="sub">طاولي ودومينو وورق ونرد، وتوقعات كرة القدم بنقاط مجانية</p>
+  <div class="get">
+    <!-- always the newest build: the site copies it here after every Android build (Android 7 and newer) -->
+    <a class="btn main apk" id="dl" href="RivalX.apk" download="RivalX.apk" type="application/vnd.android.package-archive">
+      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+      <span>حمّل للأندرويد</span>
     </a>
-    <div class="meta" id="meta">يعمل على كل أجهزة أندرويد 7 أو أحدث</div>
-    <div class="games"><span>الطاولي</span><span>الدومينو</span><span>الورق</span><span>النرد</span><span>كرة القدم</span></div>
-    <h2>طريقة التثبيت</h2>
-    <ol>
-      <li>افتح هذه الصفحة في <b>Chrome</b> (وليس من داخل تطبيق آخر)، ثم اضغط «تحميل للأندرويد» وانتظر حتى يكتمل التحميل 100%.</li>
-      <li>افتح الملف <b>RivalX.apk</b> من الإشعارات أو من مجلد التنزيلات.</li>
-      <li>إذا طلب الهاتف، اسمح بالتثبيت من هذا المصدر ثم ارجع واضغط «تثبيت».</li>
-    </ol>
-    <div class="note">إذا ظهرت رسالة «الحزمة تبدو غير صالحة»: فالتحميل لم يكتمل. احذف ملف RivalX من التنزيلات وحمّله من جديد في Chrome.<br>وإذا ظهرت «التطبيق غير مثبّت» وعندك نسخة قديمة: احذف القديمة مرة واحدة ثم ثبّت الجديدة.</div>
-    <div class="meta"><a href="https://github.com/haedirasso-star/rivalx/releases/download/latest-android/RivalX.apk" style="color:var(--muted)">رابط تحميل بديل</a></div>
+    <a class="btn ios" id="ios" href="../app/">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M11 18.5h2"/></svg>
+      <span>افتح نسخة الآيفون</span>
+    </a>
   </div>
-  <div class="foot">RivalX</div>
-</div>
+  <p class="meta" id="meta"></p>
+  <div class="phones">
+    <img class="l" src="screen-home.webp" width="520" height="1125" alt="الصفحة الرئيسية في RivalX">
+    <img class="r" src="screen-football.webp" width="520" height="1125" alt="توقّع مباراة بنقاط مجانية">
+    <img class="c" src="screen-domino.webp" width="640" height="1089" alt="طاولة الدومينو">
+  </div>
+</div></header>
+
+<main class="in">
+  <section><h2>خمسة أقسام في تطبيق واحد</h2>
+    <ul class="games">
+      <li><img loading="lazy" src="game-tawla.webp" width="224" height="224" alt="">الطاولي</li>
+      <li><img loading="lazy" src="game-domino.webp" width="224" height="224" alt="">الدومينو</li>
+      <li><img loading="lazy" src="game-cards51.webp" width="224" height="224" alt="">الورق</li>
+      <li><img loading="lazy" src="game-discs3.webp" width="224" height="224" alt="">النرد</li>
+      <li><img loading="lazy" src="game-football.webp" width="224" height="224" alt="">كرة القدم</li>
+    </ul>
+  </section>
+  <section class="apk"><h2>التثبيت على الأندرويد</h2>
+    <ol class="steps">
+      <li>افتح هذه الصفحة في <b>Chrome</b>، واضغط «حمّل للأندرويد» وانتظر حتى يكتمل التحميل.</li>
+      <li>افتح ملف <b>RivalX.apk</b> من الإشعارات أو من مجلد التنزيلات.</li>
+      <li>إذا طلب الهاتف، اسمح بالتثبيت من هذا المصدر، ثم ارجع واضغط «تثبيت».</li>
+    </ol>
+    <details><summary>ظهرت رسالة «الحزمة تبدو غير صالحة»؟</summary><p>التحميل لم يكتمل. احذف ملف RivalX من التنزيلات، وحمّله من جديد في Chrome.</p></details>
+    <details><summary>ظهرت رسالة «التطبيق غير مثبّت»؟</summary><p>إذا عندك نسخة قديمة، احذفها مرة واحدة ثم ثبّت الجديدة. حسابك محفوظ، فقط سجّل الدخول من جديد.</p></details>
+  </section>
+  <section class="ios"><h2>التثبيت على الآيفون</h2>
+    <ol class="steps">
+      <li>افتح نسخة الآيفون في <b>Safari</b>.</li>
+      <li>اضغط زر المشاركة، ثم «إضافة إلى الشاشة الرئيسية».</li>
+      <li>اضغط «إضافة»، ثم افتح RivalX من شاشتك.</li>
+    </ol>
+  </section>
+</main>
+<footer><a class="apk" href="https://github.com/haedirasso-star/rivalx/releases/download/latest-android/RivalX.apk">رابط تحميل بديل للأندرويد</a></footer>
 <script>
-  // size and date of the newest build, from the public release
-  fetch('https://api.github.com/repos/haedirasso-star/rivalx/releases/tags/latest-android')
+  // each phone sees its own way first; a computer sees both
+  const ua = navigator.userAgent, root = document.documentElement;
+  const iphone = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (/Android/i.test(ua)) root.classList.add('android');
+  if (iphone) { root.classList.add('iphone'); document.getElementById('ios').classList.add('main'); }
+  else fetch('https://api.github.com/repos/haedirasso-star/rivalx/releases/tags/latest-android')
     .then((r) => (r.ok ? r.json() : null))
     .then((r) => {
       const a = r && (r.assets || []).find((x) => x.name === 'RivalX.apk');
       if (!a) return;
-      const mb = (a.size / 1048576).toFixed(0);
-      const d = new Date(a.updated_at).toLocaleDateString('ar-IQ', { year: 'numeric', month: 'long', day: 'numeric' });
-      document.getElementById('meta').textContent = `${mb} ميگابايت · آخر تحديث ${d} · كل أجهزة أندرويد 7 أو أحدث`;
-    })
-    .catch(() => {});
+      const d = new Date(a.updated_at).toLocaleDateString('ar-IQ-u-nu-latn', { year: 'numeric', month: 'long', day: 'numeric' });
+      document.getElementById('meta').textContent = `${Math.round(a.size / 1048576)} ميغابايت، آخر تحديث ${d}، أندرويد 7 أو أحدث`;
+    }).catch(() => {});
 </script>
 </body>
 </html>

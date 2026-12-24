@@ -26,6 +26,20 @@ await p.click('#install .x');
 await p.waitForTimeout(16000);
 await shot('2_home');
 console.log('first opening, before compression:', (bytes / 1e6).toFixed(1), 'MB');
+// pictures the page draws while nobody touches it (sixty a second is a hot, slow phone)
+const idle = (pg) => pg.evaluate(() => new Promise((ok) => {
+  let n = 0; const raf = window.requestAnimationFrame;
+  window.requestAnimationFrame = (f) => { n++; return raf(f); };
+  setTimeout(() => { window.requestAnimationFrame = raf; ok(n); }, 4000);
+}));
+console.log('frames in 4 quiet seconds, new:', await idle(p));
+if (process.env.OLD) {
+  const o = await c.newPage();
+  await o.goto(process.env.OLD);
+  await o.waitForTimeout(30000);
+  console.log('frames in 4 quiet seconds, site now:', await idle(o));
+  await o.close();
+}
 const { width: W, height: H } = p.viewportSize();
 // the five sections of the bottom bar, right to left
 for (const i of [1, 2, 3, 4]) {
@@ -60,6 +74,22 @@ if (process.env.TABLE) { // a free table on the real server with a test account:
   await shot('9_table');
   await p.waitForTimeout(10000);
   await shot('9_table_b');
+}
+// the same app on an Android phone: the bar on top, the app under it
+{
+  const { chromium } = await import('playwright');
+  const a = await chromium.launch();
+  const ac = await a.newContext({ ...devices['Pixel 7'], locale: 'ar', serviceWorkers: 'block' });
+  const ap = await ac.newPage();
+  ap.on('pageerror', (e) => bad.push('page: android ' + e.message));
+  await ap.goto('http://localhost:8080/rivalx/app/');
+  await ap.waitForSelector('#getapp', { timeout: 30000 });
+  await ap.waitForTimeout(25000);
+  await ap.screenshot({ path: out + '8_android.png' });
+  await ap.click('#getapp button');
+  await ap.waitForTimeout(2500);
+  await ap.screenshot({ path: out + '8_android_closed.png' });
+  await a.close();
 }
 console.log('problems:', bad.length ? '\n' + [...new Set(bad)].slice(0, 40).join('\n') : 'none');
 console.log(JSON.stringify(await p.evaluate(() => ({ sw: !!navigator.serviceWorker, rx: Object.keys(window.rx) }))));

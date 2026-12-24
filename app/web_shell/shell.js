@@ -1,6 +1,11 @@
 // The browser side of the web app (lib/core/browser_web.dart calls these).
 'use strict';
 (() => {
+  // Phones report three or more dots per point; drawing that many costs far more than the eye
+  // gains. Two are drawn (fewer on weak phones), which is less than half the work.
+  const most = (navigator.deviceMemory || 8) <= 3 ? 1.6 : 2;
+  if (devicePixelRatio > most) Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => most });
+
   const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
   const script = (src) => new Promise((ok, no) => {
     const s = document.createElement('script');
@@ -67,6 +72,26 @@
     box.querySelector('.x').onclick = () => { box.remove(); try { localStorage.setItem('rx_install', '1'); } catch (_) {} };
     document.body.append(box);
   };
+
+  // Android has a real app: a bar on top offers it (closed for a week when dismissed)
+  const android = () => {
+    if (!/Android/i.test(navigator.userAgent)) return;
+    let until = 0;
+    try { until = Number(localStorage.getItem('rx_getapp')) || 0; } catch (_) {}
+    if (Date.now() < until) return;
+    // the page itself gets shorter when the keyboard opens, so the box under the bar does too
+    document.querySelector('meta[name=viewport]').content += ',interactive-widget=resizes-content';
+    const bar = el('<div id="getapp"><img src="icons/Icon-192.png" alt=""><div><b>حمّل RivalX على هاتفك</b>أسرع وأخف من المتصفح</div><a href="../download/">تحميل</a><button type="button" aria-label="إغلاق">×</button></div>');
+    const host = el('<div id="host"></div>');
+    bar.querySelector('button').onclick = () => {
+      bar.remove();
+      host.style.top = 0;
+      try { localStorage.setItem('rx_getapp', String(Date.now() + 7 * 864e5)); } catch (_) {}
+    };
+    document.body.append(host, bar);
+    window.rxHost = host;
+  };
+  android();
 
   let started = false;
   const ready = () => {

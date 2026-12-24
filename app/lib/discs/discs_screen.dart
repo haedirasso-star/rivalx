@@ -9,11 +9,12 @@ import '../widgets/table_kit.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../domino/controller.dart' show DominoResult;
 import '../domino/sfx.dart';
 import '../tawla/board.dart' show DieFace;
 import '../widgets/common.dart';
 import '../widgets/dice3d.dart';
-import '../widgets/rematch.dart';
+import '../widgets/match_end.dart';
 import 'engine.dart';
 import 'table_view.dart';
 import 'online.dart';
@@ -403,38 +404,27 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
         if (!_busy && _e.phase == 'round_over')
           Positioned.fill(child: _Overlay(won: _e.roundWinner == 0, title: _e.roundWinner == 0 ? s.t('cd_round_won') : s.t('cd_round_lost'), wins: _e.wins, button: _online ? null : s.t('cd_next_round'), onTap: _online ? null : _nextRound)),
         if (_online && _over == null) Positioned.fill(child: TableWatch(link: widget.online!.link)),
-        if (_online && !_busy && _over != null && (_e.phase != 'round_over' || _over!['reason'] != 'finished'))
-          Positioned.fill(
-            child: Container(
-              color: const Color(0xCC000000),
-              child: ResultLayout(
-                info: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(
-                    (_over!['winnerSeat'] as num? ?? -1).toInt() < 0 ? s.t('dom_refunded') : ((_over!['winnerSeat'] as num).toInt() == _seat ? s.t('dom_you_win') : s.t('dom_you_lose')),
-                    style: RxTextDark.display(40, color: (_over!['winnerSeat'] as num? ?? -1).toInt() == _seat ? RxDark.gold : RxDark.bone),
-                  ),
-                  if ((_over!['reason'] ?? 'finished') != 'finished') ...[
-                    const SizedBox(height: 8),
-                    Text(s.t('dom_reason_${_over!['reason']}'), textAlign: TextAlign.center, style: RxTextDark.body(14, color: RxDark.muted)),
-                  ],
-                ]),
-                panel: RematchPanel(game: 'discs3', matchId: widget.online!.matchId, stake: (_over!['stake'] as num? ?? 0).toInt()),
-              ),
-            ),
-          ),
-        if (!_online && !_busy && _e.phase == 'match_over')
-          Positioned.fill(
-            child: _Overlay(
-              won: _e.winner == 0,
-              title: _e.winner == 0 ? s.t('dom_you_win') : s.t('dom_you_lose'),
-              wins: widget.need > 1 ? _e.wins : null,
-              button: s.t('dom_play_again'),
-              onTap: _restart,
-              onBack: () => Navigator.of(context).pop(),
-            ),
-          ),
+        if (_online ? !_busy && _queue.isEmpty && _over != null : !_busy && _e.phase == 'match_over') Positioned.fill(child: _end()),
       ]),
       ),
+    );
+  }
+
+  Widget _end() {
+    final o = _over;
+    final w = o == null ? (_e.winner == 0 ? _seat : 1 - _seat) : (o['winnerSeat'] as num? ?? -1).toInt();
+    int n(String k) => (o?[k] as num? ?? 0).toInt();
+    return MatchEnd(
+      result: DominoResult(won: w < 0 ? null : w == _seat, reason: '${o?['reason'] ?? 'finished'}', scores: const [], prize: n('prize'), stake: n('stake')),
+      me: 0,
+      names: [widget.myName, _online ? _rivalName : widget.botName],
+      avatars: [widget.myAvatar, _online ? _rivalAvatar : 'robot'],
+      scores: (_online ? _need : widget.need) > 1 ? _e.wins : const [],
+      game: 'discs3',
+      matchId: widget.online?.matchId,
+      onPlayAgain: _online ? null : _restart,
+      // the winning throw has its own sound; an ending without one is heard here
+      onShown: (won) => o != null && o['reason'] != 'finished' ? _sfx.play(won ? 'win' : 'lose') : null,
     );
   }
 
@@ -511,16 +501,14 @@ class _RuleRow extends StatelessWidget {
 }
 
 class _Overlay extends StatelessWidget {
-  const _Overlay({required this.won, required this.title, required this.button, required this.onTap, this.wins, this.onBack});
+  const _Overlay({required this.won, required this.title, required this.button, required this.onTap, this.wins});
   final bool won;
   final String title;
   final String? button; // none online: the server starts the next round
   final VoidCallback? onTap;
-  final VoidCallback? onBack;
   final List<int>? wins;
   @override
   Widget build(BuildContext context) {
-    final s = context.s;
     return Container(
       color: const Color(0xB3000000),
       alignment: Alignment.center,
@@ -538,7 +526,6 @@ class _Overlay extends StatelessWidget {
           Directionality(textDirection: TextDirection.ltr, child: Text('${wins![0]} — ${wins![1]}', style: RxTextDark.score(26))),
         ],
         if (button != null) ...[const SizedBox(height: 24), RxButton(label: button!, onPressed: onTap)],
-        if (onBack != null) ...[const SizedBox(height: 10), RxButton(label: s.t('dom_back'), secondary: true, onPressed: onBack)],
       ]),
     );
   }

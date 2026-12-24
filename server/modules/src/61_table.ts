@@ -38,6 +38,7 @@ function tbAway(state: TableState, seat: number): void {
   var id = state.players[seat];
   if (state.leftAt[id]) return;
   state.leftAt[id] = Date.now();
+  alMark(state, seat, 'away');
   state.timeouts[seat] = 0; // turns missed while the line was dying do not count
 }
 
@@ -47,6 +48,7 @@ function tbBack(state: TableState, seat: number): void {
   if (!left) return;
   if (state.awayUsed) state.awayUsed[seat] += Math.max(0, Date.now() - left);
   delete state.leftAt[id];
+  alMark(state, seat, 'back');
 }
 
 function tbJoin(state: TableState, presences: nkruntime.Presence[]): void {

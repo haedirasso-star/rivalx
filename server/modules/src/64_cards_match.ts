@@ -135,6 +135,7 @@ function cardsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     return { state: state };
   }
   var eng = state.engine;
+  alTrack(state);
   // someone's phone dropped off: the game waits (61_table)
   var table = tbTick(state, now, eng.phase === 'match_over');
   if (table === 'void' || table === 'lost0' || table === 'lost1') {
@@ -185,6 +186,7 @@ function cardsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     }
     state.timeouts[seat] = 0;
     changed = true;
+    alTrack(state);
   }
   // the platform's player in turn: draws, thinks, then plays its turn
   if (eng.phase === 'draw' || eng.phase === 'play') {
@@ -205,17 +207,23 @@ function cardsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     }
     // the clock ran out: the server finishes the turn for the player
     var guard = 0;
-    while ((eng.phase === 'draw' || eng.phase === 'play') && eng.turn === who && guard++ < 10) cdBotStep(eng, who, cdRandFn(nk), 1);
+    while ((eng.phase === 'draw' || eng.phase === 'play') && eng.turn === who && guard++ < 10) {
+      cdBotStep(eng, who, cdRandFn(nk), 1);
+      alTrack(state);
+    }
     state.deadline = now + CDL.TURN_MS;
     changed = true;
   }
+  alTrack(state);
   if (eng.phase === 'round_over' || eng.phase === 'game_over' || eng.phase === 'match_over') {
     if (changed) state.deadline = now + CDL.ROUND_PAUSE_MS;
-    if (eng.phase === 'match_over' && now >= state.deadline) {
+    // decided: everyone sees the last move, and the prize moves in the same moment
+    if (eng.phase === 'match_over') {
+      cdBroadcast(dispatcher, state);
       cdFinish(nk, logger, dispatcher, state, state.players[eng.winner], 'finished');
       return { state: state };
     }
-    if (eng.phase !== 'match_over' && now >= state.deadline) {
+    if (now >= state.deadline) {
       cdNextRound(eng, cdRandFn(nk));
       state.deadline = now + CDL.TURN_MS;
       changed = true;
@@ -270,6 +278,7 @@ function cdFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, dispatcher: nk
     winnerSeat: winnerId ? rxIndexOf(state.players, winnerId) : -1,
     reason: reason,
     prize: rxPrize(state.stake, 2),
+    paid: !(state as any).unpaid, // the money has moved (false: it is being tried again)
     stake: state.stake,
     scores: eng ? eng.scores : [0, 0],
     games: eng ? eng.gameNo : 0,
@@ -285,8 +294,7 @@ function cardsMatchTerminate(ctx: nkruntime.Context, logger: nkruntime.Logger, n
 }
 
 function cardsMatchSignal(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: CardMatchState, data: string) {
-  if (data === 'admin_view') return { state: state, data: alSignalView(state, state.engine ? cdView(state.engine, 0) : null, 'cards51') };
-  return { state: state, data: '' };
+  return { state: state, data: alSignal(state, state.engine ? cdView(state.engine, 0) : null, 'cards51', data) };
 }
 
 // One player action from the app: {a: draw | take | open | meld | add | swap | discard | declare}.

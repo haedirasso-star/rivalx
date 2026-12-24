@@ -12,7 +12,7 @@ import '../core/theme.dart';
 import '../domino/controller.dart' show Emote, emoteIds, emoteGlyph;
 import '../domino/sfx.dart';
 import '../widgets/common.dart';
-import '../widgets/rematch.dart';
+import '../widgets/match_end.dart';
 import '../widgets/media.dart' show LiveDot;
 import 'card_face.dart';
 import 'controller.dart';
@@ -44,7 +44,6 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
   final List<(int, int, String)> _bubbles = [];
   int _bubbleSeq = 0;
   DateTime _lastEmote = DateTime(2000);
-  bool _resultSounded = false;
   int _lastTick = -1;
 
   // my hand as I arranged it, and the cards I picked
@@ -60,7 +59,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
   int? _coming; // a card on its way to me ([cardOnItsWay], or the one taken from the pile)
   Timer? _unsure;
   final _hand = GlobalKey<HandViewState>();
-  final _stockKey = GlobalKey(), _pileKey = GlobalKey(), _feltKey = GlobalKey();
+  final _stockKey = GlobalKey(), _pileKey = GlobalKey(), _feltKey = GlobalKey(), _mineKey = GlobalKey();
   final Map<int, GlobalKey> _meldKeys = {};
   final _aim = ValueNotifier<int?>(null); // the meld under the held card, -1 the discard pile
 
@@ -74,8 +73,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
   }
 
   /// Plays these cards on the screen now; the server's answer confirms it or brings them back.
-  void _play(List<int> ids, GlobalKey to, double width) {
-    final at = _middle(to);
+  void _play(List<int> ids, Offset? at, double width) {
     for (final id in ids) {
       if (at != null) _hand.currentState?.leaveTo(id, at, width);
     }
@@ -237,11 +235,6 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
       if (v.myTurn && !p.myTurn) HapticFeedback.selectionClick();
       if (!p.roundEnded && v.roundEnded) _sfx.play('round');
     }
-    if (c.result != null && !_resultSounded) {
-      _resultSounded = true;
-      _sfx.play(c.result!.won == true ? 'win' : 'lose');
-      HapticFeedback.heavyImpact();
-    }
     _prev = v;
     setState(() {});
   }
@@ -301,7 +294,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
     if (_busy) return;
     HapticFeedback.lightImpact();
     _sel.remove(id);
-    _play([id], _pileKey, 52);
+    _play([id], _middle(_pileKey), 52);
     if (v.isKonkan && id == _declareCard) {
       c.act({'a': 'declare', 'card': id});
     } else {
@@ -312,7 +305,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
   void _declare() {
     if (_declareCard < 0 || _busy) return;
     HapticFeedback.heavyImpact();
-    _play([_declareCard], _pileKey, 52);
+    _play([_declareCard], _middle(_pileKey), 52);
     c.act({'a': 'declare', 'card': _declareCard});
   }
 
@@ -330,7 +323,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
       return false;
     }
     _sel.removeAll(ids);
-    _play(ids, _meldKeys[index] ?? _feltKey, 34);
+    _play(ids, _middle(_meldKeys[index] ?? _feltKey), 34);
     c.act(move);
     return true;
   }
@@ -362,50 +355,49 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
 
   List<int> get _selOrdered => [for (final id in _order) if (_sel.contains(id)) id];
 
-  void _layDown() {
-    final v = c.view;
-    if (v == null) return;
-    final ids = _selOrdered;
-    if (cdCheck(ids) == null) {
-      _onError('bad_meld');
-      return;
+  /// The picked cards split into whole melds, or null when some of them belong to none.
+  (List<List<int>>, int)? _split(List<int> ids) {
+    if (ids.length < 3) return null;
+    final b = cdBest(ids, -1, byHand: true);
+    if (b.pts != cdSum(ids)) return null;
+    final groups = cdPick(ids, b.melds);
+    var pts = 0;
+    for (final g in groups) {
+      final ok = cdCheck(g);
+      if (ok == null) return null;
+      pts += ok.pts;
     }
-    if (_busy) return;
-    HapticFeedback.mediumImpact();
-    _play(ids, _feltKey, 34);
-    if (v.opened[0]) {
-      c.act({'a': 'meld', 'cards': ids});
-    } else {
-      c.act({'a': 'open', 'melds': [ids]});
-    }
-    setState(_sel.clear);
+    return (groups, pts);
   }
 
-  /// One tap: lays down every meld the hand holds (opening with 51 if needed), then any
-  /// card that fits on the table.
-  void _layAll() {
+  /// Lays down exactly the cards the player picked: one meld or several at once.
+  void _layDown() {
     final v = c.view;
-    if (v == null) return;
-    final must = v.taken >= 0 ? (cdIsJoker(v.taken) ? 52 : cdKey(v.taken)) : -1;
-    final b = cdBest(_order, must);
-    if (_busy) return;
+    final split = _split(_selOrdered);
+    if (v == null || _busy) return;
+    if (split == null) return _onError('bad_meld');
     HapticFeedback.mediumImpact();
+    _play(_selOrdered, _middle(_mineKey) ?? _middle(_feltKey), 34);
+    setState(_sel.clear);
     if (!v.opened[0]) {
-      if (b.pts < cdOpenMin) {
-        _onError('need_51');
-        return;
-      }
-      final all = cdPick(_order, b.melds);
-      _play([for (final g in all) ...g], _feltKey, 34);
-      c.act({'a': 'open', 'melds': all});
+      c.act({'a': 'open', 'melds': split.$1});
     } else {
-      final all = cdPick(_order, b.melds);
-      _play([for (final g in all) ...g], _feltKey, 34);
-      for (final g in all) {
+      for (final g in split.$1) {
         c.act({'a': 'meld', 'cards': g});
       }
     }
-    setState(_sel.clear);
+  }
+
+  /// Lifts the cards of the best lay-down without playing them: the player drops any he wants
+  /// to keep, then lays the rest.
+  void _suggest() {
+    final v = c.view;
+    if (v == null) return;
+    final must = v.taken >= 0 ? (cdIsJoker(v.taken) ? 52 : cdKey(v.taken)) : -1;
+    HapticFeedback.selectionClick();
+    setState(() => _sel
+      ..clear()
+      ..addAll(cdPick(_order, cdBest(_order, must).melds).expand((g) => g)));
   }
 
   (String, int) _best = ('', 0);
@@ -566,7 +558,27 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
                 child: IgnorePointer(child: Center(child: _Bubble(id: b.$3, up: b.$2 == v.seat))),
               ),
           if (v != null && (v.phase == 'round_over' || v.phase == 'game_over') && c.result == null) Positioned.fill(child: _RoundSummary(c: c, v: v)),
-          if (c.result != null) Positioned.fill(child: _Result(c: c, onPlayAgain: widget.onPlayAgain)),
+          if (c.result != null) Positioned.fill(
+              child: MatchEnd(
+                result: c.result!,
+                me: v?.seat ?? 0,
+                names: c.names,
+                avatars: c.avatars,
+                scores: v != null && v.need > 1 ? c.result!.scores : const [],
+                spectator: v?.spectator ?? false,
+                game: 'cards51',
+                matchId: c is OnlineCards ? (c as OnlineCards).matchId : null,
+                detail: v == null || c.result!.reason != 'finished'
+                    ? null
+                    : Column(children: [
+                        _ScoreLine(name: c.names[v.seat], added: v.roundPts[0], total: v.scores[0]),
+                        const SizedBox(height: 6),
+                        _ScoreLine(name: c.names[v.other], added: v.roundPts[1], total: v.scores[1]),
+                      ]),
+                onPlayAgain: widget.onPlayAgain,
+                onShown: (won) => _sfx.play(won ? 'win' : 'lose'),
+              ),
+            ),
           if (c.result == null) Positioned.fill(child: TableWatch(link: c.link)),
         ]),
       ),
@@ -596,48 +608,55 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
         ),
       ),
     ]);
-    Widget melds(double cw) => v.melds.isEmpty
-        ? Center(
-            child: Text(
-              v.isKonkan ? s.t('cd_konkan_rule') : s.t('cd_51_rule'),
-              textAlign: TextAlign.center,
-              style: RxTextDark.body(13, color: const Color(0x99FFFFFF), weight: FontWeight.w700),
+    final rule = Center(
+      child: Text(
+        v.isKonkan ? s.t('cd_konkan_rule') : s.t('cd_51_rule'),
+        textAlign: TextAlign.center,
+        style: RxTextDark.body(13, color: const Color(0x99FFFFFF), weight: FontWeight.w700),
+      ),
+    );
+    // what each player laid down lies on his own side: theirs above, mine near my hand
+    Widget side(bool mine) => Expanded(
+          child: _MeldSide(
+            key: mine ? _mineKey : null,
+            title: mine && !v.spectator ? s.t('cd_mine') : '${s.t('cd_theirs')} ${c.names[mine ? v.seat : v.other]}',
+            mine: mine,
+            aim: _aim,
+            melds: [
+              for (var i = 0; i < v.melds.length; i++)
+                if (v.melds[i].mine == mine) (i, v.melds[i]),
+            ],
+            group: (i, cw, aim) => _MeldGroup(
+              key: _meldKeys.putIfAbsent(i, GlobalKey.new),
+              meld: v.melds[i],
+              width: cw,
+              fresh: v.last != null && v.last!.meld == i && (v.last!.kind != 'discard'),
+              active: v.myTurn && v.phase == 'play' && v.opened[0] && !v.isKonkan,
+              hover: aim == i,
+              onTap: () => _onMeld(i, _selOrdered),
             ),
-          )
-        : Center(
-            child: SingleChildScrollView(
-              child: ValueListenableBuilder<int?>(
-                valueListenable: _aim,
-                builder: (context, aim, _) => Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    for (var i = 0; i < v.melds.length; i++)
-                      _MeldGroup(
-                        key: _meldKeys.putIfAbsent(i, GlobalKey.new),
-                        meld: v.melds[i],
-                        width: cw,
-                        fresh: v.last != null && v.last!.meld == i && (v.last!.kind != 'discard'),
-                        active: v.myTurn && v.phase == 'play' && v.opened[0] && !v.isKonkan,
-                        hover: aim == i,
-                        onTap: () => _onMeld(i, _selOrdered),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          );
+          ),
+        );
+    final none = v.melds.isEmpty;
     return Stack(key: _feltKey, fit: StackFit.passthrough, children: [
       Positioned.fill(child: RepaintBoundary(child: BakedPaint(id: ('cards_felt', mark), painter: _FeltPainter(mark), padOf: (_) => 28, sharp: 2.5))),
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: Directionality(
           textDirection: TextDirection.ltr,
-          child: LayoutBuilder(builder: (context, box) {
-            if (wide) return Row(children: [const SizedBox(width: 10), piles, const SizedBox(width: 8), Expanded(child: melds((box.maxHeight / 6).clamp(28.0, 38.0)))]);
-            return Column(children: [Expanded(child: melds((box.maxWidth / 11).clamp(28.0, 40.0))), const SizedBox(height: 8), piles]);
-          }),
+          child: wide
+              ? Row(children: [
+                  const SizedBox(width: 10),
+                  piles,
+                  const SizedBox(width: 8),
+                  Expanded(child: none ? rule : Column(children: [side(false), const SizedBox(height: 6), side(true)])),
+                ])
+              : Column(children: [
+                  if (none) Expanded(child: rule) else side(false),
+                  const SizedBox(height: 8),
+                  piles,
+                  if (!none) ...[const SizedBox(height: 8), side(true)],
+                ]),
         ),
       ),
     ]);
@@ -653,7 +672,8 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
     final dbl = _lastTapId == id && now.difference(_lastTap).inMilliseconds < 320;
     _lastTap = now;
     _lastTapId = id;
-    if (dbl && !_busy && v.myTurn && v.phase == 'play' && (v.taken < 0 || v.isKonkan)) {
+    // a quick second tap throws a card, but never while several are being picked
+    if (dbl && _sel.every((x) => x == id) && !_busy && v.myTurn && v.phase == 'play' && (v.taken < 0 || v.isKonkan)) {
       _discard(id); // a double tap throws the card
       return;
     }
@@ -736,23 +756,22 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
         label = s.t('cd_pick_discard');
       }
     } else {
-      final chk = sel.length >= 3 ? cdCheck(sel) : null;
       final best = _bestPts(v);
-      if (chk != null && (v.opened[0] || chk.pts >= cdOpenMin)) {
-        label = '${s.t('cd_lay')} · ${chk.pts}';
-        action = _layDown;
-        hot = true;
+      final split = _split(sel);
+      if (split != null) {
+        final enough = v.opened[0] || split.$2 >= cdOpenMin;
+        label = enough ? '${s.t(v.opened[0] ? 'cd_lay' : 'cd_open')} · ${split.$2}' : '${s.t('cd_picked')} ${split.$2} / $cdOpenMin';
+        action = enough ? _layDown : null;
+        hot = enough;
       } else if (sel.length == 1 && v.taken < 0) {
         label = s.t('cd_discard');
         action = () => _discard(sel.first);
         hot = true;
-      } else if (!v.opened[0] && best >= cdOpenMin) {
-        label = '${s.t('cd_open')} · $best';
-        action = _layAll;
-        hot = true;
-      } else if (v.opened[0] && best > 0) {
-        label = '${s.t('cd_lay_all')} · $best';
-        action = _layAll;
+      } else if (sel.isNotEmpty) {
+        label = s.t('cd_pick_whole');
+      } else if (v.opened[0] ? best > 0 : best >= cdOpenMin) {
+        label = '${s.t('cd_choose')} · $best';
+        action = _suggest;
         hot = true;
       } else if (v.taken >= 0) {
         label = s.t('cd_hint_use_taken');
@@ -879,6 +898,60 @@ class _Fan extends StatelessWidget {
       height: width * 1.4,
       child: Stack(children: [
         for (var i = 0; i < ids.length; i++) Positioned(left: i * step, child: PlayingCard(id: ids[i], width: width, faceDown: faceDown)),
+      ]),
+    );
+  }
+}
+
+/// One player's part of the felt, with his name. The cards shrink a little when he has laid
+/// down many, so everything stays in view.
+class _MeldSide extends StatelessWidget {
+  const _MeldSide({super.key, required this.title, required this.mine, required this.melds, required this.aim, required this.group});
+  final String title;
+  final bool mine;
+  final List<(int, CdTableMeld)> melds;
+  final ValueNotifier<int?> aim;
+  final Widget Function(int index, double cardWidth, int? aim) group;
+
+  double _fit(double w, double h) {
+    for (var cw = 40.0; cw > 22; cw -= 2) {
+      var x = 0.0;
+      var rows = 1;
+      for (final (_, m) in melds) {
+        final mw = cw * (1 + .42 * (m.cards.length - 1)) + 11;
+        if (x > 0 && x + mw > w) {
+          rows++;
+          x = 0;
+        }
+        x += mw + 6;
+      }
+      if (rows * (cw * 1.4 + 10) + (rows - 1) * 5 <= h) return cw;
+    }
+    return 22;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = mine ? RxDark.gold : const Color(0xFF9CC3FF);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(8, 3, 8, 4),
+      decoration: BoxDecoration(color: color.withAlpha(20), borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withAlpha(70))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.rtl, style: RxTextDark.body(11.5, color: color, weight: FontWeight.w800).copyWith(height: 1.3)),
+        Expanded(
+          child: LayoutBuilder(builder: (context, box) {
+            final cw = _fit(box.maxWidth, box.maxHeight);
+            return Center(
+              child: SingleChildScrollView(
+                child: ValueListenableBuilder<int?>(
+                  valueListenable: aim,
+                  builder: (context, at, _) => Wrap(spacing: 6, runSpacing: 5, alignment: WrapAlignment.center, children: [for (final (i, _) in melds) group(i, cw, at)]),
+                ),
+              ),
+            );
+          }),
+        ),
       ]),
     );
   }
@@ -1294,7 +1367,7 @@ class _RoundSummary extends StatelessWidget {
           if (!c.online)
             RxButton(label: gameEnd ? s.t('tw_next_game') : s.t('cd_next_round'), onPressed: c.nextRound)
           else
-            Text(s.t('dom_next_soon'), style: RxTextDark.body(13, color: RxDark.muted)),
+            NextRoundIn(c.deadline),
         ]),
       ),
     );
@@ -1312,7 +1385,8 @@ class _ScoreLine extends StatelessWidget {
       width: 260,
       child: Column(children: [
         Row(children: [
-          Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(14, weight: FontWeight.w800)))),
+          Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr, style: RxTextDark.body(14, weight: FontWeight.w800)))),
+          const SizedBox(width: 8),
           if (added > 0) Text('+$added  ', style: RxTextDark.score(16, color: RxDark.flare)),
           Directionality(textDirection: TextDirection.ltr, child: Text('$total/$cdLimit', style: RxTextDark.score(16))),
         ]),
@@ -1327,48 +1401,6 @@ class _ScoreLine extends StatelessWidget {
           ),
         ),
       ]),
-    );
-  }
-}
-
-class _Result extends StatelessWidget {
-  const _Result({required this.c, this.onPlayAgain});
-  final CardsController c;
-  final VoidCallback? onPlayAgain;
-  @override
-  Widget build(BuildContext context) {
-    final s = context.s;
-    final r = c.result!;
-    final won = r.won == true;
-    final refunded = r.won == null;
-    final reason = r.reason == 'finished' || r.reason.isEmpty ? '' : s.t('dom_reason_${r.reason}');
-    final rematch = c is OnlineCards && !(c.view?.spectator ?? false) ? RematchPanel(game: 'cards51', matchId: (c as OnlineCards).matchId, stake: r.stake) : null;
-    return Container(
-      color: const Color(0xCC000000),
-      child: ResultLayout(
-        panel: rematch,
-        info: Column(mainAxisSize: MainAxisSize.min, children: [
-        TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0.4, end: 1),
-          duration: const Duration(milliseconds: 600),
-          curve: Curves.elasticOut,
-          builder: (_, t, ch) => Transform.scale(scale: t, child: ch),
-          child: Text(refunded ? s.t('dom_refunded') : ((c.view?.spectator ?? false) ? '${c.names[won ? (c.view?.seat ?? 0) : 1 - (c.view?.seat ?? 0)]} ${s.t('won_word')}' : (won ? s.t('dom_you_win') : s.t('dom_you_lose'))), style: RxTextDark.display(44, color: won ? RxDark.gold : RxDark.bone)),
-        ),
-        if (reason.isNotEmpty) Text(reason, textAlign: TextAlign.center, style: RxTextDark.body(14, color: RxDark.muted)),
-        if (c.view != null && c.view!.need > 1) ...[
-          const SizedBox(height: 12),
-          Text('${r.scores[0]} — ${r.scores[1]}', style: RxTextDark.score(26)),
-        ],
-        if (c.online && !refunded && !(c.view?.spectator ?? false)) ...[
-          const SizedBox(height: 16),
-          CoinAmount(won ? r.prize : -r.stake, size: 30, signed: true, color: won ? RxDark.win : RxDark.flare),
-        ],
-        const SizedBox(height: 26),
-        if (!c.online && onPlayAgain != null) ...[RxButton(label: s.t('dom_play_again'), onPressed: onPlayAgain), const SizedBox(height: 10)],
-        if (rematch == null) RxButton(label: s.t('dom_back'), secondary: true, onPressed: () => Navigator.of(context).pop()),
-      ]),
-      ),
     );
   }
 }

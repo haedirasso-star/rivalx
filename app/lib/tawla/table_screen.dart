@@ -11,7 +11,7 @@ import '../core/theme.dart';
 import '../domino/controller.dart' show Emote, emoteIds, emoteGlyph;
 import '../domino/sfx.dart';
 import '../widgets/common.dart';
-import '../widgets/rematch.dart';
+import '../widgets/match_end.dart';
 import '../widgets/media.dart' show LiveDot;
 import 'board.dart';
 import 'controller.dart';
@@ -36,7 +36,6 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
   final List<(int, int, String)> _bubbles = []; // (n, seat, id)
   int _bubbleSeq = 0;
   DateTime _lastEmote = DateTime(2000);
-  bool _resultSounded = false;
   int _lastTick = -1;
   static bool _autoRoll = false;
   bool _shaking = false; // the dice rattle for a moment before the throw
@@ -115,11 +114,6 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
       _sfx.play('round');
     }
     if (v != null && p != null && v.gameNo != p.gameNo) _say('${s.t('tw_game')} ${v.gameNo}');
-    if (c.result != null && !_resultSounded) {
-      _resultSounded = true;
-      _sfx.play(c.result!.won == true ? 'win' : 'lose');
-      HapticFeedback.heavyImpact();
-    }
     _prev = v;
     setState(() {});
     _maybeAutoRoll();
@@ -285,7 +279,20 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
                 child: IgnorePointer(child: _Bubble(id: b.$3, up: false)),
               ),
           if (v != null && v.phase == 'round_over' && c.result == null) Positioned.fill(child: _GameSummary(c: c, v: v)),
-          if (c.result != null) Positioned.fill(child: _Result(c: c, onPlayAgain: widget.onPlayAgain)),
+          if (c.result != null) Positioned.fill(
+              child: MatchEnd(
+                result: c.result!,
+                me: c.view?.seat ?? 0,
+                names: c.names,
+                avatars: c.avatars,
+                scores: c.result!.scores,
+                spectator: c.view?.spectator ?? false,
+                game: 'tawla',
+                matchId: c is OnlineTawla ? (c as OnlineTawla).matchId : null,
+                onPlayAgain: widget.onPlayAgain,
+                onShown: (won) => _sfx.play(won ? 'win' : 'lose'),
+              ),
+            ),
           if (c.result == null) Positioned.fill(child: TableWatch(link: c.link)),
         ]),
       ),
@@ -625,49 +632,10 @@ class _GameSummary extends StatelessWidget {
           Text('+${v.roundPoints}', style: RxTextDark.score(42, color: RxDark.flare)),
           Text('${v.scores[v.seat]} — ${v.scores[v.other]}', style: RxTextDark.score(22)),
           const SizedBox(height: 16),
-          if (!c.online) RxButton(label: s.t('tw_next_game'), onPressed: c.nextGame) else Text(s.t('dom_next_soon'), style: RxTextDark.body(13, color: RxDark.muted)),
+          if (!c.online) RxButton(label: s.t('tw_next_game'), onPressed: c.nextGame) else NextRoundIn(c.deadline),
         ]),
       ),
     );
   }
 }
 
-class _Result extends StatelessWidget {
-  const _Result({required this.c, this.onPlayAgain});
-  final TawlaController c;
-  final VoidCallback? onPlayAgain;
-  @override
-  Widget build(BuildContext context) {
-    final s = context.s;
-    final r = c.result!;
-    final won = r.won == true;
-    final refunded = r.won == null;
-    final reason = r.reason == 'finished' || r.reason.isEmpty ? '' : s.t('dom_reason_${r.reason}');
-    final rematch = c is OnlineTawla && !(c.view?.spectator ?? false) ? RematchPanel(game: 'tawla', matchId: (c as OnlineTawla).matchId, stake: r.stake) : null;
-    return Container(
-      color: const Color(0xCC000000),
-      child: ResultLayout(
-        panel: rematch,
-        info: Column(mainAxisSize: MainAxisSize.min, children: [
-        TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0.4, end: 1),
-          duration: const Duration(milliseconds: 600),
-          curve: Curves.elasticOut,
-          builder: (_, t, ch) => Transform.scale(scale: t, child: ch),
-          child: Text(refunded ? s.t('dom_refunded') : ((c.view?.spectator ?? false) ? '${c.names[won ? (c.view?.seat ?? 0) : 1 - (c.view?.seat ?? 0)]} ${s.t('won_word')}' : (won ? s.t('dom_you_win') : s.t('dom_you_lose'))), style: RxTextDark.display(44, color: won ? RxDark.flare : RxDark.bone)),
-        ),
-        if (reason.isNotEmpty) Text(reason, textAlign: TextAlign.center, style: RxTextDark.body(14, color: RxDark.muted)),
-        const SizedBox(height: 12),
-        Text('${r.scores[0]} — ${r.scores[1]}', style: RxTextDark.score(26)),
-        if (c.online && !refunded && !(c.view?.spectator ?? false)) ...[
-          const SizedBox(height: 16),
-          CoinAmount(won ? r.prize : -r.stake, size: 30, signed: true, color: won ? RxDark.win : RxDark.flare),
-        ],
-        const SizedBox(height: 26),
-        if (!c.online && onPlayAgain != null) ...[RxButton(label: s.t('dom_play_again'), onPressed: onPlayAgain), const SizedBox(height: 10)],
-        if (rematch == null) RxButton(label: s.t('dom_back'), secondary: true, onPressed: () => Navigator.of(context).pop()),
-      ]),
-      ),
-    );
-  }
-}

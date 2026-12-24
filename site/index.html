@@ -117,6 +117,7 @@
   }
   @media (max-width:520px){.g3,.g2{grid-template-columns:1fr}}
 </style>
+<link rel="stylesheet" href="watch.css">
 </head>
 <body>
 
@@ -159,6 +160,7 @@
   <p id="dlgMsg" style="margin-top:0;font-weight:600"></p><input id="dlgIn" class="ltr hide" style="width:100%;margin-bottom:12px">
   <div class="row" style="justify-content:flex-end"><button class="btn ghost" id="dlgNo">إلغاء</button><button class="btn" id="dlgYes">تأكيد</button></div></div></div>
 
+<script src="watch.js"></script>
 <script>
 'use strict';
 // ───────────────────────── state & API ─────────────────────────
@@ -347,7 +349,7 @@ $('#drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') cl
 const coin = (n, signed) => `<span class="mono ltr">${signed && n > 0 ? '+' : ''}${fmt(n)} <span class="muted">${esc(S.cur)}</span></span>`;
 const STATUS_AR = { open: 'بانتظار خصم', live: 'جارية', disputed: 'نزاع', resolved: 'منتهية', cancelled: 'ملغاة', void: 'أعيدت' };
 const STATUS_CLS = { live: 'gold', disputed: 'bad', resolved: 'ok' };
-const KIND_AR = { mint: 'سكّ عملة', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', distributor_gift: 'هدية موزع', ban: 'حظر', unban: 'فك حظر', roles: 'أدوار', content: 'محتوى' };
+const KIND_AR = { mint: 'سكّ عملة', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', distributor_gift: 'هدية موزع', ban: 'حظر', unban: 'فك حظر', watch: 'مشاهدة مباراة', roles: 'أدوار', content: 'محتوى' };
 const REASON_AR = { purchase: 'إيداع', withdraw_hold: 'طلب سحب (محجوز)', withdraw_paid: 'سحب مدفوع', withdraw_reject: 'سحب مرفوض: أعيد', withdraw_cancel: 'سحب ملغى: أعيد', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', escrow: 'حجز', prize: 'جائزة مباراة', refund_cancel: 'استرداد', refund_void: 'استرداد', refund_referee: 'استرداد حكم', refund_no_show: 'استرداد', mint: 'سكّ' };
 const gameName = (id) => (S.content?.games || []).find((g) => g.id === id)?.name_ar || id;
 
@@ -567,7 +569,7 @@ RENDER.matches = async (q) => {
   const r = await call('admin_live', { q });
   const ago = (t) => (t ? Math.max(0, Math.round((Date.now() - t) / 60000)) + ' د' : '—');
   const names = (m) => m.names.map((n, i) => `<span class="ltr">${esc(n)}</span>${m.bots[i] ? ' <span class="badge gold">لاعب المنصة</span>' : ''}`).join(' <span class="muted">ضد</span> ');
-  $('#main').innerHTML = `<h1>المباريات الآن</h1><p class="sub">كل مباراة تُلعب الآن. ابحث برقم المباراة أو بإيميل اللاعب أو رقم محفظته أو اسمه، وادخل كمشاهد لترى ما يحصل بينهم (بدون أوراق أي لاعب).</p>
+  $('#main').innerHTML = `<h1>المباريات الآن</h1><p class="sub">كل مباراة تُلعب الآن. ابحث برقم المباراة أو بإيميل اللاعب أو رقم محفظته أو اسمه، واضغط «مشاهدة» لترى الطاولة كاملة وأوراق اللاعبين وكل حركة. لا يظهر شيء للاعبين، وكل مشاهدة تُسجَّل في سجل العمليات.</p>
     <div class="card row" style="gap:10px"><input id="lq" style="flex:1" placeholder="رقم مباراة، إيميل، رقم محفظة أو اسم" value="${esc(q)}"><button class="btn" id="lgo">بحث</button>${q ? '<button class="btn ghost" id="lclr">الكل</button>' : ''}</div>
     ${r.player ? `<div class="card" style="margin-top:12px"><b class="ltr">${esc(r.player.username)}</b> — ${r.player.playing ? '<span class="badge ok">يلعب الآن</span>' : '<span class="badge">لا يلعب الآن</span>'}
       <button class="btn ghost" style="margin-inline-start:8px" onclick="userDrawer('${esc(r.player.userId)}')">ملفه</button>
@@ -578,45 +580,8 @@ RENDER.matches = async (q) => {
   $('#lgo').onclick = () => RENDER.matches($('#lq').value.trim());
   $('#lq').onkeydown = (e) => { if (e.key === 'Enter') RENDER.matches($('#lq').value.trim()); };
   if ($('#lclr')) $('#lclr').onclick = () => RENDER.matches('');
-  $('#main').querySelectorAll('[data-watch]').forEach((b) => (b.onclick = () => watchMatch(b.dataset.watch, r.matches.find((m) => m.matchId === b.dataset.watch))));
+  $('#main').querySelectorAll('[data-watch]').forEach((b) => (b.onclick = () => Watch.show(b.dataset.watch, r.matches.find((m) => m.matchId === b.dataset.watch))));
 };
-
-// Watching one match: the public board, refreshed every 2 seconds, while the drawer is open.
-function watchMatch(id, row) {
-  let timer = 0;
-  const SUITS = ['♠', '♥', '♦', '♣'];
-  const RANKS = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-  const card = (c) => (c >= 104 ? '🃏' : `<span style="color:${[1, 2].includes(Math.floor((c % 52) / 13)) ? '#ef4444' : 'inherit'}">${RANKS[(c % 52) % 13 + 1]}${SUITS[Math.floor((c % 52) / 13)]}</span>`);
-  const tile = (t) => `<span class="mono" style="display:inline-block;border:1px solid #fff4;border-radius:6px;padding:2px 5px;margin:2px">${t[0]}|${t[1]}</span>`;
-  const board = (v) => {
-    if (v.game === 'tawla') {
-      const pt = (i) => { const a = v.mine[i], b = v.theirs[i]; return `<td style="text-align:center;padding:4px;border:1px solid #fff2;min-width:26px">${a ? `<b style="color:#f5c451">${a}</b>` : b ? `<b style="color:#60a5fa">${b}</b>` : '·'}<div class="muted" style="font-size:10px">${i}</div></td>`; };
-      return `<div class="tbl"><table><tr>${[13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].map(pt).join('')}</tr><tr>${[12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(pt).join('')}</tr></table></div>
-        <div class="muted" style="margin-top:6px"><b style="color:#f5c451">ذهبي</b> = ${esc(v.names[0])} · <b style="color:#60a5fa">أزرق</b> = ${esc(v.names[1])} · على البار ${v.bar.join(' / ')} · خرجت ${v.off.join(' / ')} · الزار ${(v.rolled || []).join('-') || '—'}</div>`;
-    }
-    if (v.game === 'domino') return `<div>${v.first ? [...(v.armL || []).slice().reverse().map((t) => [t[1], t[0]]), v.first, ...(v.armR || [])].map(tile).join('') : '<span class="muted">لم تبدأ</span>'}</div><div class="muted" style="margin-top:6px">في اليد: ${v.handCounts ? v.handCounts.join(' / ') : '—'} · المخزن ${v.boneyard}</div>`;
-    if (v.game === 'cards51') return `<div>${(v.melds || []).map((m) => `<div style="margin:4px 0">${m.cards.map(card).join(' ')}</div>`).join('') || '<span class="muted">لا نزول بعد</span>'}</div><div class="muted" style="margin-top:6px">الرمي: ${(v.discard || []).map(card).join(' ') || '—'} · في اليد: ${v.handCounts ? v.handCounts.join(' / ') : '—'} · المخزن ${v.stock}</div>`;
-    return '';
-  };
-  const draw = async () => {
-    if (!$('#watchBox')) return clearInterval(timer);
-    try {
-      const v = await call('admin_match_view', { matchId: id });
-      const turn = v.turn === 0 || v.turn === 1 ? v.names[v.turn] : '';
-      $('#watchBox').innerHTML = `<div class="grid g3"><div class="card"><div class="k">${esc(gameName(v.game))}</div><div class="v" style="font-size:18px">${v.names.map((n, i) => esc(n) + (v.bots[i] ? ' 🤖' : '')).join(' ضد ')}</div></div>
-        <div class="card"><div class="k">النتيجة</div><div class="v">${(v.scores || [0, 0]).join(' — ')}</div></div>
-        <div class="card"><div class="k">${v.ended ? 'انتهت' : 'الدور'}</div><div class="v" style="font-size:18px">${v.ended ? (v.result && v.result.winnerSeat >= 0 ? 'فاز ' + esc(v.names[v.result.winnerSeat]) : 'بلا فائز') : esc(turn) + ' · ' + Math.round(v.deadlineIn / 1000) + 'ث'}</div></div></div>
-        <div class="card" style="margin-top:12px">${v.started ? board(v) : '<span class="muted">بانتظار دخول اللاعبين</span>'}</div>`;
-    } catch (e) {
-      $('#watchBox').innerHTML = '<div class="card empty">انتهت المباراة</div>';
-      clearInterval(timer);
-    }
-  };
-  openDrawer(`<div class="row" style="justify-content:space-between"><h1>مشاهدة مباراة</h1><button class="btn ghost" onclick="closeDrawer()">إغلاق</button></div>
-    <p class="sub mono ltr" style="font-size:12px">${esc(id)}</p><div id="watchBox"><div class="empty">…</div></div>`);
-  draw();
-  timer = setInterval(draw, 2000);
-}
 
 // The platform's players (bots)
 RENDER.bots = async (r) => {
@@ -1581,17 +1546,22 @@ const DEMO = (() => {
       const all = [
         { matchId: 'a81c2f0e-5b1d-4c2e-9e3a-0f1b2c3d4e5f.nakama', game: 'tawla', live: true, challengeId: 'ch-91', names: ['haider_77', 'zahraa.k'], players: ['u1', 'u2'], bots: [false, false], stake: 25000, prize: 47500, startedAt: Date.now() - 6 * 60000, online: 2 },
         { matchId: 'b72d1e9f-6c2e-4d3f-8f4b-1a2b3c4d5e6f.nakama', game: 'domino', live: true, challengeId: 'ch-92', names: ['ali.basra', 'حيدر_البصري'], players: ['u3', 'b1'], bots: [false, true], stake: 5000, prize: 9500, startedAt: Date.now() - 2 * 60000, online: 1 },
-        { matchId: 'c63e0d8a-7d3f-4e4a-9a5c-2b3c4d5e6f70.nakama', game: 'cards51', live: true, challengeId: 'ch-93', names: ['mustafa_iq', 'سجاد_النجفي'], players: ['u4', 'b2'], bots: [false, true], stake: 0, prize: 0, startedAt: Date.now() - 11 * 60000, online: 1 },
+        { matchId: 'c63e0d8a-7d3f-4e4a-9a5c-2b3c4d5e6f70.nakama', game: 'cards51', live: true, challengeId: 'ch-93', names: ['mustafa_iq', 'zain_99'], players: ['u4', 'u5'], bots: [false, false], stake: 10000, prize: 19000, startedAt: Date.now() - 11 * 60000, online: 1 },
       ];
       const q = String(b.q || '').toLowerCase();
       const matches = q ? all.filter((m) => m.matchId.startsWith(q) || m.names.some((n) => n.toLowerCase().includes(q.split('@')[0]))) : all;
       return { matches, total: matches.length, player: q && matches.length ? { userId: matches[0].players[0], username: matches[0].names[0], playing: true, recent: [{ id: 'ch-80', game: 'tawla', stake: 10000, status: 'resolved', winner: 'me', vs: 'zahraa.k', at: Date.now() - 3 * 3600000, matchId: '' }] } : null };
     },
-    admin_match_view: (b) => b.matchId.startsWith('a8')
-      ? { game: 'tawla', names: ['haider_77', 'zahraa.k'], bots: [false, false], stake: 25000, started: true, ended: false, turn: 0, scores: [0, 0], deadlineIn: 18000, mine: [0, 2, 0, 0, 0, 0, 5, 0, 3, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], theirs: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 3, 0, 0, 0, 0, 2], bar: [0, 0], off: [0, 0], rolled: [6, 3] }
-      : b.matchId.startsWith('b7')
-        ? { game: 'domino', names: ['ali.basra', 'حيدر_البصري'], bots: [false, true], stake: 5000, started: true, ended: false, turn: 1, scores: [0, 0], deadlineIn: 9000, first: [6, 6], armL: [[6, 2]], armR: [[6, 4], [4, 1]], handCounts: [4, 5], boneyard: 6 }
-        : { game: 'cards51', names: ['mustafa_iq', 'سجاد_النجفي'], bots: [false, true], stake: 0, started: true, ended: false, turn: 0, scores: [12, 30], deadlineIn: 22000, melds: [{ cards: [0, 1, 2] }, { cards: [22, 35, 48] }], discard: [7, 33], handCounts: [9, 8], stock: 40 },
+    admin_match_view: (b) => {
+      const now = Date.now(), at = (s) => now - s * 1000;
+      const base = { players: ['x1', 'x2'], challengeId: 'ch-91', started: true, ended: false, turn: 0, deadlineIn: 18000, now, timeouts: [0, 0], gone: [false, false], away: [0, 3], moveNo: 9, seen: true, phase: 'play', pair: { games: 9, wins: [8, 1], net: [142500, -157500] } };
+      if (b.matchId.startsWith('a8')) return { ...base, game: 'tawla', names: ['haider_77', 'zahraa.k'], bots: [false, false], stake: 25000, scores: [2, 1], mine: [0, 2, 0, 0, 0, 0, 5, 0, 3, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], theirs: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 3, 0, 0, 0, 0, 2], bar: [0, 0], off: [0, 0], rolled: [6, 3],
+        trail: [{ n: 1, at: at(40), ms: 2100, seat: 1, k: 'roll', dice: [5, 2] }, { n: 2, at: at(33), ms: 7000, seat: 1, k: 'move', from: 13, to: 8 }, { n: 3, at: at(30), seat: 1, k: 'away' }, { n: 4, at: at(12), seat: 1, k: 'back' }, { n: 5, at: at(4), ms: 1500, seat: 0, k: 'roll', dice: [6, 3] }] };
+      if (b.matchId.startsWith('b7')) return { ...base, game: 'domino', names: ['ali.basra', 'حيدر_البصري'], bots: [false, true], stake: 5000, turn: 1, scores: [35, 20], first: [6, 6], armL: [[6, 2]], armR: [[6, 4], [4, 1]], last: { seat: 0, kind: 'play', a: 4, b: 1 }, hands: [[[0, 1], [3, 5], [5, 5], [2, 4]], [[1, 1], [0, 6], [3, 3], [1, 5], [2, 2]]], boneyard: 6, away: [0, 0],
+        trail: [{ n: 1, at: at(20), ms: 3000, seat: 1, k: 'draw', got: [2, 2] }, { n: 2, at: at(9), ms: 5200, seat: 0, k: 'play', tile: [4, 1] }] };
+      return { ...base, game: 'cards51', names: ['mustafa_iq', 'zain_99'], bots: [false, false], stake: 10000, scores: [12, 30], melds: [{ mine: true, cards: [0, 13, 26] }, { mine: true, cards: [8, 9, 10, 11] }, { mine: false, cards: [16, 17, 18, 19] }], hands: [[2, 15, 30, 44, 20, 104], [5, 6, 33, 46, 40, 21, 34, 12]], discard: [7, 33, 48], discardCount: 9, stock: 40, taken: -1,
+        trail: [{ n: 1, at: at(60), k: 'round', round: 2 }, { n: 2, at: at(41), ms: 6400, seat: 0, k: 'open', cards: [0, 13, 26, 8, 9, 10, 11] }, { n: 3, at: at(30), ms: 1900, seat: 1, k: 'draw', got: 12 }, { n: 4, at: at(26), seat: 1, k: 'away' }, { n: 5, at: at(18), seat: 1, k: 'back' }, { n: 6, at: at(14), ms: 16000, seat: 1, k: 'discard', card: 48 }, { n: 7, at: at(3), ms: 2200, seat: 0, k: 'draw', got: 20 }] };
+    },
     admin_bots: (b) => {
       const c = (S.mockBots ||= { enabled: true, free: true, money: true, maxStake: 5000, dailyLossPerBot: 50000, dailyLossTotal: 300000, liquidity: 500000, level: 3, count: 6 });
       if (b.set) Object.assign(c, b.set);

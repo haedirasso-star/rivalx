@@ -135,6 +135,7 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     return { state: state };
   }
   var eng = state.engine;
+  alTrack(state);
   // someone's phone dropped off: the game waits (61_table)
   var table = tbTick(state, now, eng.phase === 'game_over');
   if (table === 'void' || table === 'lost0' || table === 'lost1') {
@@ -185,6 +186,7 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     }
     state.timeouts[seat] = 0;
     changed = true;
+    alTrack(state);
     if (eng.last && eng.last.kind === 'play') state.deadline = now + DOM.TURN_MS;
   }
   if (eng.phase === 'play' && !domCanPass(eng, eng.turn)) {
@@ -211,11 +213,15 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
       }
       // the clock ran out: the server moves for the player (draws until it can play)
       var guard = 0;
-      while (eng.phase === 'play' && eng.turn === who && guard++ < 20) domAutoStep(eng, who);
+      while (eng.phase === 'play' && eng.turn === who && guard++ < 20) {
+        domAutoStep(eng, who);
+        alTrack(state);
+      }
       state.deadline = now + DOM.TURN_MS;
       changed = true;
     }
   }
+  alTrack(state);
   if (eng.phase === 'round_over' || eng.phase === 'game_over') {
     if (changed) state.deadline = now + DOM.ROUND_PAUSE_MS;
     // decided: everyone sees the last move, and the prize moves in the same moment
@@ -295,6 +301,5 @@ function dominoMatchTerminate(ctx: nkruntime.Context, logger: nkruntime.Logger, 
 }
 
 function dominoMatchSignal(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DominoMatchState, data: string) {
-  if (data === 'admin_view') return { state: state, data: alSignalView(state, state.engine ? domView(state.engine, 0) : null, 'domino') };
-  return { state: state, data: '' };
+  return { state: state, data: alSignal(state, state.engine ? domView(state.engine, 0) : null, 'domino', data) };
 }

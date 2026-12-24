@@ -2598,6 +2598,7 @@ function tbAway(state, seat) {
     if (state.leftAt[id])
         return;
     state.leftAt[id] = Date.now();
+    alMark(state, seat, 'away');
     state.timeouts[seat] = 0; // turns missed while the line was dying do not count
 }
 function tbBack(state, seat) {
@@ -2608,6 +2609,7 @@ function tbBack(state, seat) {
     if (state.awayUsed)
         state.awayUsed[seat] += Math.max(0, Date.now() - left);
     delete state.leftAt[id];
+    alMark(state, seat, 'back');
 }
 function tbJoin(state, presences) {
     for (var i = 0; i < presences.length; i++) {
@@ -2889,6 +2891,7 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         return { state: state };
     }
     var eng = state.engine;
+    alTrack(state);
     // someone's phone dropped off: the game waits (61_table)
     var table = tbTick(state, now, eng.phase === 'game_over');
     if (table === 'void' || table === 'lost0' || table === 'lost1') {
@@ -2945,6 +2948,7 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         }
         state.timeouts[seat] = 0;
         changed = true;
+        alTrack(state);
         if (eng.last && eng.last.kind === 'play')
             state.deadline = now + DOM.TURN_MS;
     }
@@ -2973,12 +2977,15 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             }
             // the clock ran out: the server moves for the player (draws until it can play)
             var guard = 0;
-            while (eng.phase === 'play' && eng.turn === who && guard++ < 20)
+            while (eng.phase === 'play' && eng.turn === who && guard++ < 20) {
                 domAutoStep(eng, who);
+                alTrack(state);
+            }
             state.deadline = now + DOM.TURN_MS;
             changed = true;
         }
     }
+    alTrack(state);
     if (eng.phase === 'round_over' || eng.phase === 'game_over') {
         if (changed)
             state.deadline = now + DOM.ROUND_PAUSE_MS;
@@ -3062,9 +3069,7 @@ function dominoMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSec
     return { state: state };
 }
 function dominoMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
-    if (data === 'admin_view')
-        return { state: state, data: alSignalView(state, state.engine ? domView(state.engine, 0) : null, 'domino') };
-    return { state: state, data: '' };
+    return { state: state, data: alSignal(state, state.engine ? domView(state.engine, 0) : null, 'domino', data) };
 }
 // Server-authoritative tawla (backgammon) match for a UT challenge. The server rolls the dice,
 // checks every move, runs the turn clock and handles disconnects, then settles the challenge.
@@ -3176,6 +3181,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         return { state: state };
     }
     var eng = state.engine;
+    alTrack(state);
     // someone's phone dropped off: the game waits (61_table)
     var table = tbTick(state, now, eng.phase === 'game_over');
     if (table === 'void' || table === 'lost0' || table === 'lost1') {
@@ -3247,6 +3253,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         }
         state.timeouts[seat] = 0;
         changed = true;
+        alTrack(state);
     }
     // the platform's player in turn: a short pause, then one action
     if (eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') {
@@ -3269,11 +3276,14 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         }
         // the clock ran out: the server finishes the turn for the player
         var guard = 0;
-        while ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && eng.turn === who && guard++ < 10)
+        while ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && eng.turn === who && guard++ < 10) {
             twAutoStep(eng, who, twRand(nk));
+            alTrack(state);
+        }
         state.deadline = now + TWL.TURN_MS;
         changed = true;
     }
+    alTrack(state);
     if (eng.phase === 'round_over' || eng.phase === 'game_over') {
         if (changed)
             state.deadline = now + TWL.ROUND_PAUSE_MS;
@@ -3356,9 +3366,7 @@ function tawlaMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSeco
     return { state: state };
 }
 function tawlaMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
-    if (data === 'admin_view')
-        return { state: state, data: alSignalView(state, state.engine ? twView(state.engine, 0) : null, 'tawla') };
-    return { state: state, data: '' };
+    return { state: state, data: alSignal(state, state.engine ? twView(state.engine, 0) : null, 'tawla', data) };
 }
 // Server-authoritative card match (51 or Konkan) for a UT challenge. The server shuffles and
 // deals, keeps every hand secret, checks each action, runs the turn clock and handles
@@ -3472,6 +3480,7 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         return { state: state };
     }
     var eng = state.engine;
+    alTrack(state);
     // someone's phone dropped off: the game waits (61_table)
     var table = tbTick(state, now, eng.phase === 'match_over');
     if (table === 'void' || table === 'lost0' || table === 'lost1') {
@@ -3528,6 +3537,7 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         }
         state.timeouts[seat] = 0;
         changed = true;
+        alTrack(state);
     }
     // the platform's player in turn: draws, thinks, then plays its turn
     if (eng.phase === 'draw' || eng.phase === 'play') {
@@ -3548,11 +3558,14 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         }
         // the clock ran out: the server finishes the turn for the player
         var guard = 0;
-        while ((eng.phase === 'draw' || eng.phase === 'play') && eng.turn === who && guard++ < 10)
+        while ((eng.phase === 'draw' || eng.phase === 'play') && eng.turn === who && guard++ < 10) {
             cdBotStep(eng, who, cdRandFn(nk), 1);
+            alTrack(state);
+        }
         state.deadline = now + CDL.TURN_MS;
         changed = true;
     }
+    alTrack(state);
     if (eng.phase === 'round_over' || eng.phase === 'game_over' || eng.phase === 'match_over') {
         if (changed)
             state.deadline = now + CDL.ROUND_PAUSE_MS;
@@ -3636,9 +3649,7 @@ function cardsMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSeco
     return { state: state };
 }
 function cardsMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
-    if (data === 'admin_view')
-        return { state: state, data: alSignalView(state, state.engine ? cdView(state.engine, 0) : null, 'cards51') };
-    return { state: state, data: '' };
+    return { state: state, data: alSignal(state, state.engine ? cdView(state.engine, 0) : null, 'cards51', data) };
 }
 // One player action from the app: {a: draw | take | open | meld | add | swap | discard | declare}.
 function cdAct(st, seat, req, rand) {
@@ -3787,6 +3798,7 @@ function discsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         return { state: state };
     }
     var eng = state.engine;
+    alTrack(state);
     // someone's phone dropped off: the game waits (61_table)
     var table = tbTick(state, now, eng.phase === 'match_over');
     if (table === 'void' || table === 'lost0' || table === 'lost1') {
@@ -3835,6 +3847,7 @@ function discsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         state.deadline = now + DSL.TURN_MS;
         state.timeouts[seat] = 0;
         changed = true;
+        alTrack(state);
     }
     // the platform's player throws after a short, human-looking pause
     if (eng.phase === 'roll') {
@@ -3857,6 +3870,7 @@ function discsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         state.deadline = now + DSL.TURN_MS;
         changed = true;
     }
+    alTrack(state);
     if (eng.phase === 'round_over' || eng.phase === 'match_over') {
         if (changed)
             state.deadline = now + DSL.ROUND_PAUSE_MS;
@@ -3939,9 +3953,7 @@ function discsMatchTerminate(ctx, logger, nk, dispatcher, tick, state, graceSeco
     return { state: state };
 }
 function discsMatchSignal(ctx, logger, nk, dispatcher, tick, state, data) {
-    if (data === 'admin_view')
-        return { state: state, data: alSignalView(state, state.engine ? dsView(state.engine, 0) : null, 'discs3') };
-    return { state: state, data: '' };
+    return { state: state, data: alSignal(state, state.engine ? dsView(state.engine, 0) : null, 'discs3', data) };
 }
 // Live side of the app: watching matches in progress, the "live now" list, and the weekly
 // winners board. Spectators see only what is public (never a player's hand) and cannot act.
@@ -9988,7 +10000,9 @@ function rpcAdminBots(ctx, logger, nk, payload) {
     return JSON.stringify({ config: cfg, bots: bots, held: held, today: { won: stats['won'], lost: stats['lost'], games: stats['games'] }, day: botDay() });
 }
 // Dashboard: every match being played now, search by match id / email / wallet number / name,
-// and a live, read-only look inside a match (what a spectator sees: never a player's hand).
+// and a referee's live, read-only look inside a match: both hands, every move and its timing.
+// Players are not told in the match; every look is written to the audit log, and nobody can look
+// into a match he plays in.
 function alUserIds(nk, q) {
     var t = String(q || '').trim();
     if (!t)
@@ -10073,41 +10087,190 @@ function rpcAdminLive(ctx, logger, nk, payload) {
     });
     return JSON.stringify({ matches: rows.slice(0, 200), total: rows.length, player: found });
 }
-// The public view of one match, asked from the match itself (match signal).
+function alHands(eng) {
+    var out = [[], []];
+    if (eng.hands)
+        for (var s = 0; s < 2; s++)
+            for (var i = 0; i < eng.hands[s].length; i++)
+                out[s].push(JSON.stringify(eng.hands[s][i]));
+    return out;
+}
+function alPush(t, item) {
+    item.n = ++t.n;
+    t.list.push(item);
+    if (t.list.length > 300)
+        t.list.shift();
+}
+// Called after every step of a game: writes down what changed, with the time it took. Kept in
+// the match's memory only; players never receive it.
+function alTrack(state) {
+    var e = state.engine;
+    if (!e)
+        return;
+    var now = Date.now();
+    var round = e.roundNo || e.round || e.gameNo || 1;
+    var t = state.trail;
+    if (!t) {
+        state.trail = { n: 0, at: now, moves: e.moves, round: round, hands: alHands(e), list: [], away: [0, 0] };
+        return;
+    }
+    if (e.moves === t.moves && round === t.round)
+        return;
+    var hands = alHands(e);
+    if (round !== t.round)
+        alPush(t, { at: now, k: 'round', round: round });
+    else {
+        var l = e.last;
+        var item = { at: now, ms: now - t.at };
+        if (l) {
+            item.seat = l.seat;
+            item.k = l.kind;
+            if (l.card >= 0)
+                item.card = l.card;
+            if (l.a >= 0)
+                item.tile = [l.a, l.b];
+            if (l.kind === 'move') {
+                item.from = l.from;
+                item.to = l.to;
+                item.hit = l.hit;
+            }
+            if (l.dice)
+                item.dice = l.dice;
+            if (l.kind === 'draw') {
+                // which card or tile came from the stock
+                var before = t.hands[l.seat].slice();
+                for (var i = 0; i < hands[l.seat].length; i++) {
+                    var at = before.indexOf(hands[l.seat][i]);
+                    if (at >= 0)
+                        before.splice(at, 1);
+                    else
+                        item.got = JSON.parse(hands[l.seat][i]);
+                }
+            }
+            if (l.kind === 'open' || l.kind === 'meld' || l.kind === 'add') {
+                var gone = [];
+                for (var g = 0; g < t.hands[l.seat].length; g++)
+                    if (hands[l.seat].indexOf(t.hands[l.seat][g]) < 0)
+                        gone.push(JSON.parse(t.hands[l.seat][g]));
+                item.cards = gone;
+            }
+            alPush(t, item);
+        }
+        else if (e.lastSeat >= 0) {
+            item.seat = e.lastSeat;
+            item.k = 'throw';
+            item.dice = e.dice;
+            item.gain = e.lastGain;
+            alPush(t, item);
+        }
+    }
+    t.at = now;
+    t.moves = e.moves;
+    t.round = round;
+    t.hands = hands;
+}
+// A player's app went to the background or came back.
+function alMark(state, seat, kind) {
+    var t = state.trail;
+    if (!t || state.ended)
+        return;
+    if (kind === 'away')
+        t.away[seat]++;
+    alPush(t, { at: Date.now(), seat: seat, k: kind });
+}
+// ---------------------------------------------------------------- the referee's look
+// What these two have played against each other before: the same two again and again with the
+// money always going one way is how balances are passed between accounts.
+function alPair(nk, a, b) {
+    var rows = chFind(nk, "value->>'status' = 'resolved' AND ((value->>'creatorId' = $1 AND value->>'opponentId' = $2) OR (value->>'creatorId' = $2 AND value->>'opponentId' = $1))", [a, b], 200);
+    var out = { games: 0, wins: [0, 0], net: [0, 0] };
+    for (var i = 0; i < rows.length; i++) {
+        var c = rows[i].ch;
+        var w = c.winnerId === a ? 0 : c.winnerId === b ? 1 : -1;
+        if (w < 0)
+            continue;
+        out.games++;
+        out.wins[w]++;
+        out.net[w] += rxPrize(c.stake, 2) - c.stake;
+        out.net[1 - w] -= c.stake;
+    }
+    return out;
+}
 function rpcAdminMatchView(ctx, logger, nk, payload) {
-    rxRequireRole(ctx, nk, 'referee');
-    var id = String(rxParse(payload || '{}').matchId || '');
+    var me = rxRequireRole(ctx, nk, 'referee');
+    var req = rxParse(payload || '{}');
+    var id = String(req.matchId || '');
     if (!id)
         throw rxError(ERR.INVALID, 'matchId required');
     var data = '';
     try {
-        data = nk.matchSignal(id, 'admin_view');
+        data = nk.matchSignal(id, 'admin_view:' + me);
     }
     catch (e) {
         throw rxError(ERR.NOT_FOUND, 'match ended');
     }
-    return data || '{}';
+    if (!data)
+        throw rxError(ERR.NOT_FOUND, 'match ended');
+    var v = rxParse(data);
+    if (rxIndexOf(v.players || [], me) !== -1)
+        throw rxError(ERR.PERMISSION, 'own match');
+    if (!v.seen) {
+        // written before anything is shown
+        adAudit(nk, ctx, 'watch', { username: (v.names || []).join(' / '), note: String(v.game || '') + ' ' + id.split('.')[0] });
+        try {
+            nk.matchSignal(id, 'admin_seen:' + me);
+        }
+        catch (e) { }
+    }
+    if (req.open && v.players && v.players.length === 2)
+        v.pair = alPair(nk, v.players[0], v.players[1]);
+    return JSON.stringify(v);
 }
-// Shared by the three games' match signal handlers: the spectator view, hands hidden.
-function alSignalView(state, view, game) {
+// Shared by the games' match signal handlers.
+function alSignal(state, view, game, data) {
+    var cut = data.indexOf(':');
+    var what = cut < 0 ? data : data.substr(0, cut);
+    var who = cut < 0 ? '' : data.substr(cut + 1);
+    if (what === 'admin_seen') {
+        if (!state.reviewers)
+            state.reviewers = {};
+        state.reviewers[who] = true;
+        return 'ok';
+    }
+    if (what !== 'admin_view' || !who)
+        return '';
     var out = {};
     if (view)
         for (var f in view)
             out[f] = view[f];
     var eng = state.engine;
-    if (eng && eng.hands) {
-        out.handCounts = [eng.hands[0].length, eng.hands[1].length];
-        out.hand = [];
-    }
+    delete out.hand;
+    delete out.otherHand;
+    delete out.oppHand;
+    if (eng && eng.hands)
+        out.hands = eng.hands;
+    if (eng && eng.taken !== undefined)
+        out.taken = eng.taken;
     out.legal = [];
     out.game = game;
     out.names = state.names;
+    out.players = state.players;
+    out.challengeId = state.challengeId;
     out.stake = state.stake;
+    out.prize = rxPrize(state.stake, 2);
     out.bots = state.bots || [false, false];
     out.started = !!eng;
     out.ended = state.ended;
     out.result = state.result || null;
     out.deadlineIn = Math.max(0, (state.deadline || 0) - Date.now());
+    out.now = Date.now();
+    out.timeouts = state.timeouts || [0, 0];
+    out.gone = [];
+    for (var s = 0; s < state.players.length; s++)
+        out.gone.push(!!state.leftAt[state.players[s]]);
+    out.trail = state.trail ? state.trail.list.slice(-120) : [];
+    out.away = state.trail ? state.trail.away : [0, 0];
+    out.seen = !!(state.reviewers && state.reviewers[who]);
     return JSON.stringify(out);
 }
 // Entry point. Nakama calls InitModule once when the server starts.

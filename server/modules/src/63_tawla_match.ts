@@ -132,6 +132,7 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     return { state: state };
   }
   var eng = state.engine;
+  alTrack(state);
   // someone's phone dropped off: the game waits (61_table)
   var table = tbTick(state, now, eng.phase === 'game_over');
   if (table === 'void' || table === 'lost0' || table === 'lost1') {
@@ -191,6 +192,7 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     }
     state.timeouts[seat] = 0;
     changed = true;
+    alTrack(state);
   }
   // the platform's player in turn: a short pause, then one action
   if (eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') {
@@ -212,10 +214,14 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     }
     // the clock ran out: the server finishes the turn for the player
     var guard = 0;
-    while ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && eng.turn === who && guard++ < 10) twAutoStep(eng, who, twRand(nk));
+    while ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && eng.turn === who && guard++ < 10) {
+      twAutoStep(eng, who, twRand(nk));
+      alTrack(state);
+    }
     state.deadline = now + TWL.TURN_MS;
     changed = true;
   }
+  alTrack(state);
   if (eng.phase === 'round_over' || eng.phase === 'game_over') {
     if (changed) state.deadline = now + TWL.ROUND_PAUSE_MS;
     // decided: everyone sees the last move, and the prize moves in the same moment
@@ -294,6 +300,5 @@ function tawlaMatchTerminate(ctx: nkruntime.Context, logger: nkruntime.Logger, n
 }
 
 function tawlaMatchSignal(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: TawlaMatchState, data: string) {
-  if (data === 'admin_view') return { state: state, data: alSignalView(state, state.engine ? twView(state.engine, 0) : null, 'tawla') };
-  return { state: state, data: '' };
+  return { state: state, data: alSignal(state, state.engine ? twView(state.engine, 0) : null, 'tawla', data) };
 }

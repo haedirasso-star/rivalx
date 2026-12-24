@@ -9,6 +9,7 @@ import '../widgets/table_kit.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../domino/controller.dart' show DominoResult;
 import '../domino/sfx.dart';
 import '../tawla/board.dart' show DieFace;
 import '../widgets/common.dart';
@@ -500,16 +501,14 @@ class _RuleRow extends StatelessWidget {
 }
 
 class _Overlay extends StatelessWidget {
-  const _Overlay({required this.won, required this.title, required this.button, required this.onTap, this.wins, this.onBack});
+  const _Overlay({required this.won, required this.title, required this.button, required this.onTap, this.wins});
   final bool won;
   final String title;
   final String? button; // none online: the server starts the next round
   final VoidCallback? onTap;
-  final VoidCallback? onBack;
   final List<int>? wins;
   @override
   Widget build(BuildContext context) {
-    final s = context.s;
     return Container(
       color: const Color(0xB3000000),
       alignment: Alignment.center,
@@ -527,7 +526,6 @@ class _Overlay extends StatelessWidget {
           Directionality(textDirection: TextDirection.ltr, child: Text('${wins![0]} — ${wins![1]}', style: RxTextDark.score(26))),
         ],
         if (button != null) ...[const SizedBox(height: 24), RxButton(label: button!, onPressed: onTap)],
-        if (onBack != null) ...[const SizedBox(height: 10), RxButton(label: s.t('dom_back'), secondary: true, onPressed: onBack)],
       ]),
     );
   }

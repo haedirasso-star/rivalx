@@ -10,7 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - run: docker run --rm --entrypoint sh heroiclabs/nakama:3.25.0 -c "echo CURL $(command -v curl || true)" ; docker run --rm --entrypoint sh heroiclabs/nakama:3.25.0 -c 'echo INSIDE $(command -v curl) $(sh --version 2>&1 | head -1)'
+      - uses: actions/checkout@v4
+      - name: The server image stays awake
+        run: |
+          docker build -q -t rx -f server/render/Dockerfile .
+          docker run --rm --entrypoint sh -e RENDER_EXTERNAL_URL=https://rivalx-server.onrender.com rx -c 'echo INSIDE $(command -v curl) $(curl -fsS -m 60 -o /dev/null -w "%{http_code}" "$RENDER_EXTERNAL_URL/healthcheck"); sh -n /nakama/start.sh && echo INSIDE syntax ok'
       - name: Check the server the app uses
         run: |
           set -e

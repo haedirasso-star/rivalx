@@ -10,6 +10,12 @@ DB=$(printf '%s' "$DATABASE_URL" | sed -e 's/&channel_binding=[^&]*//' -e 's/?ch
 # the server takes user:pass@host/db (no scheme); Render and Neon give postgres(ql)://...
 DB=$(printf '%s' "$DB" | sed -e 's#^postgres://##' -e 's#^postgresql://##')
 
+# A free Render server falls asleep after 15 minutes without a visit, and waking takes about a
+# minute. It visits its own public address while it runs.
+if [ -n "${RENDER_EXTERNAL_URL:-}" ] && command -v curl >/dev/null 2>&1; then
+  ( while sleep 480; do curl -fsS -m 60 -o /dev/null "$RENDER_EXTERNAL_URL/healthcheck" || true; done ) &
+fi
+
 "$NAKAMA" migrate up --database.address "$DB"
 exec "$NAKAMA" --config "$DATA/rivalx.yml" \
   --data_dir "$DATA" \

@@ -47,6 +47,11 @@ jobs:
           s, l = req('/v2/rpc/pred_quote?unwrap', {'match': '1', 'market': '1x2', 'pick': 'Home'}, bearer); print('football feed', s, l); assert l.get('message') == 'match not found', l
           s, r = req('/v2/rpc/feed_get?unwrap', {'path': 'matches.json'}, bearer); assert s == 200, r
           ms = r['d']['matches']; print('football through the server', len(ms), 'matches')
+          dd = r['d']; print('FEED', {k: (v if not isinstance(v,(list,dict)) else len(v)) for k,v in dd.items()}, [(m['ts'],m['st']) for m in ms][:20])
+          import urllib.request as U
+          for u in ['https://cdn.totv.app/matches.json','https://haedirasso-star.github.io/totv-sports/matches.json','https://haedirasso-star.github.io/totv-sports/data/matches.json','https://haedirasso-star.github.io/totv-sports/live/live.json','https://haedirasso-star.github.io/totv-sports/']:
+              try: q=U.urlopen(U.Request(u,headers={'user-agent':'Mozilla/5.0'}),timeout=15); print('CDN',u,q.status,q.headers.get('last-modified'),q.headers.get('access-control-allow-origin'),q.read()[:150])
+              except Exception as e: print('CDN',u,e)
           up = [m for m in ms if m['st'] == 'NS' and m['ts'] > time.time() + 300]
           if up:
               s, r = req('/v2/rpc/pred_quote?unwrap', {'match': str(up[0]['id']), 'market': '1x2', 'pick': 'Home'}, bearer); print('real match price', s, r); assert s == 200 and r['price'] > 1, r

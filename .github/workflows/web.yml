@@ -48,13 +48,14 @@ jobs:
           done
       - name: Open it like an iPhone (WebKit)
         env:
+          OLD: https://haedirasso-star.github.io/rivalx/app/
           TABLE: ${{ contains(github.event.head_commit.message, '[table]') && '1' || '' }}
           RX_KEY: ${{ secrets.RX_SERVER_KEY || 'rvx_688211901afc60456103ad4dea834506' }}
         run: |
           mkdir -p /tmp/www/rivalx /tmp/shots && cp -r app/build/web /tmp/www/rivalx/app
           (cd /tmp/www && python3 -m http.server 8080 >/dev/null 2>&1 &)
           mkdir -p /tmp/pw && cp app/tool/web_look.mjs /tmp/pw/ && cd /tmp/pw && npm init -y >/dev/null && npm i playwright >/dev/null
-          npx playwright install --with-deps webkit >/dev/null
+          npx playwright install --with-deps webkit chromium >/dev/null
           node web_look.mjs
       - name: Keep the pictures (branch screens-web)
         if: always()

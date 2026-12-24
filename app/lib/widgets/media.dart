@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
+import '../core/calm.dart';
 import '../core/remote.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
@@ -105,7 +106,13 @@ class DriftImage extends StatefulWidget {
 }
 
 class _DriftImageState extends State<DriftImage> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: Duration(seconds: widget.seconds))..repeat(reverse: true);
+  late final AnimationController _a = AnimationController(vsync: this, duration: Duration(seconds: widget.seconds), value: calm ? 0.4 : 0);
+  @override
+  void initState() {
+    super.initState();
+    if (!calm) _a.repeat(reverse: true);
+  }
+
   @override
   void dispose() {
     _a.dispose();
@@ -170,7 +177,13 @@ class LiveDot extends StatefulWidget {
 }
 
 class _LiveDotState extends State<LiveDot> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat();
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200), value: calm ? 0.45 : 0);
+  @override
+  void initState() {
+    super.initState();
+    if (!calm) _a.repeat();
+  }
+
   @override
   void dispose() {
     _a.dispose();

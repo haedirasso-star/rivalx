@@ -12,28 +12,59 @@ class SportsData {
   SportsData._();
 
   static const cdn = 'https://cdn.totv.app';
+
+  /// The feed's own backup: the match list only.
+  static const backup = 'https://haedirasso-star.github.io/totv-sports';
+
+  /// The badges kept beside the web app, for when the feed is closed.
+  static const badges = 'https://haedirasso-star.github.io/rivalx/app/feed';
   static const liveStates = {'1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE', 'INT'};
   static const doneStates = {'FT', 'AET', 'PEN'};
 
   static Map<String, dynamic>? _cache;
   static DateTime _at = DateTime(2000);
 
-  /// In a browser the feed is read through the game server (set by the app).
+  /// The feed read through the game server (set by the app). The only way in a browser; on a
+  /// phone it is used when the feed itself does not answer.
   static Future<dynamic> Function(String path)? relay;
+
+  /// The feed did not answer: until then go straight to the other ways.
+  static DateTime _closedUntil = DateTime(2000);
+  static bool get _closed => DateTime.now().isBefore(_closedUntil);
 
   static String url(String? p) {
     if (p == null || p.isEmpty) return '';
     if (p.startsWith('http')) return p;
     final path = p.replaceFirst(RegExp(r'^/+'), '');
     // the web app keeps the badges beside itself (tool/feed_logos.mjs)
-    return kIsWeb ? '${Uri.base.resolve('feed/$path')}' : '$cdn/$path';
+    return kIsWeb ? '${Uri.base.resolve('feed/$path')}' : '${_closed ? badges : cdn}/$path';
   }
 
   static Future<dynamic> _json(String path, {int bustMin = 1}) async {
     final through = relay;
-    if (through != null) return through(path);
+    if (kIsWeb && through != null) return through(path);
+    if (!_closed) {
+      try {
+        return await _read(cdn, path, bustMin);
+      } on _Missing {
+        rethrow; // the feed is fine, it just has no such page
+      } catch (_) {
+        _closedUntil = DateTime.now().add(const Duration(minutes: 5));
+      }
+    }
+    if (path == 'matches.json') {
+      try {
+        return await _read(backup, path, bustMin);
+      } catch (_) {}
+    }
+    if (through == null) throw NetDown('feed closed');
+    return through(path);
+  }
+
+  static Future<dynamic> _read(String base, String path, int bustMin) async {
     final b = DateTime.now().millisecondsSinceEpoch ~/ (bustMin * 60000);
-    final res = await netSend('GET', Uri.parse('$cdn/$path?b=$b'), wait: const Duration(seconds: 10));
+    final res = await netSend('GET', Uri.parse('$base/$path?b=$b'), wait: const Duration(seconds: 10));
+    if (res.status == 404) throw const _Missing();
     if (res.status != 200) throw NetDown('HTTP ${res.status}');
     return jsonDecode(res.body);
   }
@@ -97,6 +128,10 @@ class SportsData {
       return null;
     }
   }
+}
+
+class _Missing implements Exception {
+  const _Missing();
 }
 
 /// One match row from matches.json.

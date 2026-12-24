@@ -7768,6 +7768,8 @@ var PR = {
     MIN: 10,
     MAX_OPEN: 30,
     FEED: 'https://cdn.totv.app',
+    // the feed's own backup: the match list only
+    FEED_BACKUP: 'https://haedirasso-star.github.io/totv-sports',
     LIST: 'predictions',
     PTS: 'pred_points',
     FEED_CACHE: 'pred_feed',
@@ -7793,17 +7795,20 @@ function prFeed(ctx, nk, path, keepSec, trim, as) {
         return had[0].value['d'];
     var env = ctx.env || {};
     var base = env['RIVALX_DEV'] === '1' && env['RIVALX_FEED_BASE'] ? env['RIVALX_FEED_BASE'] : PR.FEED;
-    try {
-        var res = nk.httpRequest(base + '/' + path + '?b=' + Math.floor(Date.now() / 60000), 'get', {}, '', 7000);
-        if (res.code === 200) {
-            var d = trim(JSON.parse(res.body));
-            nk.storageWrite([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER, value: { at: Date.now(), d: d }, permissionRead: 0, permissionWrite: 0 }]);
-            return d;
+    var bases = base === PR.FEED && path === 'matches.json' ? [base, PR.FEED_BACKUP] : [base];
+    for (var i = 0; i < bases.length; i++) {
+        try {
+            var res = nk.httpRequest(bases[i] + '/' + path + '?b=' + Math.floor(Date.now() / 60000), 'get', {}, '', 7000);
+            if (res.code === 200) {
+                var d = trim(JSON.parse(res.body));
+                nk.storageWrite([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER, value: { at: Date.now(), d: d }, permissionRead: 0, permissionWrite: 0 }]);
+                return d;
+            }
+            if (res.code === 404 && bases.length === 1)
+                return null;
         }
-        if (res.code === 404)
-            return null;
+        catch (e) { }
     }
-    catch (e) { }
     return had.length ? had[0].value['d'] : null;
 }
 // The football pages of the web app: a browser may not read the feed itself, so it comes

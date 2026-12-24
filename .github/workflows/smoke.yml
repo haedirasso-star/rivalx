@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - run: docker run --rm --entrypoint sh heroiclabs/nakama:3.25.0 -c "echo CURL $(command -v curl || true)" ; docker run --rm --entrypoint sh heroiclabs/nakama:3.25.0 -c 'echo INSIDE $(command -v curl) $(sh --version 2>&1 | head -1)'
       - name: Check the server the app uses
         run: |
           set -e

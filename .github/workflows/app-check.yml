@@ -29,4 +29,4 @@ jobs:
       - name: Game rules tests
         run: flutter test $(ls test/*_test.dart)
       - name: The football list over the real network
-        run: flutter test tool/feed_try_test.dart || echo "::warning::the football list did not arrive"
+        run: flutter test test/net/feed_net_test.dart || echo "::warning::the football list did not arrive"

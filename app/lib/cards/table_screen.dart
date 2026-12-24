@@ -1385,7 +1385,8 @@ class _ScoreLine extends StatelessWidget {
       width: 260,
       child: Column(children: [
         Row(children: [
-          Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(14, weight: FontWeight.w800)))),
+          Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr, style: RxTextDark.body(14, weight: FontWeight.w800)))),
+          const SizedBox(width: 8),
           if (added > 0) Text('+$added  ', style: RxTextDark.score(16, color: RxDark.flare)),
           Directionality(textDirection: TextDirection.ltr, child: Text('$total/$cdLimit', style: RxTextDark.score(16))),
         ]),

@@ -783,6 +783,8 @@ void main() {
   });
 
   testWidgets('the end of a dinar match: winner, prize, wallet', (t) async {
+    AppState.fakeServer = fake;
+    addTearDown(() => AppState.fakeServer = null);
     t.view.physicalSize = const Size(2532, 1170);
     t.view.devicePixelRatio = 3;
     for (final won in [true, false]) {

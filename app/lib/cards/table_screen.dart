@@ -635,7 +635,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
         child: Directionality(
           textDirection: TextDirection.ltr,
           child: LayoutBuilder(builder: (context, box) {
-            if (wide) return Row(children: [piles, const SizedBox(width: 8), Expanded(child: melds((box.maxHeight / 6).clamp(28.0, 38.0)))]);
+            if (wide) return Row(children: [const SizedBox(width: 10), piles, const SizedBox(width: 8), Expanded(child: melds((box.maxHeight / 6).clamp(28.0, 38.0)))]);
             return Column(children: [Expanded(child: melds((box.maxWidth / 11).clamp(28.0, 40.0))), const SizedBox(height: 8), piles]);
           }),
         ),

@@ -89,6 +89,13 @@ class PlayingCard extends StatelessWidget {
   }
 }
 
+/// A card straight onto a canvas (the moving hand), from the same kept pictures. A negative id
+/// shows its back.
+void paintCard(Canvas canvas, int id, Rect r, double dpr, {double alpha = 1}) {
+  final p = _CardPainter(id < 0 ? _BackPainter() : _FacePainter(id, false, false), false, null);
+  Baked.draw(canvas, ('card', id < 0 ? -1 : id, false, false, null), r.size, dpr, p.paint, pad: r.width * .3, into: r, alpha: alpha);
+}
+
 /// The card with its shadow and the light around it.
 class _CardPainter extends CustomPainter {
   _CardPainter(this.face, this.selected, this.glow);

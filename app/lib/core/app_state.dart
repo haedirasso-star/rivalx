@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -114,15 +115,52 @@ class AppState extends ChangeNotifier {
     final refresh = _prefs!.getString('refresh');
     if (token != null && refresh != null) {
       session = NakamaSession(token, refresh);
-      _pushSent = true;
-      unawaited(registerPush());
+      // the account as it was last seen, so the app opens even while the server wakes up
+      profile = _kept('profile_v1');
+      if (profile?['userId'] != session!.userId) profile = null;
+      content = _kept('content_v1');
     }
     unawaited(RxFirebase.init());
     ready = true;
     notifyListeners();
   }
 
+  Map<String, dynamic>? _kept(String key) {
+    try {
+      final v = _prefs!.getString(key);
+      return v == null ? null : (jsonDecode(v) as Map).cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
+  }
+
   bool get hasSavedSession => session != null;
+
+  /// The app is open with what the phone remembers, and the server has not answered yet.
+  bool connecting = false;
+
+  /// How many times the server came back after the app had opened without it: pages that could
+  /// not load then start again.
+  int cameBack = 0;
+
+  /// Keeps asking the server until it answers, while the player already looks around.
+  Future<void> connectInBackground() async {
+    if (connecting) return;
+    connecting = true;
+    notifyListeners();
+    while (true) {
+      try {
+        session == null ? await startGuest() : await resume();
+        break;
+      } on NakamaException catch (e) {
+        if (e.code == 16) await signOut(); // the sign-in ended: a visitor from here
+      } catch (_) {}
+      await Future.delayed(const Duration(seconds: 2));
+    }
+    connecting = false;
+    cameBack++;
+    notifyListeners();
+  }
 
   /// Browsing without an account: home, games and practice work; the account and wallet
   /// pages and anything with coins ask to sign in.
@@ -232,6 +270,7 @@ class AppState extends ChangeNotifier {
     await RxFirebase.googleSignOut();
     await _prefs?.remove('token');
     await _prefs?.remove('refresh');
+    await _prefs?.remove('profile_v1');
     notifyListeners();
   }
 
@@ -239,6 +278,10 @@ class AppState extends ChangeNotifier {
   Future<void> resume() async {
     await ensureSession();
     await refreshProfile();
+    if (!_pushSent) {
+      _pushSent = true;
+      unawaited(registerPush());
+    }
   }
 
   bool _pushSent = false;
@@ -287,6 +330,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> refreshProfile() async {
     profile = await rpc('profile_get');
+    unawaited(_prefs?.setString('profile_v1', jsonEncode(profile)) ?? Future.value());
     notifyListeners();
     if (fakeServer == null) refreshContent();
   }
@@ -296,6 +340,7 @@ class AppState extends ChangeNotifier {
     try {
       final r = await rpc('content_get');
       content = (r['content'] as Map?)?.cast<String, dynamic>();
+      unawaited(_prefs?.setString('content_v1', jsonEncode(content)) ?? Future.value());
       notifyListeners();
     } catch (_) {}
   }

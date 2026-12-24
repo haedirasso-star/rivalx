@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../core/net/net.dart';
 
 /// Football data from the same feed the TOTV app uses (cdn.totv.app): today's and the coming
@@ -42,7 +44,15 @@ class SportsData {
 
   static Future<dynamic> _json(String path, {int bustMin = 1}) async {
     final through = relay;
-    if (kIsWeb && through != null) return through(path);
+    if (kIsWeb && through != null) {
+      if (path != 'matches.json') return through(path);
+      // the list never waits for a sleeping server: its backup is open to browsers
+      try {
+        return await through(path).timeout(const Duration(seconds: 5));
+      } catch (_) {
+        return _read(backup, path, bustMin);
+      }
+    }
     if (!_closed) {
       try {
         return await _read(cdn, path, bustMin);
@@ -82,10 +92,28 @@ class SportsData {
       final d = await _json('matches.json');
       _cache = (d as Map).cast<String, dynamic>();
       _at = DateTime.now();
+      unawaited(_keep(jsonEncode(d)));
     } catch (e) {
+      _cache ??= await _kept();
       if (_cache == null) rethrow;
     }
     return _cache!;
+  }
+
+  // the last list stays on the phone, for when nothing answers
+  static Future<void> _keep(String list) async {
+    try {
+      await (await SharedPreferences.getInstance()).setString('feed_v1', list);
+    } catch (_) {}
+  }
+
+  static Future<Map<String, dynamic>?> _kept() async {
+    try {
+      final v = (await SharedPreferences.getInstance()).getString('feed_v1');
+      return v == null ? null : (jsonDecode(v) as Map).cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Live scores, minute and goals for the matches being played (refreshed every few seconds

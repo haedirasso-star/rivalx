@@ -183,9 +183,8 @@ class Jockey extends StatelessWidget {
                 constraints: BoxConstraints(minWidth: size * .33),
                 height: size * .31,
                 padding: EdgeInsets.symmetric(horizontal: size * .06),
-                alignment: Alignment.center,
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(size * .08), border: Border.all(color: const Color(0xFF15181B), width: size * .018)),
-                child: Text('$n', style: _m(size * .25, color: const Color(0xFF15181B), weight: FontWeight.w900).copyWith(height: 1.05)),
+                child: Center(widthFactor: 1, child: Text('$n', style: _m(size * .25, color: const Color(0xFF15181B), weight: FontWeight.w900).copyWith(height: 1.05))),
               ),
             ),
           ),
@@ -308,7 +307,7 @@ class _RacesBodyState extends State<RacesBody> {
               ]),
               if (r.st == 'done') ...[
                 const SizedBox(height: 10),
-                Row(children: [for (final (i, n) in r.order.take(5).indexed) Padding(padding: const EdgeInsetsDirectional.only(end: 10), child: Row(children: [Text('${i + 1}', style: _m(13, color: i < 3 ? _raceGold : _muted)), const SizedBox(width: 4), _Cloth(n, size: 27)]))]),
+                Row(children: [for (final (i, n) in r.order.take(5).indexed) Padding(padding: const EdgeInsetsDirectional.only(end: 10), child: Row(children: [Text('${i + 1}', style: _m(13, color: i < 3 ? RxColors.gold : _muted)), const SizedBox(width: 4), _Cloth(n, size: 27)]))]),
               ],
               // the three the market likes most, with their price to win
               if (best.isNotEmpty) ...[
@@ -345,7 +344,7 @@ class _RacesBodyState extends State<RacesBody> {
         Padding(
           padding: const EdgeInsets.fromLTRB(2, 10, 2, 9),
           child: Row(children: [
-            HorseMark(size: 27, color: _raceGold),
+            HorseMark(size: 27, color: RxColors.gold),
             const SizedBox(width: 9),
             Expanded(child: Text(races.first.place(context.s), maxLines: 1, overflow: TextOverflow.ellipsis, style: _disp(18))),
             Text('${context.s.t('rc_races_n')}: ${races.length}', style: _b(13, color: _muted)),
@@ -606,7 +605,7 @@ class _RaceScreenState extends State<RaceScreen> {
       final n = (r['n'] as num).toInt();
       final out = r['out'] == true;
       final on = bet != null && _sel.contains(n);
-      final edge = on ? _blue : (order.isNotEmpty && order.first == n ? _raceGold : null);
+      final edge = on ? _blue : (order.isNotEmpty && order.first == n ? RxColors.gold : null);
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Material(
@@ -621,7 +620,7 @@ class _RaceScreenState extends State<RaceScreen> {
               child: Opacity(
                 opacity: out ? .45 : 1,
                 child: Column(children: [Row(children: [
-                  if (order.contains(n)) SizedBox(width: 26, child: Text('${order.indexOf(n) + 1}', style: _s(19, color: _raceGold))),
+                  if (order.contains(n)) SizedBox(width: 26, child: Text('${order.indexOf(n) + 1}', style: _s(19, color: RxColors.gold))),
                   Jockey(n, size: 66),
                   const SizedBox(width: 11),
                   Expanded(
@@ -638,7 +637,7 @@ class _RaceScreenState extends State<RaceScreen> {
                   if (bet == null && !out && best == n && order.isEmpty)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(color: _raceGold.withAlpha(40), borderRadius: BorderRadius.circular(9)),
+                      decoration: BoxDecoration(color: RxColors.gold.withAlpha(40), borderRadius: BorderRadius.circular(9)),
                       child: Text(s.t('rc_fav'), style: _b(12, color: RxColors.gold, weight: FontWeight.w800)),
                     ),
                   if (bet != null && !out) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: mark(n)),
@@ -675,7 +674,7 @@ class _RaceScreenState extends State<RaceScreen> {
                 if (open)
                   _Countdown(race.at, color: _raceGold)
                 else
-                  Text(s.t(race.st == 'done' ? 'rc_done' : (race.st == 'void' ? 'rc_void' : 'rc_running')), style: _b(14, color: _raceGold, weight: FontWeight.w800)),
+                  Text(s.t(race.st == 'done' ? 'rc_done' : (race.st == 'void' ? 'rc_void' : 'rc_running')), style: _b(14, color: RxColors.gold, weight: FontWeight.w800)),
               ]),
             ),
           ),
@@ -689,7 +688,7 @@ class _RaceScreenState extends State<RaceScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
                 decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(14)),
                 child: Column(children: [
-                  Icon(icon, size: 19, color: _raceGold),
+                  Icon(icon, size: 19, color: RxColors.gold),
                   const SizedBox(height: 3),
                   Text(k, maxLines: 1, style: _b(11.5, color: _muted)),
                   FittedBox(child: Text(v, maxLines: 1, style: _b(13.5, weight: FontWeight.w800))),

@@ -8400,10 +8400,16 @@ function rcWrite(nk, race, version) {
     }
 }
 function rcAll(nk) {
-    var objs = nk.storageList(RX.SYSTEM_USER, RC.LIST, 100).objects || [];
-    var out = [];
-    for (var i = 0; i < objs.length; i++)
-        out.push(objs[i].value);
+    var out = [], cursor = undefined;
+    for (var page = 0; page < 8; page++) {
+        var r = nk.storageList(RX.SYSTEM_USER, RC.LIST, 100, cursor);
+        var objs = r.objects || [];
+        for (var i = 0; i < objs.length; i++)
+            out.push(objs[i].value);
+        cursor = r.cursor;
+        if (!cursor)
+            break;
+    }
     return out;
 }
 function rcRunner(race, n) {
@@ -8455,14 +8461,18 @@ function rcPrices(race) {
     for (var m = 0; m < run.length; m++) {
         var typed = run[m].p > 1, share = str[m] / sum;
         var win = fit(typed ? run[m].p : 0.9 / share);
-        var place = !k ? 0 : fit(typed ? 1 + (run[m].p - 1) / (k + 1) : 0.9 / Math.min(0.85, (k * Math.pow(share, 0.8)) / soft));
-        out[run[m].n] = { win: win, place: Math.min(win, place) };
+        // among the first [t]
+        var top = function (t) { return Math.min(win, fit(typed ? 1 + (run[m].p - 1) / (t + 1) : 0.9 / Math.min(0.85, (t * Math.pow(share, 0.8)) / soft))); };
+        var five = run.length >= 5;
+        out[run[m].n] = { win: win, place: k ? top(k) : 0, top2: five ? top(2) : 0, top3: five ? Math.min(top(2), top(3)) : 0 };
     }
     return out;
 }
 var RC_MARKETS = {
     race_win: { k: 1, top: 1, ord: true, min: 2, back: 0.9 },
     race_place: { k: 1, top: 3, ord: false, min: 4, back: 0.9 },
+    race_top2: { k: 1, top: 2, ord: false, min: 5, back: 0.9 },
+    race_top3: { k: 1, top: 3, ord: false, min: 5, back: 0.9 },
     race_exacta: { k: 2, top: 2, ord: true, min: 3, back: 0.85 },
     race_quinella: { k: 2, top: 2, ord: false, min: 4, back: 0.85 },
     race_couplace: { k: 2, top: 3, ord: false, min: 8, back: 0.85 },
@@ -8558,9 +8568,9 @@ function rcPrice(race, market, pick) {
     var m = RC_MARKETS[market];
     if (!m || !pick)
         return 0;
-    if (market === 'race_win' || market === 'race_place') {
+    if (market === 'race_win' || market === 'race_place' || market === 'race_top2' || market === 'race_top3') {
         var one = rcPrices(race)[pick];
-        return !one ? 0 : market === 'race_win' ? one.win : one.place;
+        return !one ? 0 : market === 'race_win' ? one.win : market === 'race_place' ? one.place : market === 'race_top2' ? one.top2 : one.top3;
     }
     var share = rcShares(race), c = 0;
     if (!m.k) {
@@ -8636,13 +8646,14 @@ function rcJudge(race, market, pick, ts) {
 function rcPublic(race) {
     var price = rcPrices(race);
     return {
-        id: race.id, no: rcNo(race), name: race.name, track: race.track, kind: race.kind, dist: race.dist, ts: race.ts, st: race.st, order: race.order, places: rcPlaces(race),
+        id: race.id, no: rcNo(race), land: race.land || (race.id.indexOf('fr-') === 0 ? 'fr' : ''), px: race.px || '', name: race.name, track: race.track, kind: race.kind, dist: race.dist, ts: race.ts, st: race.st, order: race.order, places: rcPlaces(race),
         surf: race.surf || '', rope: race.rope || '', purse: race.purse || 0, markets: race.st === 'open' ? rcOpenMarkets(race) : [],
-        runners: race.runners.map(function (r) { var x = price[r.n]; return { n: r.n, h: r.h, j: r.j, f: r.f || '', out: !!r.out, win: x ? x.win : 0, place: x ? x.place : 0 }; }),
+        runners: race.runners.map(function (r) { var x = price[r.n]; return { n: r.n, h: r.h, j: r.j, f: r.f || '', out: !!r.out, win: x ? x.win : 0, place: x ? x.place : 0, top2: x ? x.top2 : 0, top3: x ? x.top3 : 0 }; }),
     };
 }
 function rpcRacesHome(ctx, logger, nk, payload) {
     rxRequireUser(ctx);
+    rcFeed(ctx, nk, logger);
     var since = Math.floor(Date.now() / 1000) - 2 * 86400;
     var list = rcAll(nk).filter(function (r) { return !r.hidden && r.ts > since; });
     list.sort(function (a, b) { return a.ts - b.ts; });
@@ -8685,7 +8696,7 @@ function rpcRacePlace(ctx, logger, nk, payload) {
     var names = RC_MARKETS[q.market].k ? q.pick.split('-').map(function (n) { return rcRunner(race, Number(n)).h; }).join(', ') : '';
     var p = {
         id: nk.uuidv4(), match: race.id, ts: race.ts, lg: 'race', h: names, a: race.name,
-        market: q.market === 'race_place' ? 'race_place' + rcPlaces(race) : q.market, pick: q.pick, points: points, price: q.price, pays: Math.floor(points * q.price + 1e-6), status: 'open', at: Date.now(),
+        market: q.market === 'race_place' ? 'race_place' + rcPlaces(race) : q.market.replace('race_top', 'race_place'), pick: q.pick, points: points, price: q.price, pays: Math.floor(points * q.price + 1e-6), status: 'open', at: Date.now(),
         rno: rcNo(race), track: race.track, j: RC_MARKETS[q.market].k === 1 ? rcRunner(race, Number(q.pick)).j : '',
     };
     try {
@@ -8702,6 +8713,7 @@ function rpcRacePlace(ctx, logger, nk, payload) {
 // ---------------------------------------------------------------- the staff's side
 function rpcAdminRaces(ctx, logger, nk, payload) {
     rxRequireRole(ctx, nk, 'content');
+    rcFeed(ctx, nk, logger);
     var list = rcAll(nk).filter(function (r) { return !r.hidden; });
     list.sort(function (a, b) { return b.ts - a.ts; });
     return JSON.stringify({ races: list });
@@ -8751,6 +8763,22 @@ function rpcAdminRaceSave(ctx, logger, nk, payload) {
         nk.storageDelete(gone.map(function (r) { return { collection: RC.LIST, key: r.id, userId: RX.SYSTEM_USER }; }));
     return JSON.stringify({ race: race });
 }
+// Writes the order of arrival, which is final, and settles the calls between players at once.
+function rcFinish(nk, logger, race, version, given) {
+    var order = [];
+    for (var i = 0; i < given.length; i++) {
+        var r = rcRunner(race, Number(given[i]));
+        if (!r || r.out || order.indexOf(r.n) >= 0)
+            throw rxError(ERR.INVALID, 'race order is not right');
+        order.push(r.n);
+    }
+    if (order.length < Math.min(3, rcRunning(race)))
+        throw rxError(ERR.INVALID, 'race order is not right');
+    race.st = 'done';
+    race.order = order;
+    rcWrite(nk, race, version);
+    clSweep(nk, logger);
+}
 function rpcAdminRaceResult(ctx, logger, nk, payload) {
     rxRequireRole(ctx, nk, 'content');
     var q = rxParse(payload);
@@ -8769,23 +8797,84 @@ function rpcAdminRaceResult(ctx, logger, nk, payload) {
             throw rxError(ERR.FAILED_PRECONDITION, 'race result is final');
         if (race.ts * 1000 > Date.now())
             throw rxError(ERR.FAILED_PRECONDITION, 'race has not started yet');
-        var order = [];
-        var given = Array.isArray(q.order) ? q.order : [];
-        for (var i = 0; i < given.length; i++) {
-            var r = rcRunner(race, Number(given[i]));
-            if (!r || r.out || order.indexOf(r.n) >= 0)
-                throw rxError(ERR.INVALID, 'race order is not right');
-            order.push(r.n);
-        }
-        if (order.length < Math.min(3, rcRunning(race)))
-            throw rxError(ERR.INVALID, 'race order is not right');
-        race.st = 'done';
-        race.order = order;
+        rcFinish(nk, logger, race, had.version, Array.isArray(q.order) ? q.order : []);
     }
-    rcWrite(nk, race, had.version);
-    clSweep(nk, logger); // the calls between players are settled at once
+    if (q.cancel) {
+        rcWrite(nk, race, had.version);
+        clSweep(nk, logger); // the calls between players are settled at once
+    }
     adAudit(nk, ctx, 'race', { note: (race.st === 'void' ? 'cancel ' : 'result ' + race.order.join('-') + ' ') + race.name });
     return JSON.stringify({ race: race });
+}
+// The day's races from a file outside the app and the server, so races, horses taken out,
+// prices and results reach every phone without a new version or a restart. Whoever provides
+// the data only has to write this file; the app never knows where it comes from.
+//   { races: [{ id, no, name, land, track, kind, surf, rope, purse, dist, ts, px, order,
+//               runners: ["number|horse|jockey|last results|win price|out"] }] }
+// A race the staff edited by hand is theirs: the file then only brings its result.
+var RCF = { URL: 'https://raw.githubusercontent.com/haedirasso-star/rivalx/config/races.json', EVERY: 90 };
+function rcFeed(ctx, nk, logger) {
+    if (nk.localcacheGet('rc_feed', 0))
+        return;
+    var env = ctx.env || {}, dev = env['RIVALX_DEV'] === '1' && env['RIVALX_FEED_BASE'];
+    nk.localcachePut('rc_feed', 1, dev ? 1 : RCF.EVERY);
+    try {
+        var res = nk.httpRequest(dev ? env['RIVALX_FEED_BASE'] + '/races.json' : RCF.URL + '?b=' + Math.floor(Date.now() / 60000), 'get', {}, '', 5000);
+        if (res.code !== 200)
+            return;
+        var rows = JSON.parse(res.body).races || [];
+    }
+    catch (e) {
+        logger.warn('races file: %s', String(e.message || e));
+        return;
+    }
+    for (var i = 0; i < rows.length && i < 300; i++) {
+        try {
+            rcFeedOne(nk, logger, rows[i]);
+        }
+        catch (e) {
+            logger.warn('race %s: %s', String(rows[i] && rows[i].id), String(e.message || e));
+        }
+    }
+}
+function rcFeedOne(nk, logger, q) {
+    var id = String(q.id || ''), ts = Math.floor(Number(q.ts)), now = Date.now();
+    if (!/^[a-z0-9-]{8,40}$/.test(id) || !(ts > 0))
+        throw new Error('bad id or time');
+    var text = function (v, most) { return String(v || '').replace(/[<>]/g, '').trim().substr(0, most); };
+    var had = rcRead(nk, id);
+    if (had && had.race.st !== 'open')
+        return;
+    var order = (Array.isArray(q.order) ? q.order : []).map(Number);
+    if (!had && (ts * 1000 <= now - 6 * 3600000 || (ts * 1000 <= now && !order.length)))
+        return;
+    if ((!had || had.race.feed) && !(had && had.race.ts * 1000 <= now)) {
+        var seen = {};
+        var runners = (q.runners || []).map(function (l) {
+            var f = String(l).split('|'), n = Number(f[0]);
+            if (!(n >= 1 && n <= 40) || seen[n] || !f[1])
+                throw new Error('bad runner ' + l);
+            seen[n] = true;
+            var p = Number(f[4]) || 0;
+            return { n: n, h: text(f[1], 40), j: text(f[2], 40), f: text(f[3], 60), p: p > 1 && p <= 1000 ? p : 0, out: f[5] === 'out' };
+        });
+        if (had)
+            had.race.runners.forEach(function (r) { if (!seen[r.n])
+                runners.push({ n: r.n, h: r.h, j: r.j, p: r.p, f: r.f, out: true }); });
+        var race = {
+            id: id, no: Math.floor(Number(q.no)) || 0, name: text(q.name, 60), land: text(q.land, 2), track: text(q.track, 40), kind: ['trot', 'mount', 'jump'].indexOf(q.kind) >= 0 ? q.kind : 'flat',
+            surf: ['grass', 'sand', 'fiber', 'cinder'].indexOf(q.surf) >= 0 ? q.surf : '', rope: q.rope === 'left' || q.rope === 'right' ? q.rope : '', purse: Math.floor(Number(q.purse)) || 0, dist: Math.floor(Number(q.dist)) || 0,
+            ts: ts, runners: runners, st: 'open', order: [], px: text(q.px, 20), feed: true,
+        };
+        if (!race.name || rcRunning(race) < 2)
+            throw new Error('needs a name and two runners');
+        if (!had || JSON.stringify(had.race) !== JSON.stringify(race)) {
+            rcWrite(nk, race, had ? had.version : '*');
+            had = rcRead(nk, id);
+        }
+    }
+    if (had && order.length && had.race.ts * 1000 <= now)
+        rcFinish(nk, logger, had.race, had.version, order);
 }
 // The races of Saturday 26 December 2026 at Vincennes and Chantilly, from the public French
 // programme. Written once; the staff change them and enter their results like any other race.

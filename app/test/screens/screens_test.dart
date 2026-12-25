@@ -86,7 +86,7 @@ Future<void> smooth(WidgetTester t, String name) async {
 
 final _horses = [
   for (final (i, h) in ['Alpha du Nord', 'Belle Étoile', 'Cador', 'Dame Blanche', 'Éclair', 'Fanfaron', 'Galant', 'Hirondelle'].indexed)
-    {'n': i + 1, 'h': h, 'j': 'Jockey ${i + 1}', 'f': ['1a1a2a1a3a', '7aDa0a4a6a', '2a1a5a3a4a', '3a4a1a6a0a', '9a0a8aDa7a', '', '5a2a7a3a1a', 'Da0a9a0a8a'][i], 'out': i == 5, 'win': i == 5 ? 0 : [2.6, 9.0, 4.2, 5.5, 14.0, 0, 7.5, 21.0][i], 'place': i == 5 ? 0 : [1.4, 3.0, 1.8, 2.13, 4.25, 0, 2.63, 6.0][i]},
+    {'n': i + 1, 'h': h, 'j': 'Jockey ${i + 1}', 'f': ['1a1a2a1a3a', '7aDa0a4a6a', '2a1a5a3a4a', '3a4a1a6a0a', '9a0a8aDa7a', '', '5a2a7a3a1a', 'Da0a9a0a8a'][i], 'out': i == 5, 'win': i == 5 ? 0 : [2.6, 9.0, 4.2, 5.5, 14.0, 0, 7.5, 21.0][i], 'top2': i == 5 ? 0 : [1.55, 3.6, 2.05, 2.5, 5.3, 0, 3.15, 7.6][i], 'top3': i == 5 ? 0 : [1.4, 3.0, 1.8, 2.13, 4.25, 0, 2.63, 6.0][i], 'place': i == 5 ? 0 : [1.4, 3.0, 1.8, 2.13, 4.25, 0, 2.63, 6.0][i]},
 ];
 
 /// A 51 table set by the test, that remembers what the player sent.
@@ -210,9 +210,9 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
     case 'races_home':
       return {
         'races': [
-          {'id': 'r0', 'name': 'Prix de Paris', 'track': 'Vincennes', 'kind': 'trot', 'dist': 4150, 'ts': _now ~/ 1000 - 7200, 'st': 'done', 'places': 3, 'order': [4, 1, 7], 'runners': _horses},
-          {'id': 'r1', 'name': "Prix d'Amérique", 'track': 'Vincennes', 'kind': 'trot', 'surf': 'cinder', 'rope': 'left', 'purse': 75000, 'markets': [for (final b in RaceBet.all) b.id], 'dist': 2700, 'ts': _now ~/ 1000 + 5400, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
-          {'id': 'r2', 'name': 'Grand Prix de Pau', 'track': 'Pau', 'kind': 'jump', 'dist': 5300, 'ts': _now ~/ 1000 + 9000, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
+          {'id': 'r0', 'no': 1, 'land': 'fr', 'name': 'Prix de Paris', 'track': 'Vincennes', 'kind': 'trot', 'dist': 4150, 'ts': _now ~/ 1000 - 7200, 'st': 'done', 'places': 3, 'order': [4, 1, 7], 'runners': _horses},
+          {'id': 'r1', 'no': 4, 'land': 'fr', 'px': 'PMU 08:21', 'name': "Prix d'Amérique", 'track': 'Vincennes', 'kind': 'trot', 'surf': 'cinder', 'rope': 'left', 'purse': 75000, 'markets': [for (final b in RaceBet.all) b.id], 'dist': 2700, 'ts': _now ~/ 1000 + 5400, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
+          {'id': 'r2', 'no': 2, 'land': 'fr', 'name': 'Grand Prix de Pau', 'track': 'Pau', 'kind': 'jump', 'dist': 5300, 'ts': _now ~/ 1000 + 9000, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
         ]
       };
     case 'calls_home':

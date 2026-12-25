@@ -210,10 +210,12 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
       return {
         'races': [
           {'id': 'r0', 'name': 'Prix de Paris', 'track': 'Vincennes', 'kind': 'trot', 'dist': 4150, 'ts': _now ~/ 1000 - 7200, 'st': 'done', 'places': 3, 'order': [4, 1, 7], 'runners': _horses},
-          {'id': 'r1', 'name': "Prix d'Amérique", 'track': 'Vincennes', 'kind': 'trot', 'surf': 'cinder', 'rope': 'left', 'purse': 75000, 'dist': 2700, 'ts': _now ~/ 1000 + 5400, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
+          {'id': 'r1', 'name': "Prix d'Amérique", 'track': 'Vincennes', 'kind': 'trot', 'surf': 'cinder', 'rope': 'left', 'purse': 75000, 'markets': [for (final b in RaceBet.all) b.id], 'dist': 2700, 'ts': _now ~/ 1000 + 5400, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
           {'id': 'r2', 'name': 'Grand Prix de Pau', 'track': 'Pau', 'kind': 'jump', 'dist': 5300, 'ts': _now ~/ 1000 + 9000, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
         ]
       };
+    case 'race_quote':
+      return {'price': 38.4, 'pick': p!['pick']};
     case 'race_place':
       return {'changed': true, 'price': 2.7};
     case 'pred_quote':
@@ -392,6 +394,34 @@ void main() {
     await t.tap(find.text("Prix d'Amérique"));
     await run(t, 700);
     await shoot(t, 'race');
+    final racePage = find.byKey(const ValueKey('rc_page'));
+    Future<void> to(String key, double dy) async {
+      await t.dragUntilVisible(find.byKey(ValueKey(key)), racePage, Offset(0, dy));
+      await run(t, 150);
+    }
+
+    final tierce = find.byKey(const ValueKey('rc_bet_race_tierce'));
+    await t.dragUntilVisible(tierce, find.descendant(of: racePage, matching: find.byType(ListView)), const Offset(120, 0));
+    await run(t, 200);
+    await t.tap(tierce);
+    await run(t, 300);
+    await t.timedDrag(racePage, const Offset(0, -220), const Duration(milliseconds: 700));
+    await run(t, 300);
+    for (final n in [3, 7, 4]) {
+      await t.tap(find.byKey(ValueKey('rc_horse_$n')));
+      await run(t, 80);
+    }
+    await run(t, 500);
+    await shoot(t, 'race_combo');
+    await t.tap(find.byKey(const ValueKey('rc_combo_go')));
+    await run(t, 600);
+    await shoot(t, 'race_combo_pick');
+    Navigator.of(t.element(find.byType(RaceSheet))).pop();
+    await t.pumpWidget(const SizedBox());
+    await page(const RacesScreen(), 'races');
+    await t.tap(find.text("Prix d'Amérique"));
+    await run(t, 700);
+    await to('rc_win_1', -60);
     await t.tap(find.byKey(const ValueKey('rc_win_1')));
     await run(t, 600);
     await t.tap(find.byKey(const ValueKey('rc_go')));

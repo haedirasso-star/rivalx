@@ -1215,7 +1215,7 @@ RENDER.races = async (edit) => {
   const ST = { open: 'قادم', done: 'انتهى', void: 'ملغى' };
   const line = (r) => [r.n, r.h, r.j || '-', r.p || '-', r.f || '-'].join(' , ') + (r.out ? ' , خارج' : '');
   const now = Date.now() / 1000;
-  $('#main').innerHTML = `<h1>سباق الخيل</h1><p class="sub">أضف السباق من البرنامج الرسمي، وبعد انتهائه اكتب ترتيب الوصول فتُحسب نقاط اللاعبين وحدها. التوقعات بنقاط مجانية فقط.</p>
+  $('#main').innerHTML = `<h1>سباق الخيل</h1><p class="sub">أضف السباق من البرنامج الرسمي، وبعد انتهائه اكتب أرقام أول 5 بالترتيب فتُحسب نقاط اللاعبين وحدها. التوقعات بنقاط مجانية فقط.</p>
     <div class="card"><b>${cur ? 'تعديل السباق' : 'سباق جديد'}</b>
       <div class="grid g2" style="margin-top:12px">
         <div class="field"><label>اسم السباق</label><input id="rcN" maxlength="60" placeholder="Prix d'Amérique" value="${esc(cur?.name || '')}"></div>
@@ -1235,7 +1235,7 @@ RENDER.races = async (edit) => {
     ${!races.length ? '<div class="card empty">لا سباقات بعد</div>' : races.map((r) => `<div class="card" style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><b>${esc(r.name)}</b><span class="badge ${r.st === 'open' ? 'ok' : ''}">${r.st === 'open' && r.ts < now ? 'بانتظار النتيجة' : ST[r.st]}</span></div>
       <div class="muted">${esc(r.track)} · ${when(r.ts)} · ${r.runners.filter((x) => !x.out).length} خيول</div>
       ${r.st === 'done' ? `<div style="margin-top:6px">الوصول: <b class="ltr">${r.order.join(' - ')}</b></div>` : ''}
-      ${r.st === 'open' ? `<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">${r.ts > now ? `<button class="btn sec" data-edit="${esc(r.id)}">تعديل</button>` : `<input class="ltr" style="width:150px" placeholder="3 7 1" data-order="${esc(r.id)}"><button class="btn" data-res="${esc(r.id)}">تسجيل الوصول</button>`}
+      ${r.st === 'open' ? `<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">${r.ts > now ? `<button class="btn sec" data-edit="${esc(r.id)}">تعديل</button>` : `<input class="ltr" style="width:150px" placeholder="3 7 1 5 2" data-order="${esc(r.id)}"><button class="btn" data-res="${esc(r.id)}">تسجيل الوصول</button>`}
         <button class="btn ghost" data-void="${esc(r.id)}">إلغاء السباق</button></div>` : ''}</div>`).join('')}`;
   const run = (fn) => async () => { try { await fn(); } catch (e) { toast(e.message, true); } };
   $('#rcSave').onclick = run(async () => {
@@ -1254,6 +1254,8 @@ RENDER.races = async (edit) => {
   $('#main').querySelectorAll('[data-res]').forEach((b) => (b.onclick = run(async () => {
     const order = $(`[data-order="${b.dataset.res}"]`).value.split(/\D+/).filter(Boolean).map(Number);
     const race = races.find((r) => r.id === b.dataset.res);
+    const need = Math.min(5, race.runners.filter((x) => !x.out).length);
+    if (order.length < need && !(await ask(`كتبت ${order.length} خيول فقط. اكتب أول ${need} حتى تُحسب كل الأسواق، وإلا ترجع نقاط من توقّع الرباعي والخماسي. تكمل هكذا؟`))) return;
     if (!(await ask(`${race.name}: الوصول ${order.map((n) => n + ' ' + (race.runners.find((x) => x.n === n)?.h || '؟')).join('، ')}. النتيجة نهائية، تأكيد؟`))) return;
     await call('admin_race_result', { id: race.id, order }); toast('سُجّلت النتيجة'); RENDER.races();
   })));

@@ -4,62 +4,64 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>تحميل RivalX</title>
-<meta name="description" content="حمّل RivalX: طاولي ودومينو وورق ونرد وتوقعات كرة القدم ضد لاعبين حقيقيين">
-<meta name="theme-color" content="#000000">
+<meta name="description" content="حمّل RivalX: طاولي ودومينو وورق ونرد وكرة قدم وسباق خيل ضد لاعبين حقيقيين">
+<meta name="theme-color" content="#0b1524">
 <meta property="og:title" content="حمّل RivalX">
-<meta property="og:description" content="طاولي ودومينو وورق ونرد وتوقعات كرة القدم">
+<meta property="og:description" content="طاولي ودومينو وورق ونرد وكرة قدم وسباق خيل">
 <link rel="icon" href="../app/favicon.png">
 <link rel="preload" as="image" href="stadium.webp">
 <link rel="preload" as="font" type="font/woff2" href="noto.woff2" crossorigin>
 <style>
   @font-face { font-family: Anton; src: url(Anton-Regular.ttf); font-display: swap; }
   @font-face { font-family: Noto; src: url(noto.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
-  :root { color-scheme: dark; --ink: #f5f5f7; --mute: #a8a8b0; --flare: #ff4a1c; --card: #141416; }
+  :root { color-scheme: light; --ink: #14161b; --mute: #5b616e; --flare: #ff4a1c; --card: #fff; }
   * { box-sizing: border-box; min-width: 0; }
-  body { margin: 0; background: #000; color: var(--ink); font: 17px/1.65 Noto, system-ui, sans-serif; overflow-x: clip; }
+  body { margin: 0; background: #f1f2f6; color: var(--ink); font: 17px/1.65 Noto, system-ui, sans-serif; overflow-x: clip; }
   a { color: inherit; }
   .in { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
-  .hero { position: relative; isolation: isolate; padding: 22px 0 0; text-align: center; overflow: clip; }
-  .hero::before { content: ""; position: absolute; inset: 0 0 auto; height: min(760px, 100%); z-index: -1; background: url(stadium.webp) 50% 0 / cover;
-    -webkit-mask: linear-gradient(#000 45%, transparent); mask: linear-gradient(#000 45%, transparent); opacity: .85; }
+  .hero { color: #fff; position: relative; isolation: isolate; padding: 22px 0 0; text-align: center; overflow: clip; }
+  .hero::before { content: ""; position: absolute; inset: 0 0 auto; height: 640px; z-index: -1; background: linear-gradient(#0006, #0003 60%), url(stadium.webp) 50% 0 / cover;
+    border-radius: 0 0 34px 34px; }
   .logo { font: 400 34px/1 Anton, Impact, sans-serif; letter-spacing: 1px; direction: ltr; }
   .logo b { color: var(--flare); font-weight: 400; }
   h1 { font-size: clamp(26px, 7.2vw, 58px); line-height: 1.25; font-weight: 800; margin: 26px 0 6px; text-shadow: 0 2px 24px #000a; }
   .sub { margin: 0 auto 22px; max-width: 32ch; font-size: 18px; text-shadow: 0 1px 12px #000; }
   .get { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 62px; width: min(100%, 340px); padding: 10px 24px; border-radius: 18px;
-    font-weight: 800; font-size: 20px; text-decoration: none; background: #26262b; color: var(--ink); }
+    font-weight: 800; font-size: 20px; text-decoration: none; background: #26262b; color: #fff; }
   .btn.main { background: var(--flare); color: #180400; }
   .btn:active { transform: scale(.98); }
-  .btn:focus-visible, summary:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  .btn:focus-visible, summary:focus-visible { outline: 3px solid #1c6fe0; outline-offset: 3px; }
   .meta { color: #d5d5da; font-size: 14px; margin: 12px 0 0; min-height: 24px; text-shadow: 0 1px 10px #000; }
-  .phones { position: relative; width: min(100%, 620px); aspect-ratio: 1 / .96; margin: 22px auto 0; }
-  .phones img { position: absolute; display: block; height: auto; border-radius: 9% / 5%; border: 6px solid #0a0a0c; box-shadow: 0 0 0 1.5px #6b6f78, 0 24px 50px #000c; background: #0a0a0c; }
+  .phones { position: relative; width: min(100%, 620px); aspect-ratio: 1 / 1.05; margin: 22px auto 0; }
+  .phones img { position: absolute; display: block; height: auto; border-radius: 9% / 5%; border: 6px solid #0a0a0c; box-shadow: 0 0 0 1.5px #9aa0ac, 0 22px 44px #0b152455; background: #0a0a0c; }
   .phones .c { width: 45%; left: 27.5%; top: 2%; z-index: 2; border-radius: 9% / 5.6%; }
   .phones .l, .phones .r { width: 35%; top: 11%; }
   .phones .l { left: 4%; transform: rotate(-9deg); }
   .phones .r { right: 4%; transform: rotate(9deg); }
   h2 { font-size: 26px; line-height: 1.35; font-weight: 800; margin: 0 0 16px; }
   section { padding: 34px 0 0; }
-  .games { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; padding: 0; margin: 0; list-style: none; text-align: center; font-weight: 700; }
+  .games { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; padding: 0; margin: 0; list-style: none; text-align: center; font-weight: 700; }
   .games img { width: 100%; height: auto; max-width: 150px; aspect-ratio: 1; border-radius: 24%; display: block; margin: 0 auto 8px; }
-  @media (max-width: 560px) { .games { gap: 8px; font-size: 13.5px; } .hero::before { height: 520px; } }
+  @media (max-width: 560px) { .games { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px; font-size: 15px; } .hero::before { height: 560px; } }
   .steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
   .steps li { counter-increment: s; background: var(--card); border-radius: 20px; padding: 18px 20px; }
-  .steps li::before { content: counter(s); display: block; font-size: 30px; line-height: 1.2; font-weight: 800; color: var(--flare); }
+  .steps li::before { content: counter(s); display: block; font-size: 30px; line-height: 1.2; font-weight: 800; color: #d63a0f; }
   details { background: var(--card); border-radius: 18px; padding: 4px 20px; margin-top: 12px; }
   summary { cursor: pointer; font-weight: 700; min-height: 52px; display: flex; align-items: center; }
-  details p { margin: 0 0 16px; color: #d0d0d6; }
+  details p { margin: 0 0 16px; color: var(--mute); }
   footer { padding: 34px 0 44px; text-align: center; color: var(--mute); font-size: 14.5px; }
   footer a { display: inline-block; padding: 10px; }
   .android .ios, .iphone .apk { display: none; }
+  /* the pictures show the new app; the Android file is still the older one, so remove this line after the next Android build */
+  .android .phones { display: none; }
 </style>
 </head>
 <body>
 <header class="hero"><div class="in">
   <div class="logo">RIVAL<b>X</b></div>
   <h1>تحدَّ ربعك والعب أونلاين</h1>
-  <p class="sub">طاولي ودومينو وورق ونرد، وتوقعات كرة القدم بنقاط مجانية</p>
+  <p class="sub">طاولي ودومينو وورق ونرد، وكرة قدم وسباق خيل بنقاط مجانية</p>
   <div class="get">
     <!-- always the newest build: the site copies it here after every Android build (Android 7 and newer) -->
     <a class="btn main apk" id="dl" href="RivalX.apk" download="RivalX.apk" type="application/vnd.android.package-archive">
@@ -73,20 +75,21 @@
   </div>
   <p class="meta" id="meta"></p>
   <div class="phones">
-    <img class="l" src="screen-home.webp" width="520" height="1125" alt="الصفحة الرئيسية في RivalX">
-    <img class="r" src="screen-football.webp" width="520" height="1125" alt="توقّع مباراة بنقاط مجانية">
-    <img class="c" src="screen-domino.webp" width="640" height="1089" alt="طاولة الدومينو">
+    <img class="l" src="screen-domino.webp" width="640" height="1089" alt="طاولة الدومينو">
+    <img class="r" src="screen-races.webp" width="640" height="1385" alt="سباقات الخيل الفرنسية">
+    <img class="c" src="screen-home.webp" width="640" height="1385" alt="الصفحة الرئيسية في RivalX">
   </div>
 </div></header>
 
 <main class="in">
-  <section><h2>خمسة أقسام في تطبيق واحد</h2>
+  <section><h2>ستة أقسام في تطبيق واحد</h2>
     <ul class="games">
       <li><img loading="lazy" src="game-tawla.webp" width="224" height="224" alt="">الطاولي</li>
       <li><img loading="lazy" src="game-domino.webp" width="224" height="224" alt="">الدومينو</li>
       <li><img loading="lazy" src="game-cards51.webp" width="224" height="224" alt="">الورق</li>
       <li><img loading="lazy" src="game-discs3.webp" width="224" height="224" alt="">النرد</li>
       <li><img loading="lazy" src="game-football.webp" width="224" height="224" alt="">كرة القدم</li>
+      <li><img loading="lazy" src="game-races.webp" width="224" height="224" alt="">سباق الخيل</li>
     </ul>
   </section>
   <section class="apk"><h2>التثبيت على الأندرويد</h2>

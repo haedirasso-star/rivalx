@@ -95,28 +95,157 @@ function rcPrices(race: Race): { [n: string]: { win: number; place: number } } {
   }
   return out;
 }
-function rcPrice(race: Race, market: string, n: number): number {
-  var p = rcPrices(race)[n];
-  return !p ? 0 : market === 'race_win' ? p.win : market === 'race_place' ? p.place : 0;
+// The bets of the world's racecourses, for free points. k = horses to choose, top = how many
+// arrivals decide it, ord = the exact order counts, min = runners the race needs, back = the
+// part of the fair price that is paid.
+interface RcMarket { k: number; top: number; ord: boolean; min: number; back: number }
+var RC_MARKETS: { [id: string]: RcMarket } = {
+  race_win: { k: 1, top: 1, ord: true, min: 2, back: 0.9 },
+  race_place: { k: 1, top: 3, ord: false, min: 4, back: 0.9 },
+  race_exacta: { k: 2, top: 2, ord: true, min: 3, back: 0.85 },
+  race_quinella: { k: 2, top: 2, ord: false, min: 4, back: 0.85 },
+  race_couplace: { k: 2, top: 3, ord: false, min: 8, back: 0.85 },
+  race_2of4: { k: 2, top: 4, ord: false, min: 10, back: 0.85 },
+  race_tierce: { k: 3, top: 3, ord: true, min: 5, back: 0.8 },
+  race_trio: { k: 3, top: 3, ord: false, min: 5, back: 0.8 },
+  race_superfecta: { k: 4, top: 4, ord: true, min: 8, back: 0.75 },
+  race_quarte: { k: 4, top: 4, ord: false, min: 8, back: 0.75 },
+  race_quinte: { k: 5, top: 5, ord: false, min: 10, back: 0.75 },
+  race_duel: { k: 2, top: 0, ord: true, min: 2, back: 0.9 }, // the first chosen arrives before the second
+  race_parity: { k: 0, top: 1, ord: false, min: 4, back: 0.9 }, // the winner's number: odd | even
+};
+var RC_CAP = 1000; // the highest price of a combination
+
+function rcOpenMarkets(race: Race): string[] {
+  var n = rcRunning(race), out: string[] = [];
+  for (var id in RC_MARKETS) if (n >= RC_MARKETS[id].min) out.push(id);
+  return out;
+}
+
+// Each running horse's chance to win. A typed price counts as the staff's view of it.
+function rcShares(race: Race): { [n: string]: number } {
+  var run = race.runners.filter(function (r) { return !r.out; });
+  var str = run.map(function (r) { return rcStrength(r.f || ''); });
+  var all = 0, typed = 0, rest = 0;
+  for (var i = 0; i < str.length; i++) all += str[i];
+  var raw = run.map(function (r, k) { return r.p > 1 ? 0.9 / r.p : str[k] / all; });
+  for (var j = 0; j < raw.length; j++) if (run[j].p > 1) typed += raw[j]; else rest += raw[j];
+  // the typed chances stay, the others share what is left of the whole
+  var left = rest ? Math.max(0.05, 1 - typed) / rest : 1, sum = 0;
+  for (var k = 0; k < raw.length; k++) {
+    if (!(run[k].p > 1)) raw[k] *= left;
+    sum += raw[k];
+  }
+  var out: { [n: string]: number } = {};
+  for (var m = 0; m < raw.length; m++) out[run[m].n] = raw[m] / sum;
+  return out;
+}
+
+// The chance that exactly these horses arrive first, in this order.
+function rcOrder(p: number[]): number {
+  var c = 1, left = 1;
+  for (var i = 0; i < p.length; i++) {
+    c *= p[i] / Math.max(1e-9, left);
+    left -= p[i];
+  }
+  return c;
+}
+// The same in any order.
+function rcAnyOrder(p: number[]): number {
+  if (p.length < 2) return rcOrder(p);
+  var sum = 0;
+  var walk = function (chance: number, left: number, rest: number[]): void {
+    if (!rest.length) {
+      sum += chance;
+      return;
+    }
+    for (var i = 0; i < rest.length; i++) walk((chance * rest[i]) / Math.max(1e-9, left), left - rest[i], rest.slice(0, i).concat(rest.slice(i + 1)));
+  };
+  walk(1, 1, p);
+  return sum;
+}
+
+// Reads a choice: the horses as the market keeps them ("7-3-1", smallest first when the order
+// does not count), or 'odd' / 'even'. Empty when it is not a choice of this market.
+function rcPick(race: Race, market: string, pick: any): string {
+  var m = RC_MARKETS[market];
+  if (!m || rcRunning(race) < m.min) return '';
+  if (!m.k) return pick === 'odd' || pick === 'even' ? pick : '';
+  var l = String(pick).split('-').map(Number);
+  if (l.length !== m.k) return '';
+  for (var i = 0; i < l.length; i++) {
+    var r = rcRunner(race, l[i]);
+    if (!r || r.out || l.indexOf(l[i]) !== i) return '';
+  }
+  if (!m.ord) l.sort(function (a, b) { return a - b; });
+  return l.join('-');
+}
+
+// The price of a choice already read by rcPick; 0 when there is none.
+function rcPrice(race: Race, market: string, pick: string): number {
+  var m = RC_MARKETS[market];
+  if (!m || !pick) return 0;
+  if (market === 'race_win' || market === 'race_place') {
+    var one = rcPrices(race)[pick];
+    return !one ? 0 : market === 'race_win' ? one.win : one.place;
+  }
+  var share = rcShares(race), c = 0;
+  if (!m.k) {
+    for (var n in share) if ((Number(n) % 2 === 1) === (pick === 'odd')) c += share[n];
+  } else {
+    var ns = pick.split('-');
+    var p = ns.map(function (x) { return share[x]; });
+    if (market === 'race_duel') c = p[0] / (p[0] + p[1]);
+    else if (m.ord) c = rcOrder(p);
+    else if (m.k === m.top) c = rcAnyOrder(p);
+    else {
+      // two horses among the first three or four: every company they can have
+      var others: number[] = [];
+      for (var o in share) if (ns.indexOf(o) < 0) others.push(share[o]);
+      for (var i = 0; i < others.length; i++) {
+        if (m.top === 3) c += rcAnyOrder([p[0], p[1], others[i]]);
+        else for (var j = i + 1; j < others.length; j++) c += rcAnyOrder([p[0], p[1], others[i], others[j]]);
+      }
+    }
+  }
+  if (!(c > 0)) return 0;
+  return Math.min(RC_CAP, Math.max(1.05, Math.round((m.back / Math.min(1, c)) * 100) / 100));
 }
 
 // won | lost | back, or '' while the race has no result.
 function rcJudge(race: Race | null, market: string, pick: string, ts: number): string {
   var late = Date.now() > ts * 1000 + 3 * 86400000;
   if (!race) return late ? 'back' : '';
-  var n = Number(pick), r = rcRunner(race, n);
-  if (race.st === 'void' || !r || r.out) return 'back';
+  if (race.st === 'void') return 'back';
+  var ns = pick === 'odd' || pick === 'even' ? [] : pick.split('-').map(Number);
+  for (var i = 0; i < ns.length; i++) {
+    var r = rcRunner(race, ns[i]);
+    if (!r || r.out) return 'back';
+  }
   if (race.st !== 'done') return late ? 'back' : '';
-  var at = race.order.indexOf(n);
-  if (market === 'race_win') return at === 0 ? 'won' : 'lost';
-  return at >= 0 && at < Number(market.replace('race_place', '')) ? 'won' : 'lost';
+  var order = race.order;
+  if (!ns.length) return (order[0] % 2 === 1) === (pick === 'odd') ? 'won' : 'lost';
+  var at = ns.map(function (n) { return order.indexOf(n); });
+  if (market === 'race_duel') {
+    if (at[0] < 0 && at[1] < 0) return 'back'; // neither is in the written order
+    return at[1] < 0 || (at[0] >= 0 && at[0] < at[1]) ? 'won' : 'lost';
+  }
+  var placed = /^race_place(\d)$/.exec(market);
+  var m = placed ? { k: 1, top: Number(placed[1]), ord: false } : RC_MARKETS[market];
+  if (!m) return 'back';
+  var good = true, short = false;
+  for (var j = 0; j < at.length; j++) {
+    if (at[j] < 0 && order.length < m.top) short = true; // the written order is too short to say
+    else if (m.ord ? at[j] !== j : at[j] < 0 || at[j] >= m.top) good = false;
+  }
+  return !good ? 'lost' : short ? 'back' : 'won';
 }
 
 function rcPublic(race: Race): { [k: string]: any } {
   var price = rcPrices(race);
   return {
     id: race.id, name: race.name, track: race.track, kind: race.kind, dist: race.dist, ts: race.ts, st: race.st, order: race.order, places: rcPlaces(race),
-    surf: race.surf || '', rope: race.rope || '', purse: race.purse || 0,
+    surf: race.surf || '', rope: race.rope || '', purse: race.purse || 0, markets: race.st === 'open' ? rcOpenMarkets(race) : [],
     runners: race.runners.map(function (r) { var x = price[r.n]; return { n: r.n, h: r.h, j: r.j, f: r.f || '', out: !!r.out, win: x ? x.win : 0, place: x ? x.place : 0 }; }),
   };
 }
@@ -129,26 +258,39 @@ function rpcRacesHome(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
   return JSON.stringify({ races: list.map(rcPublic) });
 }
 
+// The race, market and choice of a request; 'horse' is what the first version of the page sends.
+function rcAsked(nk: nkruntime.Nakama, req: { [k: string]: any }): { race: Race; market: string; pick: string; price: number } {
+  var got = rcRead(nk, String(req.race || ''));
+  if (!got || got.race.hidden) throw rxError(ERR.NOT_FOUND, 'race not found');
+  if (got.race.st !== 'open' || got.race.ts * 1000 <= Date.now()) throw rxError(ERR.FAILED_PRECONDITION, 'the race has started');
+  var market = String(req.market || '');
+  var pick = rcPick(got.race, market, req.pick !== undefined ? req.pick : req.horse);
+  var price = rcPrice(got.race, market, pick);
+  if (!price) throw rxError(ERR.INVALID, 'no such pick');
+  return { race: got.race, market: market, pick: pick, price: price };
+}
+
+function rpcRaceQuote(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  rxRequireUser(ctx);
+  var q = rcAsked(nk, rxParse(payload));
+  return JSON.stringify({ price: q.price, pick: q.pick });
+}
+
 function rpcRacePlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
   var req = rxParse(payload);
   var points = Number(req.points);
   if (!(points >= PR.MIN) || points !== Math.floor(points)) throw rxError(ERR.INVALID, 'the least is 10 points');
-  var got = rcRead(nk, String(req.race || ''));
-  if (!got || got.race.hidden) throw rxError(ERR.NOT_FOUND, 'race not found');
-  var race = got.race;
-  if (race.st !== 'open' || race.ts * 1000 <= Date.now()) throw rxError(ERR.FAILED_PRECONDITION, 'the race has started');
-  var market = String(req.market || ''), n = Number(req.horse);
-  var price = rcPrice(race, market, n);
-  if (!price) throw rxError(ERR.INVALID, 'no such pick');
-  if (Math.abs(price - Number(req.price)) > 0.0001) return JSON.stringify({ changed: true, price: price });
+  var q = rcAsked(nk, req), race = q.race;
+  if (Math.abs(q.price - Number(req.price)) > 0.0001) return JSON.stringify({ changed: true, price: q.price });
   var c = prCatchUp(ctx, logger, nk, userId);
   if (c.list.filter(function (x) { return x.status === 'open'; }).length >= PR.MAX_OPEN) throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
   var cur = prPoints(nk, userId);
   if (cur.points < points) throw rxError(ERR.FAILED_PRECONDITION, 'not enough points');
+  var names = RC_MARKETS[q.market].k ? q.pick.split('-').map(function (n) { return (rcRunner(race, Number(n)) as Runner).h; }).join(', ') : '';
   var p: Prediction = {
-    id: nk.uuidv4(), match: race.id, ts: race.ts, lg: 'race', h: (rcRunner(race, n) as Runner).h, a: race.name,
-    market: market === 'race_place' ? 'race_place' + rcPlaces(race) : market, pick: String(n), points: points, price: price, pays: Math.floor(points * price + 1e-6), status: 'open', at: Date.now(),
+    id: nk.uuidv4(), match: race.id, ts: race.ts, lg: 'race', h: names, a: race.name,
+    market: q.market === 'race_place' ? 'race_place' + rcPlaces(race) : q.market, pick: q.pick, points: points, price: q.price, pays: Math.floor(points * q.price + 1e-6), status: 'open', at: Date.now(),
   };
   try {
     nk.storageWrite([
@@ -233,31 +375,4 @@ function rpcAdminRaceResult(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   rcWrite(nk, race, had.version);
   adAudit(nk, ctx, 'race', { note: (race.st === 'void' ? 'cancel ' : 'result ' + race.order.join('-') + ' ') + race.name });
   return JSON.stringify({ race: race });
-}
-
-// The first races, from the official French programme of 26 December 2026. Written once; the
-// staff change them and enter their results like any other race.
-function rcSeed(nk: nkruntime.Nakama): void {
-  var row = function (l: string): Runner { var f = l.split('|'); return { n: Number(f[0]), h: f[1], j: f[2], p: 0, f: f[3], out: false }; };
-  var seeds: Race[] = [
-    { id: 'fr-20261226-r3c1', name: 'Prix du Bois de la Coharde', track: 'Chantilly', kind: 'flat', surf: 'fiber', rope: 'right', purse: 31100, dist: 1400, ts: Date.UTC(2026, 11, 26, 10, 53) / 1000, st: 'open', order: [], runners: [
-      '1|Takavor|D. Provost|7p1p1p1p2p', '2|Suleo|T. Bachelot|4p3p2p1p', '3|Persian Mirage|L. Roussel|1p', '4|Alpsee|A. Lemaitre|1p1p5p3p7p',
-      '5|Petite Vagabonde|P. Bazire|1p2p5p3p', '6|Szechuan|C. Belmont|5p', '7|Hombre Vertical|A. Crastus|4p5p5p5p5p'].map(row) },
-    { id: 'fr-20261226-r1c4', name: 'Prix de Strasbourg', track: 'Vincennes', kind: 'trot', surf: 'cinder', rope: 'left', purse: 75000, dist: 2700, ts: Date.UTC(2026, 11, 26, 14, 15) / 1000, st: 'open', order: [], runners: [
-      '1|Ioupy Tolleville|F. Ouvrie|8a4a6a7a8a', '2|I Still Loving You|A. Abrivard|3a6a3aDa1a', '3|Heureux de Fleur|Y. Lebourgeois|5a2a6a0a1a', '4|Guerrier Castelets|L. Guénet|8a1a9a5a3a',
-      "5|Imperator d'Ela|R. Vilault|5a5a1a4a0a", '6|Gino Viva|J. Rijn|2a3a7aDa0a', '7|Illusion Jipad|P.-P. Ploquin|Da6a0aDa0a', '8|Iléo Pierji|A. Barrier|2a1aDa3a2a',
-      '9|In Red|G. Gelormini|0a9a4a3a7a', '10|Headscott|E. Raffin|0a0a3a2aDa', '11|Hannah|J. Raffestin|8m6m0a6a9a', '12|Iron du Gers|J.-M. Bazire|0a0a1a0a6a',
-      '13|Gala de Crennes|F. Nivard|6a4a0a9a0a', '14|Hamilton du Ham|C. Martens|1a0a4aDaDa'].map(row) },
-    { id: 'fr-20261226-r1c6', name: 'Prix Jules Lemonnier', track: 'Vincennes', kind: 'mount', surf: 'cinder', rope: 'left', purse: 120000, dist: 2175, ts: Date.UTC(2026, 11, 26, 15, 25) / 1000, st: 'open', order: [], runners: [
-      '1|Joshua Peji|D. Bonne|1m8aDa7aDm', '2|Idylle Express|M. Mottier|1a6a9a6a1a', '3|Invictus Madiba|A. Collette|0a5a0a2a3a', "4|Horatius d'Ela|P.-Y. Verva|7aDaDa6a0a",
-      '5|Jango Vici|F. Desmigneux|0a7a1a9a7a', "6|Kapaula de l'Epine|A. Lamy|4m4m0a6m5m", '7|Horchestro|B. Chauve-Laffay|Dm9a5a4a2a', '8|Jean Balthazar|V. Saussaye|0m0a0a8m8m',
-      '9|Impala de Val|B. Rochard|1m2m1m1m1m', '10|Ina du Rib|J.-L. Dersoir|6m0a0a0a0a', '11|Idéale du Chêne|P.-P. Ploquin|2m5m0m2m3m'].map(row) },
-  ];
-  for (var i = 0; i < seeds.length; i++) {
-    if (seeds[i].ts * 1000 <= Date.now()) continue;
-    try {
-      // '*' = only when it is not there yet
-      nk.storageWrite([{ collection: RC.LIST, key: seeds[i].id, userId: RX.SYSTEM_USER, value: seeds[i] as any, version: '*', permissionRead: 0, permissionWrite: 0 }]);
-    } catch (e) {}
-  }
 }

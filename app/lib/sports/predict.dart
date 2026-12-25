@@ -437,9 +437,9 @@ class PredictionRow extends StatelessWidget {
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(race ? '${p['pick']}  ${p['h']}' : score.length == 2 ? '${p['h']} ${score[0]} : ${score[1]} ${p['a']}' : '${p['h']} × ${p['a']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15, weight: FontWeight.w800)),
+            Text(race ? ('${p['h']}'.isEmpty ? s.t('rc_${p['pick']}') : '${p['h']}') : score.length == 2 ? '${p['h']} ${score[0]} : ${score[1]} ${p['a']}' : '${p['h']} × ${p['a']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15, weight: FontWeight.w800)),
             const SizedBox(height: 2),
-            Text(race ? '${p['a']}: ${market == 'race_win' ? s.t('rc_win_long') : '${s.t('rc_place_long')} ${market.replaceAll('race_place', '')}'}' : '${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${p['pick']}', s.isAr)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(13.5)),
+            Text(race ? '${p['a']}: ${RaceBet.label(s, market)}' : '${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${p['pick']}', s.isAr)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(13.5)),
             const SizedBox(height: 2),
             Text('${at.day}/${at.month}  ${_hhmm(at)}  ·  ${MatchOdds.exact((p['price'] as num? ?? 0).toDouble())}', style: _b(12.5, color: _muted)),
           ]),

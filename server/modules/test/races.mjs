@@ -57,10 +57,29 @@ assert.strictEqual(home.points, 700 + 810 + 150, 'paid exactly once');
 assert.deepStrictEqual(home.items.map((x) => x.status).sort(), ['back', 'lost', 'won', 'won']);
 ok('judged from the order of arrival, once, and the result is final');
 
+// the combined bets, judged from the first five
+const t2 = now() + 8;
+const big = (await rpc(T, 'admin_race_save', { name: 'Prix Combine', ts: t2, runners: horses(11) })).race;
+const view = (await rpc(A, 'races_home')).races.find((x) => x.id === big.id);
+assert.strictEqual(view.markets.length, 13);
+const quote = async (market, pick) => (await rpc(A, 'race_quote', { race: big.id, market, pick })).price;
+const bet = async (market, pick) => (await rpc(A, 'race_place', { race: big.id, market, pick, points: 10, price: await quote(market, pick) })).item;
+for (const [m, p] of [['race_trio', '1-2'], ['race_trio', '1-2-2'], ['race_exacta', '1-99'], ['race_parity', 'x'], ['race_nothing', '1'], ['race_duel', '4-4']]) await bad(A, 'race_quote', { race: big.id, market: m, pick: p }, /no such/);
+assert.strictEqual(await quote('race_trio', '3-2-4'), await quote('race_trio', '2-3-4'));
+assert((await quote('race_tierce', '2-3-4')) > (await quote('race_trio', '2-3-4')));
+const expected = {}; // the arrival will be 4 2 9 7 1
+for (const [m, p, st] of [['race_exacta', '4-2', 'won'], ['race_exacta', '2-4', 'lost'], ['race_quinella', '2-4', 'won'], ['race_couplace', '9-2', 'won'], ['race_couplace', '7-2', 'lost'], ['race_2of4', '7-2', 'won'], ['race_tierce', '4-2-9', 'won'], ['race_trio', '9-4-2', 'won'], ['race_trio', '9-4-1', 'lost'], ['race_superfecta', '4-2-9-7', 'won'], ['race_quarte', '7-9-2-4', 'won'], ['race_quinte', '1-2-4-7-9', 'won'], ['race_duel', '1-3', 'won'], ['race_duel', '1-7', 'lost'], ['race_duel', '5-6', 'back'], ['race_parity', 'even', 'won'], ['race_parity', 'odd', 'lost']]) expected[(await bet(m, p)).id] = [m, p, st];
+while (now() <= t2) await new Promise((x) => setTimeout(x, 400));
+await rpc(T, 'admin_race_result', { id: big.id, order: [4, 2, 9, 7, 1] });
+const done = (await rpc(A, 'pred_home')).items;
+for (const id in expected) assert.strictEqual(done.find((x) => x.id === id).status, expected[id][2], expected[id].join(' '));
+ok('exacta, quinella, tierce, trio, quarte, quinte, duels and odd/even are priced and judged');
+
+const before = (await rpc(A, 'pred_home')).points;
 const off = (await rpc(T, 'admin_race_save', { name: 'Prix Off', ts: now() + 600, runners: horses(4) })).race;
 await rpc(A, 'race_place', { race: off.id, horse: 2, market: 'race_place', points: 100, price: 1.8 });
 await rpc(T, 'admin_race_result', { id: off.id, cancel: true });
-assert.strictEqual((await rpc(A, 'pred_home')).points, 1660);
+assert.strictEqual((await rpc(A, 'pred_home')).points, before);
 assert.strictEqual((await rpc(A, 'profile_get')).coins, 555, 'not one dinar moved');
 assert((await rpc(T, 'bank_status')).balanced);
 ok('a cancelled race gives the points back; dinars are untouched');

@@ -20,6 +20,7 @@ class Race {
   bool get open => st == 'open' && at.isAfter(DateTime.now());
   List<int> get order => [for (final n in (j['order'] as List? ?? const [])) (n as num).toInt()];
   List<Map<String, dynamic>> get runners => [for (final r in (j['runners'] as List? ?? const [])) (r as Map).cast<String, dynamic>()];
+  List<String> get markets => [for (final m in (j['markets'] as List? ?? const [])) '$m'];
   Map<String, dynamic>? runner(int n) => runners.where((r) => r['n'] == n).firstOrNull;
   int get running => runners.where((r) => r['out'] != true).length;
 
@@ -50,7 +51,33 @@ String _raceDay(Strings s, DateTime x) {
   return d == 0 ? s.t('sp_today') : (d == 1 ? s.t('sp_tomorrow') : (d == -1 ? s.t('sp_yesterday') : '${x.day}/${x.month}'));
 }
 
-String _rp(double v) => v >= 20 ? v.toStringAsFixed(1) : v.toStringAsFixed(2);
+String _rp(double v) => v >= 100 ? v.toStringAsFixed(0) : (v >= 20 ? v.toStringAsFixed(1) : v.toStringAsFixed(2));
+
+/// The racecourse bets: how many horses to choose and whether their order counts.
+class RaceBet {
+  const RaceBet(this.id, this.horses, {this.order = false});
+  final String id;
+  final int horses;
+  final bool order;
+  static const all = [
+    RaceBet('race_exacta', 2, order: true),
+    RaceBet('race_quinella', 2),
+    RaceBet('race_couplace', 2),
+    RaceBet('race_2of4', 2),
+    RaceBet('race_tierce', 3, order: true),
+    RaceBet('race_trio', 3),
+    RaceBet('race_superfecta', 4, order: true),
+    RaceBet('race_quarte', 4),
+    RaceBet('race_quinte', 5),
+    RaceBet('race_duel', 2, order: true),
+    RaceBet('race_parity', 0),
+  ];
+
+  /// What a prediction says, for its row and its window.
+  static String label(Strings s, String market) => market.startsWith('race_place')
+      ? '${s.t('rc_place_long')} ${market.replaceAll('race_place', '')}'
+      : (market == 'race_win' ? s.t('rc_win_long') : s.t('rc_b_${market.replaceAll('race_', '')}'));
+}
 
 /// The last results of a horse, newest first: green for a win, gold for the next two places.
 class _FormRow extends StatelessWidget {
@@ -336,19 +363,121 @@ class _RacesScreenState extends State<RacesScreen> {
   }
 }
 
-/// One race: every runner with its two prices, or the order of arrival.
-class RaceScreen extends StatelessWidget {
+/// One race: every runner with its two prices, the combined bets, or the order of arrival.
+class RaceScreen extends StatefulWidget {
   const RaceScreen({super.key, required this.race});
   final Race race;
+  @override
+  State<RaceScreen> createState() => _RaceScreenState();
+}
 
-  void _pick(BuildContext context, Map<String, dynamic> r, String market) {
+class _RaceScreenState extends State<RaceScreen> {
+  RaceBet? _bet; // null: win and place, a price on every horse
+  final List<int> _sel = [];
+  String _side = ''; // odd | even
+  double? _price;
+  int _asked = 0;
+  bool _failed = false;
+
+  Race get race => widget.race;
+
+  void _choose(RaceBet? b) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _bet = b;
+      _sel.clear();
+      _side = '';
+      _price = null;
+      _failed = false;
+    });
+  }
+
+  String get _pick => _bet?.horses == 0 ? _side : _sel.join('-');
+  bool get _full => _bet != null && (_bet!.horses == 0 ? _side.isNotEmpty : _sel.length == _bet!.horses);
+
+  void _tap(int n) {
+    final b = _bet!;
+    if (!_sel.contains(n) && _sel.length >= b.horses) {
+      HapticFeedback.heavyImpact();
+      return;
+    }
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_sel.remove(n)) _sel.add(n);
+      _price = null;
+      _failed = false;
+    });
+    if (_full) _quote();
+  }
+
+  Future<void> _quote() async {
+    final mine = ++_asked;
+    try {
+      final r = await AppScope.read(context).rpc('race_quote', {'race': race.id, 'market': _bet!.id, 'pick': _pick});
+      if (mounted && mine == _asked && _full) setState(() => _price = (r['price'] as num).toDouble());
+    } catch (_) {
+      if (mounted && mine == _asked) setState(() => _failed = true);
+    }
+  }
+
+  void _sheet(String market, String pick, double price) {
     HapticFeedback.selectionClick();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: RxColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-      builder: (_) => RaceSheet(race: race, runner: r, market: market),
+      builder: (_) => RaceSheet(race: race, market: market, pick: pick, price: price),
+    );
+  }
+
+  Widget _bar(BuildContext context) {
+    final s = context.s;
+    final b = _bet!;
+    return Container(
+      decoration: BoxDecoration(color: RxColors.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(20)), border: Border(top: BorderSide(color: _line))),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Row(children: [
+            Expanded(
+              child: b.horses == 0
+                  ? Text(_side.isEmpty ? s.t('rc_choose_side') : s.t('rc_$_side'), style: _b(15, weight: FontWeight.w700))
+                  : Wrap(spacing: 6, runSpacing: 6, children: [
+                      for (var i = 0; i < b.horses; i++)
+                        i < _sel.length
+                            ? _Cloth(_sel[i], size: 32)
+                            : Container(
+                                width: 32,
+                                height: 32,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: _muted.withAlpha(110))),
+                                child: b.order ? Text('${i + 1}', style: _m(13, color: _muted)) : null,
+                              ),
+                    ]),
+            ),
+            const SizedBox(width: 10),
+            if (_full && _price == null && !_failed) const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: _blue)),
+            if (_failed) IconButton(onPressed: () {
+                  setState(() => _failed = false);
+                  _quote();
+                }, icon: const Icon(Icons.refresh_rounded, color: _live)),
+            if (_price != null) Text(_rp(_price!), key: const ValueKey('rc_combo_price'), style: _m(20, color: _blue)),
+            const SizedBox(width: 12),
+            Material(
+              color: _price == null ? _tile : _green,
+              borderRadius: BorderRadius.circular(13),
+              child: InkWell(
+                key: const ValueKey('rc_combo_go'),
+                borderRadius: BorderRadius.circular(13),
+                onTap: _price == null ? null : () => _sheet(b.id, _pick, _price!),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13), child: Text(s.t('pd_go'), style: _b(15.5, color: _price == null ? _muted : Colors.white, weight: FontWeight.w700))),
+              ),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 
@@ -358,6 +487,8 @@ class RaceScreen extends StatelessWidget {
     final open = race.open;
     final order = race.order;
     final list = race.runners;
+    final bets = open ? RaceBet.all.where((b) => race.markets.contains(b.id)).toList() : const <RaceBet>[];
+    final bet = open ? _bet : null;
     if (order.isNotEmpty) {
       int place(Map<String, dynamic> r) => order.contains(r['n']) ? order.indexOf((r['n'] as num).toInt()) : 100 + (r['n'] as num).toInt();
       list.sort((a, b) => place(a).compareTo(place(b)));
@@ -375,16 +506,71 @@ class RaceScreen extends StatelessWidget {
                 child: InkWell(
                   key: ValueKey('rc_${key}_${r['n']}'),
                   borderRadius: BorderRadius.circular(12),
-                  onTap: open ? () => _pick(context, r, market) : null,
+                  onTap: open ? () => _sheet(market, '${r['n']}', v) : null,
                   child: Center(child: Text(_rp(v), style: _m(15, color: open ? _blue : _muted))),
                 ),
               ),
       );
     }
 
+    // the mark of a chosen horse: its place in the order, or a tick
+    Widget mark(int n) {
+      final i = _sel.indexOf(n);
+      return Container(
+        width: 34,
+        height: 34,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: i < 0 ? Colors.transparent : _blue, border: Border.all(color: i < 0 ? _muted.withAlpha(120) : _blue, width: 1.6)),
+        child: i < 0 ? null : (bet!.order ? Text('${i + 1}', style: _m(15, color: Colors.white)) : const Icon(Icons.check_rounded, size: 20, color: Colors.white)),
+      );
+    }
+
+    Widget row(Map<String, dynamic> r) {
+      final n = (r['n'] as num).toInt();
+      final out = r['out'] == true;
+      final on = bet != null && _sel.contains(n);
+      final edge = on ? _blue : (order.isNotEmpty && order.first == n ? _raceGold : null);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: RxColors.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: edge == null ? BorderSide.none : BorderSide(color: edge, width: 1.5)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: ValueKey('rc_horse_$n'),
+            onTap: bet == null || out ? null : () => _tap(n),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+              child: Opacity(
+                opacity: out ? .45 : 1,
+                child: Row(children: [
+                  if (order.contains(n)) SizedBox(width: 26, child: Text('${order.indexOf(n) + 1}', style: _s(19, color: _raceGold))),
+                  _Cloth(n),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${r['h']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15.5, weight: FontWeight.w800)),
+                      if (out || '${r['j'] ?? ''}'.isNotEmpty) Text(out ? s.t('rc_out') : '${r['j']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(12.5, color: _muted)),
+                      if (!out)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: '${r['f'] ?? ''}'.isNotEmpty ? _FormRow('${r['f']}') : Text(s.t('rc_noform'), style: _b(11.5, color: _muted)),
+                        ),
+                    ]),
+                  ),
+                  if (bet == null) ...[price(r, 'race_win', 'win'), const SizedBox(width: 6), price(r, 'race_place', 'place')] else if (!out) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: mark(n)),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: _bg,
       appBar: AppBar(backgroundColor: _bg, surfaceTintColor: Colors.transparent, title: Text(race.name, style: _disp(20)), actions: const [PointsPill(), SizedBox(width: 14)]),
+      bottomNavigationBar: bet == null ? null : _bar(context),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(18),
@@ -425,38 +611,57 @@ class RaceScreen extends StatelessWidget {
               ),
           ]),
         ),
-        const SizedBox(height: 16),
-        Row(children: [
-          Expanded(child: Text(s.t('rc_horse'), style: _b(12.5, color: _muted))),
-          SizedBox(width: 62, child: Text(s.t('rc_win'), textAlign: TextAlign.center, style: _b(12.5, color: _muted, weight: FontWeight.w700))),
-          const SizedBox(width: 6),
-          SizedBox(width: 62, child: race.places == 0 ? null : Text('${s.t('rc_top')} ${race.places}', textAlign: TextAlign.center, style: _b(12.5, color: _muted, weight: FontWeight.w700))),
-        ]),
-        const SizedBox(height: 6),
-        for (final r in list)
+        if (bets.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(s.t('rc_markets'), style: _disp(17)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            PickChip(key: const ValueKey('rc_bet_single'), label: s.t('rc_b_single'), active: bet == null, onTap: () => _choose(null)),
+            for (final b in bets) PickChip(key: ValueKey('rc_bet_${b.id}'), label: s.t('rc_b_${b.id.replaceAll('race_', '')}'), active: bet?.id == b.id, onTap: () => _choose(b)),
+          ]),
+          const SizedBox(height: 10),
           Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
-            decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(16), border: order.isNotEmpty && order.first == r['n'] ? Border.all(color: _raceGold, width: 1.5) : null),
-            child: Opacity(
-              opacity: r['out'] == true ? .45 : 1,
-              child: Row(children: [
-                if (order.contains(r['n'])) SizedBox(width: 26, child: Text('${order.indexOf((r['n'] as num).toInt()) + 1}', style: _s(19, color: _raceGold))),
-                _Cloth((r['n'] as num).toInt()),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${r['h']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15.5, weight: FontWeight.w800)),
-                    if (r['out'] == true || '${r['j'] ?? ''}'.isNotEmpty) Text(r['out'] == true ? s.t('rc_out') : '${r['j']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(12.5, color: _muted)),
-                    if (r['out'] != true && '${r['f'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: _FormRow('${r['f']}')),
-                  ]),
-                ),
-                price(r, 'race_win', 'win'),
-                const SizedBox(width: 6),
-                price(r, 'race_place', 'place'),
-              ]),
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(color: _blue.withAlpha(28), borderRadius: BorderRadius.circular(14)),
+            child: Text(s.t('rc_h_${bet == null ? 'single' : bet.id.replaceAll('race_', '')}'), style: _b(13.5)),
           ),
+        ],
+        const SizedBox(height: 16),
+        if (bet?.horses == 0)
+          Row(children: [
+            for (final (i, x) in ['odd', 'even'].indexed) ...[
+              if (i > 0) const SizedBox(width: 10),
+              Expanded(
+                child: PickChip(
+                  key: ValueKey('rc_side_$x'),
+                  label: s.t('rc_$x'),
+                  expand: true,
+                  active: _side == x,
+                  onTap: () {
+                    setState(() {
+                      _side = x;
+                      _price = null;
+                      _failed = false;
+                    });
+                    _quote();
+                  },
+                ),
+              ),
+            ],
+          ])
+        else ...[
+          Row(children: [
+            Expanded(child: Text(s.t('rc_horse'), style: _b(12.5, color: _muted))),
+            if (bet == null) ...[
+              SizedBox(width: 62, child: Text(s.t('rc_win'), textAlign: TextAlign.center, style: _b(12.5, color: _muted, weight: FontWeight.w700))),
+              const SizedBox(width: 6),
+              SizedBox(width: 62, child: race.places == 0 ? null : Text('${s.t('rc_top')} ${race.places}', textAlign: TextAlign.center, style: _b(12.5, color: _muted, weight: FontWeight.w700))),
+            ] else
+              Text('${_sel.length} / ${bet.horses}', style: _m(14, color: _muted)),
+          ]),
+          const SizedBox(height: 6),
+          for (final r in list) row(r),
+        ],
         const SizedBox(height: 8),
         Text(s.t('rc_form_key'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
         const SizedBox(height: 4),
@@ -468,12 +673,12 @@ class RaceScreen extends StatelessWidget {
   }
 }
 
-/// How many free points on this horse.
+/// How many free points on this choice.
 class RaceSheet extends StatefulWidget {
-  const RaceSheet({super.key, required this.race, required this.runner, required this.market});
+  const RaceSheet({super.key, required this.race, required this.market, required this.pick, required this.price});
   final Race race;
-  final Map<String, dynamic> runner;
-  final String market;
+  final String market, pick;
+  final double price;
   @override
   State<RaceSheet> createState() => _RaceSheetState();
 }
@@ -482,7 +687,7 @@ class _RaceSheetState extends State<RaceSheet> {
   int _n = 100;
   bool _busy = false, _changed = false;
   String? _error;
-  late double _price = (widget.runner[widget.market == 'race_win' ? 'win' : 'place'] as num).toDouble();
+  late double _price = widget.price;
 
   Points get _pts => Points.instance;
 
@@ -508,7 +713,7 @@ class _RaceSheetState extends State<RaceSheet> {
       _error = null;
     });
     try {
-      final r = await app.rpc('race_place', {'race': widget.race.id, 'horse': widget.runner['n'], 'market': widget.market, 'points': _n, 'price': _price});
+      final r = await app.rpc('race_place', {'race': widget.race.id, 'pick': widget.pick, 'market': widget.market, 'points': _n, 'price': _price});
       if (!mounted) return;
       if (r['changed'] == true) {
         return setState(() {
@@ -537,7 +742,8 @@ class _RaceSheetState extends State<RaceSheet> {
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    final r = widget.runner;
+    final horses = [for (final n in widget.pick.split('-')) if (int.tryParse(n) != null) int.parse(n)];
+    final names = horses.map((n) => '${widget.race.runner(n)?['h'] ?? n}').join(widget.market == 'race_duel' ? '  >  ' : ', ');
     Widget step(IconData i, int by) => IconButton(onPressed: () => _set(_n + by), icon: Icon(i, color: _blue, size: 26));
     return SafeArea(
       top: false,
@@ -547,12 +753,12 @@ class _RaceSheetState extends State<RaceSheet> {
           listenable: _pts,
           builder: (context, _) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
-              _Cloth((r['n'] as num).toInt(), size: 46),
-              const SizedBox(width: 12),
+              if (horses.length == 1) ...[_Cloth(horses.first, size: 46), const SizedBox(width: 12)],
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${r['h']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _disp(19)),
-                  Text(widget.market == 'race_win' ? s.t('rc_win_long') : '${s.t('rc_place_long')} ${widget.race.places}', style: _b(13.5, color: _muted)),
+                  if (horses.length > 1) Padding(padding: const EdgeInsets.only(bottom: 6), child: Wrap(spacing: 5, children: [for (final n in horses) _Cloth(n, size: 30)])),
+                  Text(horses.isEmpty ? s.t('rc_${widget.pick}') : names, maxLines: 2, overflow: TextOverflow.ellipsis, style: horses.length > 1 ? _b(14.5, weight: FontWeight.w700) : _disp(19)),
+                  Text(RaceBet.label(s, widget.market == 'race_place' ? 'race_place${widget.race.places}' : widget.market), style: _b(13.5, color: _muted)),
                 ]),
               ),
               Text(_rp(_price), key: const ValueKey('rc_price'), style: _m(24, color: _changed ? const Color(0xFFD99A2B) : _blue)),

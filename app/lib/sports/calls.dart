@@ -548,16 +548,9 @@ class SlipScreen extends StatelessWidget {
           SizedBox(width: 25, child: Text('${i + 1}', style: _m(15, color: i < 3 ? RxColors.gold : _muted))),
           _Cloth((x['n'] as num).toInt(), size: 27),
           const SizedBox(width: 10),
-          Expanded(
-            child: Text.rich(
-              TextSpan(children: [
-                TextSpan(text: '${x['h']}', style: _b(14.5, weight: mine ? FontWeight.w800 : FontWeight.w600)),
-                if ('${x['j'] ?? ''}'.isNotEmpty) TextSpan(text: '  ${x['j']}', style: _b(12.5, color: _muted)),
-              ]),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          Flexible(child: Text('${x['h']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(14.5, weight: mine ? FontWeight.w800 : FontWeight.w600))),
+          const SizedBox(width: 8),
+          Flexible(child: Text('${x['j'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(12.5, color: _muted))),
         ]),
       );
 

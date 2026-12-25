@@ -126,6 +126,11 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('channel_part', rpcChannelPart);
   initializer.registerRpc('channel_put', rpcChannelPut);
   initializer.registerRpc('channel_save', rpcChannelSave);
+  initializer.registerRpc('channel_big', rpcChannelBig);
+  initializer.registerRpc('channel_big_start', rpcChannelBigStart);
+  initializer.registerRpc('channel_big_done', rpcChannelBigDone);
+  initializer.registerRpc('channel_job', rpcChannelJob);
+  initializer.registerRpc('channel_job_done', rpcChannelJobDone);
 
   initializer.registerMatch('ludo', {
     matchInit: ludoMatchInit,

@@ -232,7 +232,7 @@ function translate(m) {
     ['reserve does not have', 'الاحتياطي لا يكفي. اسكّ (Mint) كمية أولاً'], ['does not have that many', 'الحساب لا يملك هذا الرصيد'],
     ['not enough coins', 'رصيدك لا يكفي'], ['note explaining', 'اكتب سبباً واضحاً (3 أحرف على الأقل)'], ['per-grant limit', 'المبلغ أكبر من الحد المسموح للعملية'],
     ['daily treasury limit', 'تجاوزت الحد اليومي للخزينة'], ['no account', 'لا يوجد حساب بهذا الاسم أو المعرّف'], ['changed since', 'تغيّر المحتوى من مكان آخر، أعد تحميل الصفحة'],
-    ['did not finish uploading', 'لم يكتمل رفع الفيديو، ارفعه من جديد'], ['send an MP4', 'الملف ليس فيديو MP4'], ['pick a video first', 'اختر فيديو أو ضع رابطاً أولاً'], ['video too large', 'الفيديو أكبر من 30 ميغابايت'],
+    ['did not finish uploading', 'لم يكتمل رفع الفيديو، ارفعه من جديد'], ['send an MP4', 'الملف ليس فيديو MP4'], ['pick a video first', 'اختر فيديو أو ضع رابطاً أولاً'], ['over 2 GB', 'الفيديو أكبر من 2 غيغابايت'], ['video storage is not set up', 'تخزين الفيديو الكبير غير مفعّل'], ['video storage refused', 'تخزين Cloudflare رفض الطلب. راجع قيم R2 في Render'], ['video too large', 'الفيديو أكبر من 30 ميغابايت'],
     ['has not verified', 'هذا اللاعب لم يؤكد بريده بعد'], ['Invalid credentials', 'بيانات الدخول غير صحيحة'], ['wrong email/username', 'بيانات الدخول غير صحيحة'],
   ];
   for (const [k, v] of map) if (m.includes(k)) return v;
@@ -1151,8 +1151,27 @@ RENDER.transfers = async () => {
 const CV_PART = 184320, CV_MAX = 30 * 1024 * 1024;
 const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
 const MB = (n) => (n / 1048576).toFixed(1) + ' م.ب';
+// One part of a long video, straight to the storage; tells how much of it has gone.
+const cvSend = (url, blob, moved) => new Promise((yes, no) => {
+  const x = new XMLHttpRequest();
+  x.open('PUT', url); x.timeout = 900000;
+  x.upload.onprogress = (e) => moved(e.loaded);
+  x.onload = () => (x.status < 300 ? yes() : no(new Error('التخزين رفض الملف (' + x.status + ')')));
+  x.onerror = x.ontimeout = () => no(new Error('انقطع الرفع. تأكد من النت ومن إعداد CORS بالتخزين'));
+  x.send(blob);
+});
+const CV_CORS = () => JSON.stringify([{ AllowedOrigins: [location.origin], AllowedMethods: ['PUT'], AllowedHeaders: ['*'], MaxAgeSeconds: 3600 }], null, 1);
 RENDER.channel = async () => {
   let m = await call('channel_get'), busy = false;
+  let big = await call('channel_big').catch(() => ({ ready: false, job: null }));
+  const bigLine = () => {
+    const j = big.job; if (!j) return '';
+    const mins = Math.round((Date.now() - j.at) / 60000);
+    if (j.st === 'wait') return 'الفيديو ارتفع، وينتظر تجهيز الجودات الثلاث.' + (mins > 60 ? ' تأخر أكثر من ساعة: تأكد من المفتاح R2_SECRET_ACCESS_KEY في GitHub.' : ' يظهر وحده في التطبيق عندما يجهز.');
+    if (j.st === 'work') return 'جاري تجهيز الجودات 1080 و720 و480. يظهر وحده في التطبيق عندما يجهز.';
+    if (j.st === 'failed') return 'تعذّر تحويل آخر فيديو. ارفعه من جديد بصيغة MP4.';
+    return '';
+  };
   const draw = () => {
     $('#main').innerHTML = `
       <h1>فيديو قناة TOTV</h1><p class="sub">عندما لا يوجد بث مباشر، تعرض القناة هذا الفيديو داخل التطبيق ويعمل وحده في الرئيسية. وعندما يبدأ البث يختفي ويظهر البث مكانه.</p>
@@ -1161,22 +1180,29 @@ RENDER.channel = async () => {
           ${m.id || m.url ? `<span class="badge ${m.on ? 'ok' : ''}">${m.on ? 'ظاهر في التطبيق' : 'مخفي'}</span>` : ''}</div>
         ${m.url ? `<div class="muted ltr" style="word-break:break-all;margin-top:6px">${esc(m.url)}</div>${/\/(1080|720|480)\.mp4$/.test(m.url) ? '<div class="muted">ثلاث جودات: 1080 و720 و480</div>' : ''}` : ''}
         <div class="field" style="margin-top:14px"><label>العنوان الظاهر على الفيديو (اختياري)</label><input id="cvT" maxlength="80" value="${esc(m.title || '')}"></div>
-        <div class="field"><label>ارفع فيديو من جهازك: MP4 حتى 30 ميغابايت</label><input id="cvF" type="file" accept="video/mp4,video/quicktime,.mp4,.mov"></div>
+        <div class="field"><label>ارفع فيديو من جهازك: ${big.ready ? 'MP4 أو MOV حتى 2 غيغابايت. الأكبر من 30 ميغابايت يُعرض بثلاث جودات' : 'MP4 حتى 30 ميغابايت'}</label><input id="cvF" type="file" accept="video/mp4,video/quicktime,.mp4,.mov"></div>
         <video id="cvP" controls playsinline muted style="display:none;width:100%;max-height:320px;border-radius:12px;background:#000;margin-bottom:12px"></video>
         <div class="field"><label>أو رابط فيديو مباشر (https وينتهي بـ mp4)، للفيديوهات الأكبر. إذا انتهى الرابط بـ 1080.mp4 يعرض التطبيق ثلاث جودات</label><input id="cvU" class="ltr" value="${esc(m.url || '')}" placeholder="https://.../video.mp4"></div>
         <div id="cvS" class="muted" style="min-height:22px;margin-bottom:8px"></div>
         <div class="row"><button class="btn" id="cvSave">حفظ وإظهار في التطبيق</button>
           ${m.id || m.url ? `<button class="btn ghost" id="cvTog">${m.on ? 'إخفاء' : 'إظهار'}</button><button class="btn ghost" id="cvDel">حذف</button>` : ''}</div>
       </div>
+      ${bigLine() ? `<div class="card" id="cvBig" style="margin-top:12px">${bigLine()}</div>` : ''}
+      ${big.ready ? '' : `<details class="card" style="margin-top:12px"><summary><b>تفعيل الفيديو الكبير (حتى 2 غيغابايت)</b></summary>
+        <p class="muted">1. في Render، صفحة Environment، ضع: <span class="ltr">R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_PUBLIC_URL</span></p>
+        <p class="muted">2. في GitHub، صفحة Secrets، ضع <span class="ltr">R2_SECRET_ACCESS_KEY</span> بنفس القيمة.</p>
+        <p class="muted">3. في إعدادات الـ bucket في Cloudflare، قسم CORS Policy، الصق هذا:</p>
+        <pre class="ltr" style="white-space:pre-wrap">${esc(CV_CORS())}</pre><button class="btn ghost" id="cvCors">نسخ</button></details>`}
       <p class="muted" style="font-size:13px">ارفع فقط فيديو تملكه أو معك إذن بنشره.</p>`;
     const file = $('#cvF'), say = (t) => ($('#cvS').textContent = t);
     file.onchange = () => {
       const f = file.files[0], v = $('#cvP'); v.style.display = 'none'; say('');
       if (!f) return;
-      if (f.size > CV_MAX) { file.value = ''; return toast('الفيديو ' + MB(f.size) + '، والحد 30 ميغابايت. ضع رابطاً للفيديو الكبير', true); }
+      if (f.size > (big.ready ? big.max : CV_MAX)) { file.value = ''; return toast('الفيديو ' + MB(f.size) + (big.ready ? '، والحد 2 غيغابايت' : '، والحد 30 ميغابايت. فعّل الفيديو الكبير من أسفل الصفحة'), true); }
       v.src = URL.createObjectURL(f); v.style.display = 'block'; say('الحجم ' + MB(f.size));
       v.onerror = () => say('المتصفح لا يستطيع عرض هذا الملف. جرّب فيديو MP4 (H.264) حتى يعمل على كل الهواتف.');
     };
+    if ($('#cvCors')) $('#cvCors').onclick = () => navigator.clipboard.writeText(CV_CORS()).then(() => toast('نُسخ'), () => toast('انسخه يدوياً', true));
     const save = async (body) => { m = await call('channel_save', body); draw(); };
     const run = (fn) => async () => { if (busy) return; busy = true; $('#main').querySelectorAll('button').forEach((b) => (b.disabled = true)); try { await fn(); } catch (e) { toast(e.message, true); $('#main').querySelectorAll('button').forEach((b) => (b.disabled = false)); } finally { busy = false; } };
     $('#cvSave').onclick = run(async () => {
@@ -1185,6 +1211,27 @@ RENDER.channel = async () => {
         // same video with a new title, or a link
         await save(url && url !== m.url ? { on: true, title, url } : m.id && !url ? { on: true, title, id: m.id } : { on: true, title, url });
         return toast('حُفظ');
+      }
+      if (f.size > CV_MAX) {
+        const up = await call('channel_big_start', { size: f.size, title }), gone = up.urls.map(() => 0);
+        const leave = (e) => e.preventDefault();
+        addEventListener('beforeunload', leave);
+        let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+        const show = () => { const n = Math.min(f.size, gone.reduce((a, b) => a + b, 0)); say(`جاري الرفع ${Math.floor((n / f.size) * 100)}% (${MB(n)} من ${MB(f.size)}). أبقِ الصفحة مفتوحة والشاشة شغالة`); };
+        let next = 0;
+        const line = async () => {
+          while (next < up.urls.length) {
+            const i = next++, part = f.slice(i * up.part, (i + 1) * up.part);
+            for (let go = 1; ; go++) {
+              try { await cvSend(up.urls[i], part, (n) => { gone[i] = n; show(); }); gone[i] = part.size; show(); break; }
+              catch (e) { gone[i] = 0; if (go >= 6) { next = up.urls.length; throw e; } await new Promise((r) => setTimeout(r, 2000 * go)); }
+            }
+          }
+        };
+        try { show(); await Promise.all([line(), line(), line()]); big.job = (await call('channel_big_done', { id: up.id })).job; }
+        finally { removeEventListener('beforeunload', leave); lock?.release?.(); }
+        draw();
+        return toast('ارتفع الفيديو. يظهر في التطبيق عندما تجهز الجودات الثلاث');
       }
       const id = [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, '0')).join('');
       const bytes = new Uint8Array(await f.arrayBuffer()), parts = Math.ceil(bytes.length / CV_PART);
@@ -1573,6 +1620,7 @@ const DEMO = (() => {
     admin_race_save: (b) => { const l = S.mockRaces, h = l.find((r) => r.id === b.id); if (h) Object.assign(h, b); else l.unshift({ ...b, id: 'race-' + Date.now(), st: 'open', order: [] }); return {}; },
     admin_race_result: (b) => { const r = S.mockRaces.find((x) => x.id === b.id); r.st = b.cancel ? 'void' : 'done'; r.order = b.order || []; return {}; },
     channel_get: () => ({ ...cvDemo }),
+    channel_big: () => ({ ready: !!S.bigDemo, max: 2147483648, job: S.bigJob || null }),
     channel_put: () => ({ ok: true }),
     channel_save: (b) => Object.assign(cvDemo, { on: !!b.on, title: b.title || '', id: b.url ? '' : b.id || '', size: b.size || cvDemo.size, url: b.url || '' }),
     content_get: () => ({ content: JSON.parse(JSON.stringify(content)), version }),

@@ -16,7 +16,7 @@
 <link rel="apple-touch-icon" href="icons/apple-180.png">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="manifest" href="manifest.json">
-<link rel="preload" as="script" href="main.dart.js">
+<link rel="preload" as="script" href="main.dart.js?v=__VERSION__">
 <style>
 html,body{margin:0;height:100%;background:#F2F3F6;color:#14161B;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;font-family:-apple-system,'SF Arabic',system-ui,sans-serif}
 #start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:#F2F3F6;z-index:5;transition:opacity .3s}
@@ -45,7 +45,22 @@ html.night,.night body,.night #start{background:#000}.night #start i{background:
 </head>
 <body>
 <div id="start"><img src="icons/Icon-192.png" alt="RivalX"><i></i></div>
-<script src="shell.js"></script>
-<script src="flutter_bootstrap.js" async></script>
+<script id="go">
+// Every version's files have their own address, so a phone can never start an older one it kept;
+// what an older version left behind is thrown away first.
+(async () => {
+  const V = '__VERSION__';
+  try {
+    const old = (await caches.keys()).filter((k) => k.startsWith('rivalx-') && k !== 'rivalx-' + V);
+    if (old.length) {
+      await Promise.all(old.map((k) => caches.delete(k)));
+      await Promise.all(['AssetManifest.bin', 'AssetManifest.bin.json', 'FontManifest.json'].map((f) => fetch('assets/' + f, { cache: 'reload' }).catch(() => {})));
+    }
+  } catch (_) {}
+  const run = (f) => new Promise((ok) => { const s = document.createElement('script'); s.src = f + '?v=' + V; s.onload = s.onerror = ok; document.body.append(s); });
+  await run('shell.js');
+  await run('flutter_bootstrap.js');
+})();
+</script>
 </body>
 </html>

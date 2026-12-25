@@ -517,6 +517,9 @@ class PlayThroughCard extends StatelessWidget {
 class GameOrientation {
   static int _open = 0;
 
+  /// A game table is on screen.
+  static bool get playing => _open > 0;
+
   /// Full screen for a game: sideways, or upright with [portrait] (the dice game).
   static void enter({bool portrait = false}) {
     _open++;

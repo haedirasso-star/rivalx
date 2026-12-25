@@ -273,6 +273,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 onChanged: app.setNight,
               ),
               const Divider(),
+              SwitchListTile(
+                key: const ValueKey('arena_alerts'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                secondary: Icon(app.arenaAlerts ? Icons.notifications_active_rounded : Icons.notifications_off_rounded, color: RxColors.gold),
+                title: Text(s.t('ar_alerts'), style: RxText.body(14.5, weight: FontWeight.w700)),
+                subtitle: Text(s.t('ar_alerts_sub'), style: RxText.body(12.5, color: RxColors.muted)),
+                value: app.arenaAlerts,
+                activeTrackColor: RxColors.flare,
+                onChanged: app.setArenaAlerts,
+              ),
+              const Divider(),
               ListTile(
                 title: Text(s.t('language'), style: RxText.body(14, weight: FontWeight.w600)),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [

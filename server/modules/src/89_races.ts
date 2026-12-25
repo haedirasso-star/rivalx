@@ -26,6 +26,21 @@ interface Race {
   st: string; // open | done | void
   order: number[];
   hidden?: boolean;
+  no?: number; // its number in the day's programme
+  land?: string; // country, two letters
+  px?: string; // whose market the typed prices come from
+  feed?: boolean; // from the races file and not edited by the staff
+}
+// One horse of the arrival, as a receipt shows it.
+interface Arrived { n: number; h: string; j: string }
+
+function rcNo(race: Race): number {
+  var m = /^fr-\d+-r\d+c(\d+)$/.exec(race.id);
+  return race.no || (m ? Number(m[1]) : 0);
+}
+function rcArrival(race: Race | null): Arrived[] {
+  if (!race || race.st !== 'done') return [];
+  return race.order.map(function (n) { var r = rcRunner(race, n); return { n: n, h: r ? r.h : '', j: r ? r.j : '' }; });
 }
 
 function rcRead(nk: nkruntime.Nakama, id: string): { race: Race; version: string } | null {
@@ -41,9 +56,14 @@ function rcWrite(nk: nkruntime.Nakama, race: Race, version: string): void {
   }
 }
 function rcAll(nk: nkruntime.Nakama): Race[] {
-  var objs = nk.storageList(RX.SYSTEM_USER, RC.LIST, 100).objects || [];
-  var out: Race[] = [];
-  for (var i = 0; i < objs.length; i++) out.push(objs[i].value as any as Race);
+  var out: Race[] = [], cursor: string | undefined = undefined;
+  for (var page = 0; page < 8; page++) {
+    var r: any = nk.storageList(RX.SYSTEM_USER, RC.LIST, 100, cursor);
+    var objs = r.objects || [];
+    for (var i = 0; i < objs.length; i++) out.push(objs[i].value as any as Race);
+    cursor = r.cursor;
+    if (!cursor) break;
+  }
   return out;
 }
 
@@ -78,8 +98,8 @@ function rcStrength(form: string): number {
 
 // Every running horse's win and place price. A price typed by the staff is used as it is; the
 // others are the app's own, from the last results. Nine tenths of the chance is paid.
-function rcPrices(race: Race): { [n: string]: { win: number; place: number } } {
-  var out: { [n: string]: { win: number; place: number } } = {};
+function rcPrices(race: Race): { [n: string]: { win: number; place: number; top2: number; top3: number } } {
+  var out: { [n: string]: { win: number; place: number; top2: number; top3: number } } = {};
   var k = rcPlaces(race), run = race.runners.filter(function (r) { return !r.out; });
   if (run.length < 2) return out;
   var fit = function (v: number): number { return Math.min(100, Math.max(1.05, Math.round(v * 100) / 100)); };
@@ -90,8 +110,10 @@ function rcPrices(race: Race): { [n: string]: { win: number; place: number } } {
   for (var m = 0; m < run.length; m++) {
     var typed = run[m].p > 1, share = str[m] / sum;
     var win = fit(typed ? run[m].p : 0.9 / share);
-    var place = !k ? 0 : fit(typed ? 1 + (run[m].p - 1) / (k + 1) : 0.9 / Math.min(0.85, (k * Math.pow(share, 0.8)) / soft));
-    out[run[m].n] = { win: win, place: Math.min(win, place) };
+    // among the first [t]
+    var top = function (t: number): number { return Math.min(win, fit(typed ? 1 + (run[m].p - 1) / (t + 1) : 0.9 / Math.min(0.85, (t * Math.pow(share, 0.8)) / soft))); };
+    var five = run.length >= 5;
+    out[run[m].n] = { win: win, place: k ? top(k) : 0, top2: five ? top(2) : 0, top3: five ? Math.min(top(2), top(3)) : 0 };
   }
   return out;
 }
@@ -102,6 +124,8 @@ interface RcMarket { k: number; top: number; ord: boolean; min: number; back: nu
 var RC_MARKETS: { [id: string]: RcMarket } = {
   race_win: { k: 1, top: 1, ord: true, min: 2, back: 0.9 },
   race_place: { k: 1, top: 3, ord: false, min: 4, back: 0.9 },
+  race_top2: { k: 1, top: 2, ord: false, min: 5, back: 0.9 },
+  race_top3: { k: 1, top: 3, ord: false, min: 5, back: 0.9 },
   race_exacta: { k: 2, top: 2, ord: true, min: 3, back: 0.85 },
   race_quinella: { k: 2, top: 2, ord: false, min: 4, back: 0.85 },
   race_couplace: { k: 2, top: 3, ord: false, min: 8, back: 0.85 },
@@ -185,9 +209,9 @@ function rcPick(race: Race, market: string, pick: any): string {
 function rcPrice(race: Race, market: string, pick: string): number {
   var m = RC_MARKETS[market];
   if (!m || !pick) return 0;
-  if (market === 'race_win' || market === 'race_place') {
+  if (market === 'race_win' || market === 'race_place' || market === 'race_top2' || market === 'race_top3') {
     var one = rcPrices(race)[pick];
-    return !one ? 0 : market === 'race_win' ? one.win : one.place;
+    return !one ? 0 : market === 'race_win' ? one.win : market === 'race_place' ? one.place : market === 'race_top2' ? one.top2 : one.top3;
   }
   var share = rcShares(race), c = 0;
   if (!m.k) {
@@ -244,14 +268,15 @@ function rcJudge(race: Race | null, market: string, pick: string, ts: number): s
 function rcPublic(race: Race): { [k: string]: any } {
   var price = rcPrices(race);
   return {
-    id: race.id, name: race.name, track: race.track, kind: race.kind, dist: race.dist, ts: race.ts, st: race.st, order: race.order, places: rcPlaces(race),
+    id: race.id, no: rcNo(race), land: race.land || (race.id.indexOf('fr-') === 0 ? 'fr' : ''), px: race.px || '', name: race.name, track: race.track, kind: race.kind, dist: race.dist, ts: race.ts, st: race.st, order: race.order, places: rcPlaces(race),
     surf: race.surf || '', rope: race.rope || '', purse: race.purse || 0, markets: race.st === 'open' ? rcOpenMarkets(race) : [],
-    runners: race.runners.map(function (r) { var x = price[r.n]; return { n: r.n, h: r.h, j: r.j, f: r.f || '', out: !!r.out, win: x ? x.win : 0, place: x ? x.place : 0 }; }),
+    runners: race.runners.map(function (r) { var x = price[r.n]; return { n: r.n, h: r.h, j: r.j, f: r.f || '', out: !!r.out, win: x ? x.win : 0, place: x ? x.place : 0, top2: x ? x.top2 : 0, top3: x ? x.top3 : 0 }; }),
   };
 }
 
 function rpcRacesHome(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   rxRequireUser(ctx);
+  rcFeed(ctx, nk, logger);
   var since = Math.floor(Date.now() / 1000) - 2 * 86400;
   var list = rcAll(nk).filter(function (r) { return !r.hidden && r.ts > since; });
   list.sort(function (a, b) { return a.ts - b.ts; });
@@ -290,7 +315,8 @@ function rpcRacePlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
   var names = RC_MARKETS[q.market].k ? q.pick.split('-').map(function (n) { return (rcRunner(race, Number(n)) as Runner).h; }).join(', ') : '';
   var p: Prediction = {
     id: nk.uuidv4(), match: race.id, ts: race.ts, lg: 'race', h: names, a: race.name,
-    market: q.market === 'race_place' ? 'race_place' + rcPlaces(race) : q.market, pick: q.pick, points: points, price: q.price, pays: Math.floor(points * q.price + 1e-6), status: 'open', at: Date.now(),
+    market: q.market === 'race_place' ? 'race_place' + rcPlaces(race) : q.market.replace('race_top', 'race_place'), pick: q.pick, points: points, price: q.price, pays: Math.floor(points * q.price + 1e-6), status: 'open', at: Date.now(),
+    rno: rcNo(race), track: race.track, j: RC_MARKETS[q.market].k === 1 ? (rcRunner(race, Number(q.pick)) as Runner).j : '',
   };
   try {
     nk.storageWrite([
@@ -307,6 +333,7 @@ function rpcRacePlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
 
 function rpcAdminRaces(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   rxRequireRole(ctx, nk, 'content');
+  rcFeed(ctx, nk, logger);
   var list = rcAll(nk).filter(function (r) { return !r.hidden; });
   list.sort(function (a, b) { return b.ts - a.ts; });
   return JSON.stringify({ races: list });
@@ -338,7 +365,7 @@ function rpcAdminRaceSave(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
     if (!seen[was.n]) runners.push({ n: was.n, h: was.h, j: was.j, p: was.p, f: was.f, out: true });
   }
   runners.sort(function (a, b) { return a.n - b.n; });
-  var race: Race = { id: had ? had.race.id : nk.uuidv4(), name: name, track: text(q.track, 40), kind: ['trot', 'mount', 'jump'].indexOf(q.kind) >= 0 ? q.kind : 'flat', surf: ['grass', 'sand', 'fiber', 'cinder'].indexOf(q.surf) >= 0 ? q.surf : '', rope: q.rope === 'left' || q.rope === 'right' ? q.rope : '', purse: Math.max(0, Math.min(99999999, Math.floor(Number(q.purse) || 0))), dist: Math.max(0, Math.min(10000, Math.floor(Number(q.dist) || 0))), ts: ts, runners: runners, st: 'open', order: [] };
+  var race: Race = { id: had ? had.race.id : nk.uuidv4(), name: name, track: text(q.track, 40), kind: ['trot', 'mount', 'jump'].indexOf(q.kind) >= 0 ? q.kind : 'flat', surf: ['grass', 'sand', 'fiber', 'cinder'].indexOf(q.surf) >= 0 ? q.surf : '', rope: q.rope === 'left' || q.rope === 'right' ? q.rope : '', purse: Math.max(0, Math.min(99999999, Math.floor(Number(q.purse) || 0))), dist: Math.max(0, Math.min(10000, Math.floor(Number(q.dist) || 0))), ts: ts, runners: runners, st: 'open', order: [], no: Math.max(0, Math.min(99, Math.floor(Number(q.no) || (had ? rcNo(had.race) : 0)))) };
   if (rcRunning(race) < 2 || runners.length > 40) throw rxError(ERR.INVALID, 'race needs two runners');
   rcWrite(nk, race, had ? had.version : '*');
   adAudit(nk, ctx, 'race', { note: (had ? 'edit ' : 'add ') + name });
@@ -346,6 +373,21 @@ function rpcAdminRaceSave(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
   var gone = rcAll(nk).filter(function (r) { return r.ts < old; });
   if (gone.length) nk.storageDelete(gone.map(function (r) { return { collection: RC.LIST, key: r.id, userId: RX.SYSTEM_USER }; }));
   return JSON.stringify({ race: race });
+}
+
+// Writes the order of arrival, which is final, and settles the calls between players at once.
+function rcFinish(nk: nkruntime.Nakama, logger: nkruntime.Logger, race: Race, version: string, given: any[]): void {
+  var order: number[] = [];
+  for (var i = 0; i < given.length; i++) {
+    var r = rcRunner(race, Number(given[i]));
+    if (!r || r.out || order.indexOf(r.n) >= 0) throw rxError(ERR.INVALID, 'race order is not right');
+    order.push(r.n);
+  }
+  if (order.length < Math.min(3, rcRunning(race))) throw rxError(ERR.INVALID, 'race order is not right');
+  race.st = 'done';
+  race.order = order;
+  rcWrite(nk, race, version);
+  clSweep(nk, logger);
 }
 
 function rpcAdminRaceResult(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
@@ -361,18 +403,12 @@ function rpcAdminRaceResult(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   } else {
     if (race.st !== 'open') throw rxError(ERR.FAILED_PRECONDITION, 'race result is final');
     if (race.ts * 1000 > Date.now()) throw rxError(ERR.FAILED_PRECONDITION, 'race has not started yet');
-    var order: number[] = [];
-    var given: any[] = Array.isArray(q.order) ? q.order : [];
-    for (var i = 0; i < given.length; i++) {
-      var r = rcRunner(race, Number(given[i]));
-      if (!r || r.out || order.indexOf(r.n) >= 0) throw rxError(ERR.INVALID, 'race order is not right');
-      order.push(r.n);
-    }
-    if (order.length < Math.min(3, rcRunning(race))) throw rxError(ERR.INVALID, 'race order is not right');
-    race.st = 'done';
-    race.order = order;
+    rcFinish(nk, logger, race, had.version, Array.isArray(q.order) ? q.order : []);
   }
-  rcWrite(nk, race, had.version);
+  if (q.cancel) {
+    rcWrite(nk, race, had.version);
+    clSweep(nk, logger); // the calls between players are settled at once
+  }
   adAudit(nk, ctx, 'race', { note: (race.st === 'void' ? 'cancel ' : 'result ' + race.order.join('-') + ' ') + race.name });
   return JSON.stringify({ race: race });
 }

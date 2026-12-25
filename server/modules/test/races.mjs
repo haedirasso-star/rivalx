@@ -1,5 +1,6 @@
 // Horse races: entered by the staff, picked with free points, judged from the entered order.
 import assert from 'node:assert';
+import http from 'node:http';
 import { rpc, call, player, treasurer, fund, ok, passed } from './lib.mjs';
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -55,13 +56,15 @@ await Promise.all([rpc(A, 'pred_home'), rpc(A, 'pred_home')]);
 const home = await rpc(A, 'pred_home');
 assert.strictEqual(home.points, 700 + 810 + 150, 'paid exactly once');
 assert.deepStrictEqual(home.items.map((x) => x.status).sort(), ['back', 'lost', 'won', 'won']);
+const paid = home.items.find((x) => x.status === 'won' && x.pick === '2');
+assert.deepStrictEqual([paid.j, paid.track, paid.arr.map((x) => x.h)], ['J2', 'Vincennes', ['Horse 2', 'Horse 1', 'Horse 5']]);
 ok('judged from the order of arrival, once, and the result is final');
 
 // the combined bets, judged from the first five
 const t2 = now() + 8;
 const big = (await rpc(T, 'admin_race_save', { name: 'Prix Combine', ts: t2, runners: horses(11) })).race;
 const view = (await rpc(A, 'races_home')).races.find((x) => x.id === big.id);
-assert.strictEqual(view.markets.length, 13);
+assert.strictEqual(view.markets.length, 15);
 const quote = async (market, pick) => (await rpc(A, 'race_quote', { race: big.id, market, pick })).price;
 const bet = async (market, pick) => (await rpc(A, 'race_place', { race: big.id, market, pick, points: 10, price: await quote(market, pick) })).item;
 for (const [m, p] of [['race_trio', '1-2'], ['race_trio', '1-2-2'], ['race_exacta', '1-99'], ['race_parity', 'x'], ['race_nothing', '1'], ['race_duel', '4-4']]) await bad(A, 'race_quote', { race: big.id, market: m, pick: p }, /no such/);
@@ -69,10 +72,13 @@ assert.strictEqual(await quote('race_trio', '3-2-4'), await quote('race_trio', '
 assert((await quote('race_tierce', '2-3-4')) > (await quote('race_trio', '2-3-4')));
 const expected = {}; // the arrival will be 4 2 9 7 1
 for (const [m, p, st] of [['race_exacta', '4-2', 'won'], ['race_exacta', '2-4', 'lost'], ['race_quinella', '2-4', 'won'], ['race_couplace', '9-2', 'won'], ['race_couplace', '7-2', 'lost'], ['race_2of4', '7-2', 'won'], ['race_tierce', '4-2-9', 'won'], ['race_trio', '9-4-2', 'won'], ['race_trio', '9-4-1', 'lost'], ['race_superfecta', '4-2-9-7', 'won'], ['race_quarte', '7-9-2-4', 'won'], ['race_quinte', '1-2-4-7-9', 'won'], ['race_duel', '1-3', 'won'], ['race_duel', '1-7', 'lost'], ['race_duel', '5-6', 'back'], ['race_parity', 'even', 'won'], ['race_parity', 'odd', 'lost']]) expected[(await bet(m, p)).id] = [m, p, st];
+const tops = [await bet('race_top2', '2'), await bet('race_top2', '9'), await bet('race_top3', '9')]; // second, third
+assert(view.runners.every((x) => x.win >= x.top2 && x.top2 >= x.top3 && x.top3 > 1));
 while (now() <= t2) await new Promise((x) => setTimeout(x, 400));
 await rpc(T, 'admin_race_result', { id: big.id, order: [4, 2, 9, 7, 1] });
 const done = (await rpc(A, 'pred_home')).items;
 for (const id in expected) assert.strictEqual(done.find((x) => x.id === id).status, expected[id][2], expected[id].join(' '));
+assert.deepStrictEqual([tops[0].market, done.find((x) => x.id === tops[0].id).status, done.find((x) => x.id === tops[1].id).status, done.find((x) => x.id === tops[2].id).status], ['race_place2', 'won', 'lost', 'won']);
 ok('exacta, quinella, tierce, trio, quarte, quinte, duels and odd/even are priced and judged');
 
 const before = (await rpc(A, 'pred_home')).points;
@@ -83,5 +89,22 @@ assert.strictEqual((await rpc(A, 'pred_home')).points, before);
 assert.strictEqual((await rpc(A, 'profile_get')).coins, 555, 'not one dinar moved');
 assert((await rpc(T, 'bank_status')).balanced);
 ok('a cancelled race gives the points back; dinars are untouched');
+
+// the file outside the server: new races, a horse taken out, new prices, then the result
+const t3 = now() + 7, fid = 'fr-20990101-' + tag;
+const row = (p, out) => ['1|Un|J1|1a2a|' + p, '2|Deux|J2|3a|4', '3|Trois|J3||9' + (out ? '|out' : ''), '4|Quatre|J4|Da|12', '5|Cinq|J5|0a|20', '6|Six|J6|5a|30'];
+const file = { races: [{ id: 'x' }, { id: fid, no: 5, name: 'Prix Fichier', land: 'fr', track: 'Cagnes-sur-Mer', kind: 'jump', dist: 3800, ts: t3, px: 'PMU 08:21', runners: row(2) }] };
+http.createServer((q, r) => r.end(JSON.stringify(file))).listen(8899);
+const fromFile = async () => { await new Promise((x) => setTimeout(x, 1300)); return (await rpc(A, 'races_home')).races.find((x) => x.id === fid); };
+let f = await fromFile();
+assert.deepStrictEqual([f.no, f.land, f.px, f.runners[0].win, f.runners[0].top3], [5, 'fr', 'PMU 08:21', 2, 1.25]);
+file.races[1].runners = row(2.4, true);
+f = await fromFile();
+assert.deepStrictEqual([f.runners[0].win, f.runners[2].out], [2.4, true]);
+while (now() <= t3) await new Promise((x) => setTimeout(x, 300));
+file.races[1].order = [2, 1, 5, 4, 6];
+f = await fromFile();
+assert.deepStrictEqual([f.st, f.order], ['done', [2, 1, 5, 4, 6]]);
+ok('races, prices and results arrive from the file outside, without a restart');
 passed('races');
 process.exit(0);

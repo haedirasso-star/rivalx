@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -9,6 +10,10 @@ external JSPromise<JSString?> _captcha(JSString siteKey, JSString lang);
 external void _sound(JSString asset, JSNumber volume);
 @JS('rx.file')
 external JSString _file(JSArray<JSUint8Array> parts, JSString type);
+@JS('rx.push')
+external JSPromise<JSString?> _push(JSString options, JSBoolean ask);
+@JS('rx.pushState')
+external JSString _pushState();
 @JS('rx.ready')
 external void _ready();
 
@@ -27,3 +32,9 @@ String browserFile(List<Uint8List> parts, String type) => _file([for (final p in
 
 /// The app drew its first page: the start picture can go.
 void browserReady() => _ready();
+
+/// This browser's notification token; asks the player first when [ask], else only when allowed.
+Future<String?> browserPush(Map<String, String?> options, bool ask) async => (await _push(jsonEncode(options).toJS, ask.toJS).toDart)?.toDart;
+
+/// 'default' (can be asked), 'granted', 'denied', or 'none' where there are no notifications.
+String browserPushState() => _pushState().toDart;

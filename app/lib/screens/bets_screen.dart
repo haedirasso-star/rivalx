@@ -1,10 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../sports/points.dart';
-import '../sports/sports_screen.dart' show PredictionRow;
+import '../sports/sports_screen.dart' show Calls, PredictionRow;
 import '../widgets/common.dart';
 import '../widgets/look.dart';
 import 'challenge_screen.dart';
@@ -49,7 +51,9 @@ class _BetsScreenState extends State<BetsScreen> {
 
   Future<void> _loadPoints() async {
     try {
-      await Points.instance.load(AppScope.read(context));
+      final app = AppScope.read(context);
+      unawaited(Calls.instance.load(app).then((_) {}, onError: (_) {}));
+      await Points.instance.load(app);
     } catch (e) {
       if (mounted && Points.instance.items == null) showError(context, e);
     }
@@ -60,13 +64,13 @@ class _BetsScreenState extends State<BetsScreen> {
   /// Football predictions: free points, never mixed with the dinars of the other sections.
   Widget _sport(BuildContext context) {
     final s = context.s;
-    final all = Points.instance.items ?? const <Map<String, dynamic>>[];
+    final all = [...?Points.instance.items, ...Calls.instance.slips]..sort((a, b) => (b['at'] as num? ?? 0).compareTo(a['at'] as num? ?? 0));
     int count(String k) => all.where((x) => x['status'] == k).length;
     final net = all.fold<int>(0, (a, x) {
       final pts = (x['points'] as num? ?? 0).toInt();
       return a + (x['status'] == 'won' ? (x['pays'] as num? ?? 0).toInt() - pts : (x['status'] == 'lost' ? -pts : 0));
     });
-    final list = all.where((x) => _filter == 'all' || x['status'] == (_filter == 'active' ? 'open' : _filter));
+    final list = all.where((x) => _filter == 'all' || x['status'] == (_filter == 'active' ? 'open' : _filter) || (_filter == 'active' && x['status'] == 'wait'));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Container(
         padding: const EdgeInsets.all(18),
@@ -147,7 +151,7 @@ class _BetsScreenState extends State<BetsScreen> {
             ]),
           ),
           const SizedBox(height: 12),
-          if (_kind == 'sport') ListenableBuilder(listenable: Points.instance, builder: (context, _) => _sport(context)) else ...[
+          if (_kind == 'sport') ListenableBuilder(listenable: Listenable.merge([Points.instance, Calls.instance]), builder: (context, _) => _sport(context)) else ...[
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(24)),

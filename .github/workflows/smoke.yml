@@ -45,7 +45,12 @@ jobs:
           s, r = req('/v2/account/authenticate/email?create=false', {'email': f'smoke{tag}@rivalx.test', 'password': 'x', 'vars': {'reset': 'request'}}, basic); print('password reset', s, 'code hidden' if 'reset_code_sent:' not in str(r) else 'CODE SHOWN'); assert 'reset_code_sent:' not in str(r), 'reset code in the reply'
           s, r = req('/v2/rpc/pred_home?unwrap', {}, bearer); print('free points', s, str(r)[:120]); assert s == 200 and r['points'] == 1000, r
           s, l = req('/v2/rpc/pred_quote?unwrap', {'match': '1', 'market': '1x2', 'pick': 'Home'}, bearer); print('football feed', s, l); assert l.get('message') == 'match not found', l
-          with urllib.request.urlopen(urllib.request.Request('https://cdn.totv.app/matches.json', headers={'User-Agent': 'Mozilla/5.0'}), timeout=30) as f: ms = json.load(f)['matches']
+          ms = []
+          for feed in ['https://cdn.totv.app', 'https://haedirasso-star.github.io/totv-sports']:
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(feed + '/matches.json', headers={'User-Agent': 'Mozilla/5.0'}), timeout=30) as f: ms = json.load(f)['matches']
+                  print('feed read from', feed, len(ms)); break
+              except Exception as e: print('feed closed', feed, e)
           up = [m for m in ms if m['st'] == 'NS' and m['ts'] > time.time() + 300]
           if up:
               s, r = req('/v2/rpc/pred_quote?unwrap', {'match': str(up[0]['id']), 'market': '1x2', 'pick': 'Home'}, bearer); print('real match price', s, r); assert s == 200 and r['price'] > 1, r
@@ -53,5 +58,26 @@ jobs:
           s, r = req('/v2/rpc/challenge_quick?unwrap', {'game': 'tawla', 'mode': 'single', 'stake': 0}, bearer); print('free tawla search', s, str(r)[:160])
           if s == 200 and r.get('challenge'): req('/v2/rpc/challenge_cancel?unwrap', {'id': r['challenge']['id']}, bearer)
           s, g = req('/v2/account/authenticate/google?create=true', {'token': 'x.y.z'}, basic); print('google guard', s, g.get('message')); assert s != 200
+          s, r = req('/v2/rpc/push_register?unwrap', {'token': 'smoke-test-token-that-reaches-nobody'}, bearer); print('phone notifications', s, r)
           print('ALL GOOD')
+          PY
+      - name: Can a browser get notifications from this Firebase project?
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os, base64, urllib.request, urllib.error
+          K='AIzaSyAbH-MaC12j9U_UgGdCm17Ccv1jJxDFewU'; P='rivalx-32c00'; A='1:1023902786660:android:926fbd844e18f34695eb71'
+          def post(u,b,h):
+              r=urllib.request.Request(u,data=json.dumps(b).encode(),headers={'Content-Type':'application/json','x-goog-api-key':K,'Referer':'https://haedirasso-star.github.io/',**h},method='POST')
+              try:
+                  with urllib.request.urlopen(r,timeout=30) as x: return x.status,json.loads(x.read())
+              except urllib.error.HTTPError as e: return e.code,e.read().decode()[:600]
+          fid=bytearray(os.urandom(17)); fid[0]=0x70|(fid[0]&15); fid=base64.urlsafe_b64encode(bytes(fid)).decode()[:22]
+          s,r=post(f'https://firebaseinstallations.googleapis.com/v1/projects/{P}/installations',{'fid':fid,'authVersion':'FIS_v2','appId':A,'sdkVersion':'w:0.6.9'},{})
+          print('installation',s,'ok' if s==200 else r)
+          if s==200:
+              b=lambda n: base64.urlsafe_b64encode(os.urandom(n)).decode().rstrip('=')
+              key='BP'+b(64)[:85]
+              s,r=post(f'https://fcmregistrations.googleapis.com/v1/projects/{P}/registrations',{'web':{'endpoint':'https://fcm.googleapis.com/fcm/send/'+b(22)+':APA91b'+b(100),'auth':b(16),'p256dh':key}},{'x-goog-firebase-installations-auth':'FIS '+r['authToken']['token']})
+              print('web registration',s,'token given' if s==200 else r)
           PY

@@ -186,7 +186,7 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
     try {
       rxNotify(nk, inviteId, 'challenge', { id: id, game: game, stake: stake, from: ch.creatorName, invite: true }, 110, userId, true);
     } catch (e) {}
-  }
+  } else arAnnounce(nk, logger, userId, { kind: 'game', id: id, from: ch.creatorName, game: game, title: String((picked.game as any).name_ar || (picked.game as any).nameAr || ''), stake: stake });
   return JSON.stringify(chView(ch, userId, false));
 }
 

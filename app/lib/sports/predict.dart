@@ -425,12 +425,17 @@ class PredictionRow extends StatelessWidget {
     final s = context.s;
     final st = '${p['status']}';
     final points = (p['points'] as num? ?? 0).toInt(), pays = (p['pays'] as num? ?? 0).toInt();
-    final color = switch (st) { 'won' => RxColors.win, 'lost' => RxColors.flare2, 'open' => RxColors.gold, _ => _muted };
+    final color = switch (st) { 'won' => RxColors.win, 'lost' => RxColors.flare2, 'open' || 'wait' => RxColors.gold, _ => _muted };
+    final call = p['call'] != null;
     final market = '${p['market']}';
-    final race = market.startsWith('race_');
+    final race = call || market.startsWith('race_');
+    final asked = (p['asked'] as num? ?? 0).toInt();
     final at = DateTime.fromMillisecondsSinceEpoch((p['ts'] as num? ?? 0).toInt() * 1000);
     final score = '${p['score'] ?? ''}'.split(' - ');
-    return Container(
+    return Tap(
+      key: ValueKey('slip_${p['id']}'),
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SlipScreen(slip: p))),
+      child: Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: _card, borderRadius: BorderRadius.circular(18)),
@@ -439,7 +444,7 @@ class PredictionRow extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(race ? ('${p['h']}'.isEmpty ? s.t('rc_${p['pick']}') : '${p['h']}') : score.length == 2 ? '${p['h']} ${score[0]} : ${score[1]} ${p['a']}' : '${p['h']} × ${p['a']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15, weight: FontWeight.w800)),
             const SizedBox(height: 2),
-            Text(race ? '${p['a']}: ${RaceBet.label(s, market)}' : '${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${p['pick']}', s.isAr)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(13.5)),
+            Text(call ? '${p['rname']}: ${callSays(s, p['kind'] == 'win', p['yes'] == true)}' : race ? '${p['a']}: ${RaceBet.label(s, market)}' : '${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${p['pick']}', s.isAr)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(13.5)),
             const SizedBox(height: 2),
             Text('${at.day}/${at.month}  ${_hhmm(at)}  ·  ${MatchOdds.exact((p['price'] as num? ?? 0).toDouble())}', style: _b(12.5, color: _muted)),
           ]),
@@ -448,12 +453,15 @@ class PredictionRow extends StatelessWidget {
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Directionality(
             textDirection: TextDirection.ltr,
-            child: Text(st == 'won' ? '+${fmtIqd(pays - points)}' : (st == 'lost' ? '-${fmtIqd(points)}' : fmtIqd(points)), style: _m(17, color: color)),
+            child: Text(st == 'won' ? '+${fmtIqd(pays - points)}' : (st == 'lost' ? '-${fmtIqd(points)}' : fmtIqd(points == 0 ? asked : points)), style: _m(17, color: color)),
           ),
           Text(s.t('pd_s_$st'), style: _b(12.5, color: color, weight: FontWeight.w700)),
           if (st == 'open') Text('${s.t('pd_brings')} ${fmtIqd(pays)}', style: _b(12, color: _muted)),
         ]),
+        const SizedBox(width: 4),
+        Icon(Icons.chevron_right_rounded, size: 20, color: _muted),
       ]),
+      ),
     );
   }
 }

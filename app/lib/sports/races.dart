@@ -22,6 +22,17 @@ class Race {
   List<Map<String, dynamic>> get runners => [for (final r in (j['runners'] as List? ?? const [])) (r as Map).cast<String, dynamic>()];
   List<String> get markets => [for (final m in (j['markets'] as List? ?? const [])) '$m'];
   Map<String, dynamic>? runner(int n) => runners.where((r) => r['n'] == n).firstOrNull;
+  int get no => (j['no'] as num? ?? 0).toInt();
+  String get px => '${j['px'] ?? ''}';
+
+  /// "France, Vincennes"
+  String place(Strings s) => [if ('${j['land'] ?? ''}'.isNotEmpty) s.t('land_${j['land']}'), if (track.isNotEmpty) track].join(s.isAr ? '، ' : ', ');
+
+  /// The horses from the shortest price to the longest.
+  List<Map<String, dynamic>> get byPrice => [...runners.where((r) => r['out'] != true)]..sort((a, b) {
+      final d = (a['win'] as num? ?? 0).compareTo(b['win'] as num? ?? 0);
+      return d != 0 ? d : (a['n'] as num).compareTo(b['n'] as num);
+    });
   int get running => runners.where((r) => r['out'] != true).length;
 
   String about(Strings s) => [
@@ -74,8 +85,8 @@ class RaceBet {
   ];
 
   /// What a prediction says, for its row and its window.
-  static String label(Strings s, String market) => market.startsWith('race_place')
-      ? '${s.t('rc_place_long')} ${market.replaceAll('race_place', '')}'
+  static String label(Strings s, String market) => market.startsWith('race_place') || market.startsWith('race_top')
+      ? '${s.t('rc_place_long')} ${market.replaceAll(RegExp('race_(place|top)'), '')}'
       : (market == 'race_win' ? s.t('rc_win_long') : s.t('rc_b_${market.replaceAll('race_', '')}'));
 }
 
@@ -217,7 +228,7 @@ class _RacesEntryState extends State<RacesEntry> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(s.t('rc_title'), style: _disp(19, color: Colors.white)),
-                      Text(next == null ? s.t('rc_free') : '${next.name}  ·  ${next.track}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(13, color: const Color(0xD9FFFFFF))),
+                      Text(next == null ? s.t('rc_free') : '${next.place(s)}  ·  ${next.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(13, color: const Color(0xD9FFFFFF))),
                     ]),
                   ),
                   if (next != null) _Countdown(next.at, color: _raceGold),
@@ -242,6 +253,7 @@ class _RacesScreenState extends State<RacesScreen> {
   List<Race>? _list;
   bool _failed = false;
   DateTime? _pick;
+  String _track = '';
   Timer? _t;
 
   @override
@@ -274,6 +286,7 @@ class _RacesScreenState extends State<RacesScreen> {
 
   Widget _card(BuildContext context, Race r) {
     final s = context.s;
+    final best = r.open || r.st == 'open' ? r.byPrice.take(3).toList() : const <Map<String, dynamic>>[];
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
@@ -283,33 +296,80 @@ class _RacesScreenState extends State<RacesScreen> {
           borderRadius: BorderRadius.circular(18),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RaceScreen(race: r))).then((_) => _load()),
           child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(16, weight: FontWeight.w800)),
-                  const SizedBox(height: 2),
-                  Text(r.about(s), maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(12.5, color: _muted)),
-                  if (r.st == 'done') ...[
-                    const SizedBox(height: 8),
-                    Row(children: [for (final n in r.order.take(3)) Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: _Cloth(n, size: 28))]),
+            padding: const EdgeInsets.all(13),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (r.no > 0)
+                  Container(
+                    width: 44,
+                    height: 44,
+                    margin: const EdgeInsetsDirectional.only(end: 11),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: const Color(0xFF1B5A3A), borderRadius: BorderRadius.circular(13)),
+                    child: Text('${r.no}', style: _m(20, color: Colors.white)),
+                  ),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(16, weight: FontWeight.w800)),
+                    Text([s.t('rc_${r.j['kind'] ?? 'flat'}'), if (r.dist > 0) '${fmtIqd(r.dist)} ${s.t('rc_m')}', '${r.running} ${s.t('rc_horses')}'].join('  ·  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(12.5, color: _muted)),
+                  ]),
+                ),
+                const SizedBox(width: 10),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(_hhmm(r.at), style: _m(16)),
+                  const SizedBox(height: 3),
+                  r.open
+                      ? _Countdown(r.at)
+                      : Text(s.t(r.st == 'done' ? 'rc_done' : (r.st == 'void' ? 'rc_void' : 'rc_running')), style: _b(12.5, color: r.st == 'open' ? _live : _muted, weight: FontWeight.w700)),
+                ]),
+              ]),
+              if (r.st == 'done') ...[
+                const SizedBox(height: 10),
+                Row(children: [for (final (i, n) in r.order.take(5).indexed) Padding(padding: const EdgeInsetsDirectional.only(end: 10), child: Row(children: [Text('${i + 1}', style: _m(13, color: i < 3 ? _raceGold : _muted)), const SizedBox(width: 4), _Cloth(n, size: 27)]))]),
+              ],
+              // the three the market likes most, with their price to win
+              if (best.isNotEmpty) ...[
+                const SizedBox(height: 11),
+                Row(children: [
+                  for (final (i, h) in best.indexed) ...[
+                    if (i > 0) const SizedBox(width: 7),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(11)),
+                        child: Row(children: [
+                          _Cloth((h['n'] as num).toInt(), size: 25),
+                          const Spacer(),
+                          if (!r.open) Icon(Icons.lock_rounded, size: 13, color: _muted),
+                          const SizedBox(width: 3),
+                          Text(_rp((h['win'] as num? ?? 0).toDouble()), style: _m(14.5, color: r.open ? _blue : _muted)),
+                          const SizedBox(width: 3),
+                        ]),
+                      ),
+                    ),
                   ],
                 ]),
-              ),
-              const SizedBox(width: 10),
-              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text('${_raceDay(s, r.at)} ${_hhmm(r.at)}', style: _b(13, weight: FontWeight.w700)),
-                const SizedBox(height: 4),
-                r.open
-                    ? _Countdown(r.at)
-                    : Text(s.t(r.st == 'done' ? 'rc_done' : (r.st == 'void' ? 'rc_void' : 'rc_running')), style: _b(12.5, color: r.st == 'open' ? _live : _muted, weight: FontWeight.w700)),
-              ]),
+              ],
             ]),
           ),
         ),
       ),
     );
   }
+
+  /// A racecourse and its races of the day, in their order.
+  List<Widget> _meeting(BuildContext context, List<Race> races) => [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 10, 2, 9),
+          child: Row(children: [
+            HorseMark(size: 27, color: _raceGold),
+            const SizedBox(width: 9),
+            Expanded(child: Text(races.first.place(context.s), maxLines: 1, overflow: TextOverflow.ellipsis, style: _disp(18))),
+            Text('${context.s.t('rc_races_n')}: ${races.length}', style: _b(13, color: _muted)),
+          ]),
+        ),
+        for (final r in races) _card(context, r),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -319,9 +379,15 @@ class _RacesScreenState extends State<RacesScreen> {
     final today = _day(DateTime.now());
     final next = list?.where((r) => r.open).firstOrNull;
     final day = _pick != null && days.contains(_pick) ? _pick! : (next != null ? _day(next.at) : (days.isEmpty ? today : days.last));
-    final shown = [...?list?.where((r) => _day(r.at) == day)];
-    final coming = shown.where((r) => r.st == 'open').toList();
-    final past = shown.where((r) => r.st != 'open').toList();
+    final ofDay = [...?list?.where((r) => _day(r.at) == day)];
+    final tracks = <String, List<Race>>{};
+    for (final r in ofDay) {
+      (tracks[r.track] ??= []).add(r);
+    }
+    final track = tracks.containsKey(_track) ? _track : '';
+    // the course that runs next comes first; one that is over goes last
+    int turn(List<Race> l) => l.where((r) => r.open).firstOrNull?.at.millisecondsSinceEpoch ?? 1 << 52;
+    final shown = [for (final e in tracks.entries) if (track.isEmpty || e.key == track) e.value]..sort((x, y) => turn(x).compareTo(turn(y)));
     return Scaffold(
       backgroundColor: _bg,
       appBar: AppBar(backgroundColor: _bg, surfaceTintColor: Colors.transparent, title: Text(s.t('rc_title'), style: _disp(21)), actions: const [PointsPill(), SizedBox(width: 14)]),
@@ -347,12 +413,16 @@ class _RacesScreenState extends State<RacesScreen> {
               )
             else if (days.isNotEmpty)
               Padding(padding: const EdgeInsets.fromLTRB(2, 0, 2, 10), child: Text(s.t('rc_races_of').replaceAll('%', _raceDay(s, day)), style: _disp(17))),
+            if (tracks.length > 1)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Wrap(spacing: 8, runSpacing: 8, children: [
+                  PickChip(label: s.t('bets_all'), active: track.isEmpty, onTap: () => setState(() => _track = '')),
+                  for (final t in tracks.keys) PickChip(label: t, active: t == track, onTap: () => setState(() => _track = t)),
+                ]),
+              ),
             if (shown.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 34), child: Text(s.t('rc_none'), textAlign: TextAlign.center, style: _b(14.5, color: _muted))),
-            for (final r in coming) _card(context, r),
-            if (past.isNotEmpty) ...[
-              Padding(padding: const EdgeInsets.fromLTRB(2, 12, 2, 8), child: Text(s.t('rc_results'), style: _disp(17))),
-              for (final r in past) _card(context, r),
-            ],
+            for (final m in shown) ..._meeting(context, m),
           ],
           const _HowTo(),
           const SizedBox(height: 10),
@@ -378,6 +448,7 @@ class _RaceScreenState extends State<RaceScreen> {
   double? _price;
   int _asked = 0;
   bool _failed = false;
+  bool _byPrice = true;
 
   Race get race => widget.race;
 
@@ -489,29 +560,54 @@ class _RaceScreenState extends State<RaceScreen> {
     final list = race.runners;
     final bets = open ? RaceBet.all.where((b) => race.markets.contains(b.id)).toList() : const <RaceBet>[];
     final bet = open ? _bet : null;
+    if (order.isEmpty && bet == null && _byPrice) {
+      final rank = [for (final r in race.byPrice) r['n']];
+      int at(Map<String, dynamic> r) => rank.contains(r['n']) ? rank.indexOf(r['n']) : 100 + (r['n'] as num).toInt();
+      list.sort((a, b) => at(a).compareTo(at(b)));
+    }
     if (order.isNotEmpty) {
       int place(Map<String, dynamic> r) => order.contains(r['n']) ? order.indexOf((r['n'] as num).toInt()) : 100 + (r['n'] as num).toInt();
       list.sort((a, b) => place(a).compareTo(place(b)));
     }
-    Widget price(Map<String, dynamic> r, String market, String key) {
+    // under each horse: first, among the first two, among the first three
+    final top = list.any((r) => (r['top3'] as num? ?? 0) > 0);
+    Widget price(Map<String, dynamic> r, String market, String key, String label) {
       final v = (r[key] as num? ?? 0).toDouble();
-      return SizedBox(
-        width: 62,
-        height: 44,
-        child: v == 0
-            ? null
-            : Material(
-                color: open ? _tile : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
-                child: InkWell(
-                  key: ValueKey('rc_${key}_${r['n']}'),
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: open ? () => _sheet(market, '${r['n']}', v) : null,
-                  child: Center(child: Text(_rp(v), style: _m(15, color: open ? _blue : _muted))),
-                ),
-              ),
+      return Expanded(
+        child: Material(
+          color: open ? _tile : Colors.transparent,
+          borderRadius: BorderRadius.circular(11),
+          child: InkWell(
+            key: ValueKey('rc_${key}_${r['n']}'),
+            borderRadius: BorderRadius.circular(11),
+            onTap: open ? () => _sheet(market, '${r['n']}', v) : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(children: [
+                Text(label, maxLines: 1, style: _b(11.5, color: _muted, weight: FontWeight.w600)),
+                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  if (!open) Padding(padding: const EdgeInsetsDirectional.only(end: 4), child: Icon(Icons.lock_rounded, size: 13, color: _muted)),
+                  Text(_rp(v), style: _m(16, color: open ? _blue : _muted)),
+                ]),
+              ]),
+            ),
+          ),
+        ),
       );
     }
+
+    Widget prices(Map<String, dynamic> r) => Row(children: [
+          price(r, 'race_win', 'win', s.t('rc_win')),
+          if (top) ...[
+            const SizedBox(width: 7),
+            price(r, 'race_top2', 'top2', '${s.t('rc_top')} 2'),
+            const SizedBox(width: 7),
+            price(r, 'race_top3', 'top3', '${s.t('rc_top')} 3'),
+          ] else if (race.places > 0) ...[
+            const SizedBox(width: 7),
+            price(r, 'race_place', 'place', '${s.t('rc_top')} ${race.places}'),
+          ],
+        ]);
 
     // the mark of a chosen horse: its place in the order, or a tick
     Widget mark(int n) {
@@ -525,6 +621,7 @@ class _RaceScreenState extends State<RaceScreen> {
       );
     }
 
+    final best = race.byPrice.firstOrNull?['n'];
     Widget row(Map<String, dynamic> r) {
       final n = (r['n'] as num).toInt();
       final out = r['out'] == true;
@@ -543,7 +640,7 @@ class _RaceScreenState extends State<RaceScreen> {
               padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
               child: Opacity(
                 opacity: out ? .45 : 1,
-                child: Row(children: [
+                child: Column(children: [Row(children: [
                   if (order.contains(n)) SizedBox(width: 26, child: Text('${order.indexOf(n) + 1}', style: _s(19, color: _raceGold))),
                   _Cloth(n),
                   const SizedBox(width: 10),
@@ -558,7 +655,15 @@ class _RaceScreenState extends State<RaceScreen> {
                         ),
                     ]),
                   ),
-                  if (bet == null) ...[price(r, 'race_win', 'win'), const SizedBox(width: 6), price(r, 'race_place', 'place')] else if (!out) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: mark(n)),
+                  if (bet == null && !out && best == n && order.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(color: _raceGold.withAlpha(40), borderRadius: BorderRadius.circular(9)),
+                      child: Text(s.t('rc_fav'), style: _b(12, color: RxColors.gold, weight: FontWeight.w800)),
+                    ),
+                  if (bet != null && !out) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: mark(n)),
+                ]),
+                  if (bet == null && !out && order.isEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: prices(r)),
                 ]),
               ),
             ),
@@ -569,7 +674,7 @@ class _RaceScreenState extends State<RaceScreen> {
 
     return Scaffold(
       backgroundColor: _bg,
-      appBar: AppBar(backgroundColor: _bg, surfaceTintColor: Colors.transparent, title: Text(race.name, style: _disp(20)), actions: const [PointsPill(), SizedBox(width: 14)]),
+      appBar: AppBar(backgroundColor: _bg, surfaceTintColor: Colors.transparent, title: Text(race.no > 0 ? '${s.t('sl_race_no')} ${race.no}  ·  ${race.name}' : race.name, style: _disp(19)), actions: const [PointsPill(), SizedBox(width: 14)]),
       bottomNavigationBar: bet == null ? null : _bar(context),
       body: ListView(key: const ValueKey('rc_page'), padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
         ClipRRect(
@@ -581,7 +686,7 @@ class _RaceScreenState extends State<RaceScreen> {
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(race.track, style: _b(14.5, color: Colors.white, weight: FontWeight.w700)),
+                    Text(race.place(s), style: _b(14.5, color: Colors.white, weight: FontWeight.w700)),
                     const SizedBox(height: 4),
                     Text('${_raceDay(s, race.at)}  ${_hhmm(race.at)}', style: _disp(20, color: Colors.white)),
                   ]),
@@ -661,9 +766,11 @@ class _RaceScreenState extends State<RaceScreen> {
           Row(children: [
             Expanded(child: Text(s.t('rc_horse'), style: _b(12.5, color: _muted))),
             if (bet == null) ...[
-              SizedBox(width: 62, child: Text(s.t('rc_win'), textAlign: TextAlign.center, style: _b(12.5, color: _muted, weight: FontWeight.w700))),
-              const SizedBox(width: 6),
-              SizedBox(width: 62, child: race.places == 0 ? null : Text('${s.t('rc_top')} ${race.places}', textAlign: TextAlign.center, style: _b(12.5, color: _muted, weight: FontWeight.w700))),
+              if (order.isEmpty)
+                for (final (i, p) in [true, false].indexed) ...[
+                  if (i > 0) const SizedBox(width: 7),
+                  SizedBox(width: 96, child: PickChip(label: s.t(p ? 'rc_by_price' : 'rc_by_number'), expand: true, active: _byPrice == p, onTap: () => setState(() => _byPrice = p))),
+                ],
             ] else
               Text('${_sel.length} / ${bet.horses}', style: _m(14, color: _muted)),
           ]),
@@ -671,7 +778,7 @@ class _RaceScreenState extends State<RaceScreen> {
           for (final r in list) row(r),
         ],
         const SizedBox(height: 8),
-        Text(s.t('rc_form_key'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
+        Text(race.px.isEmpty ? s.t('rc_form_key') : '${s.t('rc_form_key_px')} ${s.t('rc_px').replaceAll('%', race.px)}', textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
         const SizedBox(height: 4),
         Text(s.t('rc_how'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
         const SizedBox(height: 4),
@@ -808,6 +915,20 @@ class _RaceSheetState extends State<RaceSheet> {
                 ),
               ),
             ),
+            if (widget.market == 'race_win' || ((widget.market == 'race_place' || widget.market == 'race_top3') && widget.race.running >= 5)) ...[
+              const SizedBox(height: 9),
+              SolidButton(
+                key: const ValueKey('rc_to_arena'),
+                label: s.t('cl_to_arena'),
+                outlined: true,
+                fontSize: 15,
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  nav.push(MaterialPageRoute(builder: (_) => NewCallScreen(race: widget.race, horse: horses.first, win: widget.market == 'race_win')));
+                },
+              ),
+            ],
             const SizedBox(height: 10),
             Text(s.t('pd_note'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
           ]),

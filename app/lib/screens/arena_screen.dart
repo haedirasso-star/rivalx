@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
+import '../core/firebase.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../sports/sports_screen.dart' show CallCard, Calls, HorseCall, NewCallScreen;
 import '../widgets/challenge_form.dart';
 import '../widgets/common.dart';
 import '../widgets/look.dart';
@@ -36,6 +38,14 @@ class _ArenaScreenState extends State<ArenaScreen> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
+    // the horse calls beside the games; one that fails does not hide the other
+    final app = AppScope.read(context);
+    final calls = _game == null || _game == 'race' ? Calls.instance.load(app).then((_) {}, onError: (_) {}) : Future<void>.value();
+    if (_game == 'race') {
+      await calls;
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
     try {
       final res = await AppScope.read(context).rpc('challenge_list', {'filter': _filter, if (_game != null) 'game': _game});
       if (!mounted) return;
@@ -51,8 +61,14 @@ class _ArenaScreenState extends State<ArenaScreen> {
     _load();
   }
 
+  Future<void> _newCall() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NewCallScreen()));
+    if (mounted) _load();
+  }
+
   Future<void> _create({PickedPlayer? rival}) async {
-    await showNewChallenge(context, game: _game, rival: rival);
+    if (_game == 'race' && rival == null) return _newCall();
+    await showNewChallenge(context, game: _game == 'race' ? null : _game, rival: rival);
     if (mounted) _load();
   }
 
@@ -71,7 +87,10 @@ class _ArenaScreenState extends State<ArenaScreen> {
   Widget build(BuildContext context) {
     final s = context.s;
     final games = AppScope.of(context).games;
-    final body = RefreshIndicator(
+    final body = ListenableBuilder(listenable: Calls.instance, builder: (context, _) {
+    final calls = _game == null || _game == 'race' ? [...?Calls.instance.open?.where((c) => _filter == 'open' || c.mine)] : const <HorseCall>[];
+    final items = _game == 'race' ? const <Map<String, dynamic>>[] : _items;
+    return RefreshIndicator(
       color: RxColors.flare,
       backgroundColor: RxColors.surface,
       onRefresh: _load,
@@ -125,13 +144,15 @@ class _ArenaScreenState extends State<ArenaScreen> {
           height: 62,
           child: ListView(scrollDirection: Axis.horizontal, children: [
             _GameFilter(id: null, active: _game == null, onTap: () => _set(() => _game = null)),
+            _GameFilter(id: 'race', active: _game == 'race', onTap: () => _set(() => _game = _game == 'race' ? null : 'race')),
             for (final g in games) _GameFilter(id: g.id, active: _game == g.id, onTap: () => _set(() => _game = _game == g.id ? null : g.id)),
           ]),
         ),
         const SizedBox(height: 16),
-        if (_loading && _items.isEmpty)
+        if (Calls.instance.push) const _AlertsCard(),
+        if (_loading && items.isEmpty && calls.isEmpty)
           const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: RxColors.flare, strokeWidth: 2)))
-        else if (_items.isEmpty)
+        else if (items.isEmpty && calls.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 36),
             child: Column(children: [
@@ -144,20 +165,29 @@ class _ArenaScreenState extends State<ArenaScreen> {
             ]),
           )
         else
-          for (final c in _items)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: ChallengeTile(
-                challenge: c,
-                onTap: () => _open(c),
-                onAccept: () async {
-                  await acceptChallenge(context, c);
-                  if (mounted) _load();
-                },
+          // horse calls and games together, the newest first
+          for (final x in <(num, Widget)>[
+            for (final c in calls) (c.j['at'] as num? ?? 0, CallCard(key: ValueKey('call_${c.id}'), call: c, onChanged: _load)),
+            for (final c in items)
+              (
+                c['createdAt'] as num? ?? 0,
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: ChallengeTile(
+                    challenge: c,
+                    onTap: () => _open(c),
+                    onAccept: () async {
+                      await acceptChallenge(context, c);
+                      if (mounted) _load();
+                    },
+                  ),
+                ),
               ),
-            ),
+          ]..sort((a, b) => b.$1.compareTo(a.$1)))
+            x.$2,
       ]),
     );
+    });
     return Scaffold(
       backgroundColor: RxColors.ink,
       appBar: widget.standalone ? AppBar(title: Text(s.t('arena_title'), style: RxText.display(24))) : null,
@@ -171,6 +201,44 @@ class _ArenaScreenState extends State<ArenaScreen> {
   }
 }
 
+/// In a browser the player has to allow the news once, with a touch.
+class _AlertsCard extends StatefulWidget {
+  const _AlertsCard();
+  @override
+  State<_AlertsCard> createState() => _AlertsCardState();
+}
+
+class _AlertsCardState extends State<_AlertsCard> {
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    if (!RxFirebase.canAsk || AppScope.of(context).isGuest) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 11, 11, 11),
+      decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(18)),
+      child: Row(children: [
+        Icon(Icons.notifications_active_rounded, color: RxColors.gold),
+        const SizedBox(width: 11),
+        Expanded(child: Text(s.t('ar_allow'), style: RxText.body(13.5, weight: FontWeight.w600))),
+        const SizedBox(width: 10),
+        SizedBox(
+          width: 88,
+          child: SolidButton(
+            label: s.t('ar_allow_go'),
+            height: 42,
+            fontSize: 14.5,
+            onTap: () async {
+              await AppScope.read(context).registerPush(ask: true);
+              if (mounted) setState(() {});
+            },
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 class _GameFilter extends StatelessWidget {
   const _GameFilter({required this.id, required this.active, required this.onTap});
   final String? id;
@@ -180,7 +248,7 @@ class _GameFilter extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsetsDirectional.only(end: 10),
         child: Tap(
-          label: id == null ? context.s.t('bets_all') : gameLabel(context, id!),
+          label: id == null ? context.s.t('bets_all') : (id == 'race' ? context.s.t('rc_title') : gameLabel(context, id!)),
           onTap: onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
@@ -188,11 +256,11 @@ class _GameFilter extends StatelessWidget {
             height: 62,
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: active ? RxColors.flare2 : Colors.transparent, width: 2.4)),
-            child: id == null
+            child: id == null || id == 'race'
                 ? Container(
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(color: RxColors.surface2, borderRadius: BorderRadius.circular(15)),
-                    child: Text(context.s.t('bets_all'), style: RxText.body(14, weight: FontWeight.w900)),
+                    decoration: BoxDecoration(color: id == null ? RxColors.surface2 : const Color(0xFF1B5A3A), borderRadius: BorderRadius.circular(15)),
+                    child: Text(context.s.t(id == null ? 'bets_all' : 'cl_tab'), style: RxText.body(14, color: id == null ? null : Colors.white, weight: FontWeight.w900)),
                   )
                 : Opacity(opacity: active ? 1 : 0.86, child: GameGlyph(id!, size: 50)),
           ),
@@ -351,6 +419,33 @@ class _CreateSheetState extends State<_CreateSheet> {
           SizedBox(
             height: 104,
             child: ListView(scrollDirection: Axis.horizontal, children: [
+              if (_rival == null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 10),
+                  child: Tap(
+                    key: const ValueKey('new_race_call'),
+                    onTap: () {
+                      final parent = widget.parentContext;
+                      Navigator.of(context).pop();
+                      if (parent.mounted) Navigator.of(parent).push(MaterialPageRoute(builder: (_) => const NewCallScreen()));
+                    },
+                    child: SizedBox(
+                      width: 78,
+                      child: Column(children: [
+                        Container(
+                          width: 64,
+                          height: 64,
+                          margin: const EdgeInsets.all(6.6),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: const Color(0xFF1B5A3A), borderRadius: BorderRadius.circular(19)),
+                          child: Text(s.t('cl_tab'), style: RxText.body(17, color: Colors.white, weight: FontWeight.w900)),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(s.t('rc_title'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12, weight: FontWeight.w600)),
+                      ]),
+                    ),
+                  ),
+                ),
               for (final x in playable)
                 Padding(
                   padding: const EdgeInsetsDirectional.only(end: 10),

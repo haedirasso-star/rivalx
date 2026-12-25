@@ -12,6 +12,7 @@ import 'nakama.dart';
 import 'remote.dart';
 import 'theme.dart';
 import '../sports/points.dart';
+import '../sports/sports_screen.dart' show Calls;
 
 /// App-wide state: the signed-in session, the realtime socket, the player's profile and language.
 class AppState extends ChangeNotifier {
@@ -92,6 +93,7 @@ class AppState extends ChangeNotifier {
     _prefs = await SharedPreferences.getInstance();
     lang = _prefs!.getString('lang') ?? 'ar';
     RxColors.dark = _prefs!.getBool('night') ?? true;
+    arenaAlerts = _prefs!.getBool('arena_alerts') ?? true;
     // The server address comes from the online settings (no new app needed when it moves);
     // the address built into the app is only the fallback.
     await RemoteConfig.load(_prefs!);
@@ -210,10 +212,10 @@ class AppState extends ChangeNotifier {
   }
 
   /// Sends this phone's notification token to the server (after any sign-in).
-  Future<void> registerPush() async {
+  Future<void> registerPush({bool ask = false}) async {
     if (session == null) return;
     try {
-      final t = await RxFirebase.pushToken();
+      final t = await RxFirebase.pushToken(ask: ask);
       if (t != null) await rpc('push_register', {'token': t});
     } catch (_) {}
   }
@@ -267,6 +269,7 @@ class AppState extends ChangeNotifier {
     _pushSent = false;
     activeMatch = activeSearch = null;
     Points.instance.clear();
+    Calls.instance.clear();
     await RxFirebase.googleSignOut();
     await _prefs?.remove('token');
     await _prefs?.remove('refresh');
@@ -285,6 +288,17 @@ class AppState extends ChangeNotifier {
   }
 
   bool _pushSent = false;
+
+  /// News of every new challenge in the arena, on this phone and from the server.
+  bool arenaAlerts = true;
+  Future<void> setArenaAlerts(bool on) async {
+    arenaAlerts = on;
+    notifyListeners();
+    await _prefs?.setBool('arena_alerts', on);
+    try {
+      await rpc('arena_alerts', {'on': on});
+    } catch (_) {}
+  }
 
   Future<void> _saveSession() async {
     await _prefs!.setString('token', session!.token);

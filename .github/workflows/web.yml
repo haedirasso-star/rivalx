@@ -58,8 +58,9 @@ jobs:
         run: |
           mkdir -p /tmp/www/rivalx /tmp/shots && cp -r app/build/web /tmp/www/rivalx/app
           (cd /tmp/www && python3 -m http.server 8080 >/dev/null 2>&1 &)
-          mkdir -p /tmp/pw && cp app/tool/web_look.mjs /tmp/pw/ && cd /tmp/pw && npm init -y >/dev/null && npm i playwright >/dev/null
+          mkdir -p /tmp/pw && cp app/tool/web_look.mjs /tmp/pw/ && mkdir -p /tmp/pw/x/tool /tmp/pw/x/web_shell && cp app/tool/web_update* /tmp/pw/x/tool/ && cp app/web_shell/sw.js /tmp/pw/x/web_shell/ && cd /tmp/pw && npm init -y >/dev/null && npm i playwright >/dev/null
           npx playwright install --with-deps webkit chromium >/dev/null
+          node x/tool/web_update.mjs
           node web_look.mjs
       - name: Keep the pictures (branch screens-web)
         if: always()

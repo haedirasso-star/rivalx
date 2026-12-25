@@ -11,6 +11,7 @@ import '../core/nakama.dart' show NakamaException;
 import '../core/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/guest_gate.dart' show askToSignIn;
+import '../widgets/totv_live.dart';
 import '../widgets/look.dart' show PickChip, SolidButton, Tap;
 import '../widgets/media.dart' show DriftImage, LiveDot;
 import 'live_odds.dart';
@@ -149,14 +150,73 @@ class GoalAlerts {
   }
 }
 
-/// Football: matches by day and league, live scores, line-ups, statistics and league tables.
-class SportsScreen extends StatefulWidget {
+/// Sports: football or horse racing, chosen on top; the choice stays while the app is open.
+class SportsScreen extends StatelessWidget {
   const SportsScreen({super.key});
+  static final racing = ValueNotifier<bool>(false);
+
   @override
-  State<SportsScreen> createState() => _SportsScreenState();
+  Widget build(BuildContext context) {
+    final s = context.s;
+    return ValueListenableBuilder(
+      valueListenable: racing,
+      builder: (context, horses, _) {
+        Widget part(bool r, String label, Widget picture) => Expanded(
+              child: Semantics(
+                selected: horses == r,
+                child: Tap(
+                  key: ValueKey(r ? 'sport_races' : 'sport_football'),
+                  label: label,
+                  onTap: () => racing.value = r,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    height: 64,
+                    padding: const EdgeInsetsDirectional.only(start: 14),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(color: horses == r ? (r ? const Color(0xFF17683F) : RxColors.flare) : _card, borderRadius: BorderRadius.circular(18)),
+                    child: Row(children: [
+                      Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: _disp(17, color: horses == r ? Colors.white : _text))),
+                      picture,
+                    ]),
+                  ),
+                ),
+              ),
+            );
+        return Scaffold(
+          backgroundColor: _bg,
+          appBar: AppBar(
+            backgroundColor: _bg,
+            surfaceTintColor: Colors.transparent,
+            foregroundColor: _text,
+            titleSpacing: 16,
+            title: Text(s.t('nav_sport'), style: _disp(22)),
+            actions: const [PointsPill(), SizedBox(width: 14)],
+          ),
+          body: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+              child: Row(children: [
+                part(false, s.t('football'), Padding(padding: const EdgeInsetsDirectional.only(end: 10), child: ClipOval(child: Image.asset('assets/home/football_icon.jpg', width: 44, height: 44, fit: BoxFit.cover)))),
+                const SizedBox(width: 10),
+                part(true, s.t('rc_title'), Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: Align(alignment: Alignment.bottomCenter, widthFactor: 1, child: Image.asset('assets/jockeys/1.webp', width: 58, height: 60, fit: BoxFit.contain, alignment: Alignment.bottomCenter)))),
+              ]),
+            ),
+            Expanded(child: horses ? const RacesBody() : const FootballBody()),
+          ]),
+        );
+      },
+    );
+  }
 }
 
-class _SportsScreenState extends State<SportsScreen> {
+/// Football: matches by day and league, live scores, line-ups, statistics and league tables.
+class FootballBody extends StatefulWidget {
+  const FootballBody({super.key});
+  @override
+  State<FootballBody> createState() => _FootballBodyState();
+}
+
+class _FootballBodyState extends State<FootballBody> {
   Map<String, dynamic>? _d;
   List<Map<String, dynamic>> _live = [];
   DateTime? _dayPick;
@@ -227,17 +287,13 @@ class _SportsScreenState extends State<SportsScreen> {
   Widget build(BuildContext context) {
     final s = context.s;
     if (_d == null) {
-      return Scaffold(
-        backgroundColor: _bg,
-        appBar: AppBar(backgroundColor: _bg, title: Text(s.t('sp_title'), style: _disp(20))),
-        body: Center(
+      return Center(
           child: _failed
               ? Column(mainAxisSize: MainAxisSize.min, children: [
                   Text(s.t('sp_failed'), style: _b(14, color: _muted)),
                   TextButton(onPressed: () => _load(force: true), child: Text(s.t('retry'))),
                 ])
               : const CircularProgressIndicator(color: _blue, strokeWidth: 2),
-        ),
       );
     }
     final all = _all;
@@ -264,22 +320,12 @@ class _SportsScreenState extends State<SportsScreen> {
     }
     final order = groups.keys.toList()..sort((a, b) => ((_league(a)['order'] ?? 999) as num).compareTo((_league(b)['order'] ?? 999) as num));
 
-    return Scaffold(
-      backgroundColor: _bg,
-      appBar: AppBar(
-        backgroundColor: _bg,
-        surfaceTintColor: Colors.transparent,
-        foregroundColor: _text,
-        titleSpacing: 16,
-        title: Text(s.t('football'), style: _disp(22)),
-        actions: const [PointsPill(), SizedBox(width: 14)],
-      ),
-      body: RefreshIndicator(
+    return RefreshIndicator(
         color: _blue,
         backgroundColor: _card,
         onRefresh: () => _load(force: true),
-        child: ListView(padding: const EdgeInsets.only(top: 10, bottom: 120), children: [
-          const RacesEntry(),
+        child: ListView(padding: const EdgeInsets.only(top: 4, bottom: 120), children: [
+          const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: TotvLiveCard(screen: true)),
           SizedBox(
             height: 38,
             child: ListView.separated(
@@ -339,7 +385,6 @@ class _SportsScreenState extends State<SportsScreen> {
             const SizedBox(height: RxSpace.m),
           ],
         ]),
-      ),
     );
   }
 

@@ -98,6 +98,7 @@ function rpcChannelSave(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   cvWrite(nk, 'meta', out);
   if (id && id !== cur.id) nk.storageDelete([{ collection: CV_COLLECTION, key: 'upload', userId: RX.SYSTEM_USER }]);
   if (cur.id && cur.id !== id) cvDrop(nk, cur.id, cur.parts);
+  if (cur.url && cur.url !== url) cbDropUrl(ctx, nk, logger, cur.url);
   adAudit(nk, ctx, 'content', { note: 'channel video ' + (out.on ? 'on' : 'off') + (title ? ': ' + title : '') });
   return JSON.stringify(out);
 }

@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
 
 import '../core/app_state.dart';
 import '../core/i18n.dart';
@@ -12,6 +11,7 @@ import '../core/remote.dart';
 import '../core/theme.dart';
 import 'channel_video.dart';
 import 'common.dart';
+import 'live_video.dart';
 import 'media.dart';
 
 /// The TOTV Live channel on the home page. It shows and hides by itself, the same way it does
@@ -19,7 +19,10 @@ import 'media.dart';
 /// poster, the same switch the TOTV admin app uses) and the stream address. Nothing about it is
 /// built into the app, so the channel can move or be switched off without a new version.
 class TotvLiveCard extends StatefulWidget {
-  const TotvLiveCard({super.key});
+  const TotvLiveCard({super.key, this.screen = false});
+
+  /// The picture plays in its place, and nothing shows while the channel is off.
+  final bool screen;
   @override
   State<TotvLiveCard> createState() => _TotvLiveCardState();
 }
@@ -29,7 +32,6 @@ class _TotvLiveCardState extends State<TotvLiveCard> with WidgetsBindingObserver
   Timer? _t;
 
   Map<String, dynamic> get _cfg => RemoteConfig.live;
-  String get _url => '${_cfg['url'] ?? ''}'.trim();
 
   @override
   void initState() {
@@ -55,7 +57,7 @@ class _TotvLiveCardState extends State<TotvLiveCard> with WidgetsBindingObserver
     Future.microtask(() {
       if (mounted) ChannelVideo.instance.refresh(AppScope.read(context));
     });
-    if (_cfg['show'] != true || !_url.startsWith('https://')) {
+    if (_cfg['show'] != true || !LiveVideo.can) {
       if (mounted && _state != null) setState(() => _state = null);
       return;
     }
@@ -81,6 +83,20 @@ class _TotvLiveCardState extends State<TotvLiveCard> with WidgetsBindingObserver
     final st = _state;
     final name = '${_cfg['name'] ?? 'TOTV Live'}';
     final live = st != null && st['visible'] == true && st['on_air'] == true;
+    if (widget.screen) {
+      if (!live) return const SizedBox.shrink();
+      final title = '${st['title'] ?? ''}'.trim();
+      final poster = '${st['poster'] ?? _cfg['poster'] ?? ''}'.trim();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: LiveScreen(
+          name: name,
+          title: title,
+          poster: poster.startsWith('http') ? NetImage(poster) : null,
+          onFull: () => Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => TotvLivePlayer(title: title.isEmpty ? name : title))),
+        ),
+      );
+    }
     // nothing on air: the channel plays its own video
     if (!live) {
       return ListenableBuilder(
@@ -109,7 +125,7 @@ class _TotvLiveCardState extends State<TotvLiveCard> with WidgetsBindingObserver
             return;
           }
           HapticFeedback.selectionClick();
-          Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => TotvLivePlayer(url: _url, title: title.isEmpty ? name : title)));
+          Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => TotvLivePlayer(title: title.isEmpty ? name : title)));
         },
         child: Container(
           height: 150,
@@ -160,70 +176,24 @@ class _TotvLiveCardState extends State<TotvLiveCard> with WidgetsBindingObserver
   }
 }
 
-/// Full-screen player for the channel (HLS). Reconnects by itself when the network drops.
+/// Full-screen player for the channel.
 class TotvLivePlayer extends StatefulWidget {
-  const TotvLivePlayer({super.key, required this.url, required this.title});
-  final String url;
+  const TotvLivePlayer({super.key, required this.title});
   final String title;
   @override
   State<TotvLivePlayer> createState() => _TotvLivePlayerState();
 }
 
 class _TotvLivePlayerState extends State<TotvLivePlayer> {
-  VideoPlayerController? _c;
-  bool _failed = false;
   bool _controls = true;
   Timer? _hide;
-  Timer? _watch;
-  Duration _lastPos = Duration.zero;
-  int _stuck = 0;
 
   @override
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight, DeviceOrientation.portraitUp]);
-    _open();
-    _watch = Timer.periodic(const Duration(seconds: 4), (_) => _check());
-  }
-
-  Future<void> _open() async {
-    final old = _c;
-    final c = VideoPlayerController.networkUrl(Uri.parse(widget.url), formatHint: VideoFormat.hls);
-    _c = c;
-    if (mounted) setState(() => _failed = false);
-    await old?.dispose();
-    try {
-      await c.initialize();
-      await c.play();
-      _stuck = 0;
-      _hideSoon();
-    } catch (_) {
-      if (mounted && ChannelVideo.instance.ready) {
-        // the broadcast does not answer: the channel's own video instead of a black screen
-        unawaited(Navigator.of(context).pushReplacement(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const ChannelVideoPage())));
-        return;
-      }
-      if (mounted) setState(() => _failed = true);
-    }
-    if (mounted) setState(() {});
-  }
-
-  // a live stream that stops moving for ~12 seconds is reopened (silently)
-  void _check() {
-    final c = _c;
-    if (c == null || !c.value.isInitialized) return;
-    final p = c.value.position;
-    if (c.value.hasError) {
-      _open();
-      return;
-    }
-    if (p == _lastPos && c.value.isPlaying) {
-      if (++_stuck >= 3) _open();
-    } else {
-      _stuck = 0;
-    }
-    _lastPos = p;
+    _hideSoon();
   }
 
   void _hideSoon() {
@@ -236,61 +206,52 @@ class _TotvLivePlayerState extends State<TotvLivePlayer> {
   @override
   void dispose() {
     _hide?.cancel();
-    _watch?.cancel();
-    _c?.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final c = _c;
-    final ready = c != null && c.value.isInitialized;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          setState(() => _controls = !_controls);
-          if (_controls) _hideSoon();
-        },
-        child: Stack(fit: StackFit.expand, children: [
-          Center(
-            child: ready
-                ? AspectRatio(aspectRatio: c.value.aspectRatio == 0 ? 16 / 9 : c.value.aspectRatio, child: VideoPlayer(c))
-                : _failed
-                    ? Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(context.s.t('live_off'), style: RxTextDark.body(15)),
-                        const SizedBox(height: 12),
-                        TextButton(onPressed: _open, child: Text(context.s.t('retry'))),
-                      ])
-                    : const CircularProgressIndicator(color: Color(0xFFFF2D46), strokeWidth: 2),
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(fit: StackFit.expand, children: [
+          LiveVideo(
+            onDead: () {
+              // the broadcast does not answer: the channel's own video instead of a black screen
+              if (mounted && ChannelVideo.instance.ready) {
+                Navigator.of(context).pushReplacement(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const ChannelVideoPage()));
+              }
+            },
           ),
-          if (ready && c.value.isBuffering) const Center(child: CircularProgressIndicator(color: Colors.white54, strokeWidth: 2)),
-          AnimatedOpacity(
-            opacity: _controls ? 1 : 0,
-            duration: const Duration(milliseconds: 200),
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28)),
-                  const SizedBox(width: 4),
-                  const Padding(padding: EdgeInsets.only(top: 14), child: LiveDot(size: 8)),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 9),
-                      child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(15, weight: FontWeight.w800)),
-                    ),
+          GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () {
+              setState(() => _controls = !_controls);
+              if (_controls) _hideSoon();
+            },
+          ),
+          Align(
+            alignment: Alignment.topCenter,
+            child: IgnorePointer(
+              ignoring: !_controls,
+              child: AnimatedOpacity(
+                opacity: _controls ? 1 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(children: [
+                      IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28)),
+                      const SizedBox(width: 4),
+                      const LiveDot(size: 8),
+                      const SizedBox(width: 6),
+                      Expanded(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(15, weight: FontWeight.w800))),
+                    ]),
                   ),
-                ]),
+                ),
               ),
             ),
           ),
         ]),
-      ),
-    );
-  }
+      );
 }

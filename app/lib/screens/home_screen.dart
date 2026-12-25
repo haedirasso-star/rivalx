@@ -21,7 +21,7 @@ import 'search_screen.dart';
 const ballIcon = 'assets/home/football_icon.jpg';
 const ballArt = 'assets/home/football_background.jpg';
 
-/// Home: football and our own games first (stories, the big picture, one-tap replay, a card
+/// Home: football and our own games first (a race about to start, the big picture, one-tap replay, a card
 /// per game with its video or art), then matches being played, open challenges and the
 /// challenges held in other games.
 class HomeScreen extends StatefulWidget {
@@ -94,14 +94,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) _load();
   }
 
-  void _story(GameInfo g) {
-    final ar = context.s.isAr;
-    StoryViewer.open(
-      context,
-      StoryViewer(title: g.name(ar), icon: g.icon, items: storyItems(g, ar), actionLabel: context.s.t('play_now'), onAction: () => _push(GameScreen(gameId: g.id))),
-    );
-  }
-
   Future<void> _replay(LastGame l) async {
     final g = AppScope.read(context).game(l.game);
     if (g == null || _replaying) return;
@@ -142,15 +134,8 @@ class _HomeScreenState extends State<HomeScreen> {
             backgroundColor: RxColors.surface,
             onRefresh: () => Future.wait([_load(), _matches.load()]),
             child: ListView(padding: const EdgeInsets.fromLTRB(0, 14, 0, 120), children: [
-              // football and our games, a story each
-              Padding(
-                padding: pad,
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: Reveal(index: 0, child: _Story(label: s.t('football'), image: Image.asset(ballIcon, fit: BoxFit.cover), onTap: () => widget.onNavigate(2)))),
-                  for (final (i, g) in own.indexed) Expanded(child: Reveal(index: i + 1, child: _Story(label: g.name(ar), image: NetImage(g.icon), onTap: () => _story(g)))),
-                ]),
-              ),
-              const SizedBox(height: 16),
+              // a race about to start comes first of all
+              const RacesSoon(),
               Reveal(index: n++, child: _Hero(matches: _matches, banners: app.banners, onGame: (id) => _push(GameScreen(gameId: id)), onSports: () => widget.onNavigate(2))),
               const SizedBox(height: 14),
 
@@ -343,36 +328,6 @@ class _Header extends StatelessWidget {
       ]),
     );
   }
-}
-
-class _Story extends StatelessWidget {
-  const _Story({required this.label, required this.image, required this.onTap});
-  final String label;
-  final Widget image;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => Tap(
-        label: label,
-        onTap: onTap,
-        child: Column(children: [
-          Container(
-            width: 64,
-            height: 64,
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFFFFC24A), Color(0xFFF4511E)]),
-            ),
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(color: RxColors.ink, borderRadius: BorderRadius.circular(19)),
-              child: ClipRRect(borderRadius: BorderRadius.circular(16), child: SizedBox.expand(child: image)),
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(12.5, weight: FontWeight.w700)),
-        ]),
-      );
 }
 
 class _Shortcut extends StatelessWidget {

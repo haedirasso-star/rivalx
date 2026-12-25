@@ -254,7 +254,7 @@ class _NavBar extends StatelessWidget {
           child: Row(children: [
             tab(0, s.t('nav_home'), Icons.home_rounded, Icons.home_outlined),
             tab(1, s.t('arena_title'), Icons.local_fire_department_rounded, Icons.local_fire_department_outlined),
-            tab(2, s.t('football'), Icons.sports_soccer_rounded, Icons.sports_soccer_outlined),
+            tab(2, s.t('nav_sport'), Icons.sports_soccer_rounded, Icons.sports_soccer_outlined),
             tab(3, s.t('bets_title'), Icons.receipt_long_rounded, Icons.receipt_long_outlined),
             tab(4, s.t('nav_wallet'), Icons.account_balance_wallet_rounded, Icons.account_balance_wallet_outlined),
           ]),

@@ -42,4 +42,9 @@ exec "$NAKAMA" --config "$DATA/rivalx.yml" \
   --runtime.env "ODDS_API_KEY=${ODDS_API_KEY:-}" \
   --runtime.env "RESEND_API_KEY=${RESEND_API_KEY:-}" \
   --runtime.env "EMAIL_FROM=${EMAIL_FROM:-}" \
-  --runtime.env "FIREBASE_SERVICE_ACCOUNT=${FIREBASE_SERVICE_ACCOUNT:-}"
+  --runtime.env "FIREBASE_SERVICE_ACCOUNT=${FIREBASE_SERVICE_ACCOUNT:-}" \
+  --runtime.env "R2_ACCOUNT_ID=${R2_ACCOUNT_ID:-}" \
+  --runtime.env "R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID:-}" \
+  --runtime.env "R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY:-}" \
+  --runtime.env "R2_BUCKET=${R2_BUCKET:-}" \
+  --runtime.env "R2_PUBLIC_URL=${R2_PUBLIC_URL:-}"

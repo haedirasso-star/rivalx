@@ -20,6 +20,7 @@ import 'package:rivalx/discs/table_view.dart';
 import 'package:rivalx/domino/controller.dart';
 import 'package:rivalx/domino/table_screen.dart';
 import 'package:rivalx/widgets/arena_news.dart';
+import 'package:rivalx/widgets/live_video.dart';
 import 'package:rivalx/widgets/common.dart' show RxButton;
 import 'package:rivalx/widgets/match_end.dart';
 import 'package:rivalx/widgets/rematch.dart';
@@ -210,6 +211,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
     case 'races_home':
       return {
         'races': [
+          if (_soon) {'id': 'r9', 'no': 5, 'land': 'fr', 'name': 'Prix du Gard', 'track': 'Vincennes', 'kind': 'trot', 'dist': 2100, 'ts': _now ~/ 1000 + 520, 'st': 'open', 'places': 3, 'runners': _horses},
           {'id': 'r0', 'no': 1, 'land': 'fr', 'name': 'Prix de Paris', 'track': 'Vincennes', 'kind': 'trot', 'dist': 4150, 'ts': _now ~/ 1000 - 7200, 'st': 'done', 'places': 3, 'order': [4, 1, 7], 'runners': _horses},
           {'id': 'r1', 'no': 4, 'land': 'fr', 'px': 'PMU 08:21', 'name': "Prix d'Amérique", 'track': 'Vincennes', 'kind': 'trot', 'surf': 'cinder', 'rope': 'left', 'purse': 75000, 'markets': [for (final b in RaceBet.all) b.id], 'dist': 2700, 'ts': _now ~/ 1000 + 5400, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
           {'id': 'r2', 'no': 2, 'land': 'fr', 'name': 'Grand Prix de Pau', 'track': 'Pau', 'kind': 'jump', 'dist': 5300, 'ts': _now ~/ 1000 + 9000, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
@@ -304,6 +306,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
   return {};
 }
 
+var _soon = false; // a race about to start
 final _slip = <String, dynamic>{
   'id': 's1', 'no': '98181559021', 'call': 'k0', 'mine': true, 'rname': 'Prix de Paris', 'track': 'Vincennes', 'ts': _now ~/ 1000 - 7200, 'n': 4, 'h': 'Dame Blanche', 'j': 'E. Raffin',
   'kind': 'top3', 'yes': true, 'price': 2.0, 'asked': 500, 'points': 500, 'pays': 950, 'got': 950, 'rivals': ['Ali_Star', 'Noor'], 'status': 'won', 'score': '4 · 1 · 7', 'rno': 8, 'arr': [for (final n in [4, 1, 7, 3, 2, 5, 8]) {'n': n, 'h': _horses.firstWhere((h) => h['n'] == n)['h'], 'j': _horses.firstWhere((h) => h['n'] == n)['j']}], 'at': _now - 9000000,
@@ -400,17 +403,22 @@ void main() {
       ],
     });
     await t.pumpWidget(const SizedBox());
+    _soon = true;
+    await page(const Shell(), 'home_race');
+    _soon = false;
+    await t.pumpWidget(const SizedBox());
     await page(const Shell(), 'home_live');
     await run(t, 5600);
     await shoot(t, 'home_next');
     await t.drag(find.byType(ListView).first, const Offset(0, -330));
     await run(t, 900);
     await shoot(t, 'home_channel');
-    await t.tap(find.text('كرة القدم').last);
+    await t.tap(find.text('الرياضة').last);
     await run(t, 600);
     await shoot(t, 'football');
-    await t.pumpWidget(const SizedBox());
-    await page(const RacesScreen(), 'races');
+    await t.tap(find.byKey(const ValueKey('sport_races')));
+    await run(t, 700);
+    await shoot(t, 'races');
     await t.tap(find.text("Prix d'Amérique"));
     await run(t, 700);
     await shoot(t, 'race');
@@ -438,7 +446,9 @@ void main() {
     await shoot(t, 'race_combo_pick');
     Navigator.of(t.element(find.byType(RaceSheet))).pop();
     await t.pumpWidget(const SizedBox());
-    await page(const RacesScreen(), 'races');
+    await page(const SportsScreen(), 'races');
+    await t.scrollUntilVisible(find.text("Prix d'Amérique"), 120, scrollable: find.byType(Scrollable).last);
+    await run(t, 200);
     await t.tap(find.text("Prix d'Amérique"));
     await run(t, 700);
     await to('rc_win_1', -60);
@@ -456,6 +466,7 @@ void main() {
     await run(t, 900);
     await shoot(t, 'slip_took');
     await t.pumpWidget(const SizedBox());
+    await page(Scaffold(body: ListView(padding: const EdgeInsets.all(16), children: [LiveScreen(name: 'TOTV Live', title: 'سباقات فينسين', poster: null, onFull: () {})])), 'live_screen');
     await page(SlipScreen(slip: _slip), 'slip_won');
     await page(SlipScreen(slip: {'id': '9', 'h': 'Dame Blanche', 'a': 'Prix de Paris', 'track': 'Vincennes', 'j': 'E. Raffin', 'rno': 8, 'market': 'race_win', 'pick': '4', 'points': 184, 'price': 1.5, 'pays': 276, 'status': 'won', 'score': '4 · 1 · 7', 'arr': _slip['arr'], 'ts': _now ~/ 1000 - 7200, 'at': _now - 7260000}), 'slip_race');
     await page(SlipScreen(slip: const {'id': '2', 'h': 'إنتر', 'a': 'لاتسيو', 'market': 'total', 'pick': 'Over 2.5', 'points': 300, 'price': 1.849, 'pays': 554, 'status': 'won', 'score': '1 - 2', 'ts': 1797969600, 'at': 1797960000000}), 'slip_football');
@@ -515,20 +526,20 @@ void main() {
     await run(t, 300);
     await shoot(t, 'predictions_week');
     await t.pumpWidget(const SizedBox());
-    RxColors.dark = false;
-    await page(const Shell(), 'white_home');
-    await t.pumpWidget(const SizedBox());
-    await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'white_match');
-    await t.pumpWidget(const SizedBox());
-    await page(const Scaffold(body: ProfileScreen()), 'white_account');
-    await t.pumpWidget(const SizedBox());
-    await page(const GameScreen(gameId: 'domino'), 'white_game');
-    await t.pumpWidget(const SizedBox());
-    await page(const Scaffold(body: WalletScreen()), 'white_wallet');
-    await t.pumpWidget(const SizedBox());
-    await page(const ArenaScreen(), 'white_arena');
-    await t.pumpWidget(const SizedBox());
     RxColors.dark = true;
+    await page(const Shell(), 'black_home');
+    await t.pumpWidget(const SizedBox());
+    await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'black_match');
+    await t.pumpWidget(const SizedBox());
+    await page(const Scaffold(body: ProfileScreen()), 'black_account');
+    await t.pumpWidget(const SizedBox());
+    await page(const GameScreen(gameId: 'domino'), 'black_game');
+    await t.pumpWidget(const SizedBox());
+    await page(const Scaffold(body: WalletScreen()), 'black_wallet');
+    await t.pumpWidget(const SizedBox());
+    await page(const ArenaScreen(), 'black_arena');
+    await t.pumpWidget(const SizedBox());
+    RxColors.dark = false;
     // lost connections, leaving, sound: the same on every table
     {
       final app = AppState()
@@ -584,6 +595,7 @@ void main() {
     await shoot(t, 'bets_sport');
     await t.pumpWidget(const SizedBox());
     // the switch in the account page changes the whole app at once
+    RxColors.dark = true;
     await t.pumpWidget(AppScope(
       state: AppState()
         ..lang = 'ar'
@@ -601,7 +613,7 @@ void main() {
     expect(RxColors.dark, isFalse);
     await shoot(t, 'night_off');
     await t.pumpWidget(const SizedBox());
-    RxColors.dark = true;
+    RxColors.dark = false;
     await t.pumpWidget(const SizedBox());
     for (final id in ['domino', 'discs3', 'tawla', 'cards51', 'cs2']) {
       await page(GameScreen(key: ValueKey(id), gameId: id), 'game_$id');

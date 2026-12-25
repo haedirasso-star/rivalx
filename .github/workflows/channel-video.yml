@@ -1,0 +1,31 @@
+# Long channel videos in three qualities. The dashboard sends the file to the Cloudflare R2 bucket;
+# every few minutes this asks the server for a new one, makes 1080p, 720p and 480p, and the app
+# shows it. One repository secret: R2_SECRET_ACCESS_KEY, the same value as in Render.
+name: Channel video (three qualities)
+on:
+  schedule:
+    - cron: '3-59/5 * * * *'
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/channel-video.yml, 'tool/channel_*']
+permissions:
+  contents: read
+concurrency:
+  group: channel-video-${{ github.event_name == 'push' && github.sha || 'work' }}
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 230
+    steps:
+      - uses: actions/checkout@v4
+      - name: Try the converter on a made-up clip
+        if: github.event_name == 'push'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          ffmpeg -v error -f lavfi -i testsrc2=s=1920x1080:r=30:d=8 -f lavfi -i sine=d=8 -c:v libx264 -preset ultrafast -c:a aac test.mp4
+          bash tool/channel_video.sh test.mp4 out
+      - name: A new video, if there is one
+        if: github.event_name != 'push'
+        env:
+          KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python3 tool/channel_job.py

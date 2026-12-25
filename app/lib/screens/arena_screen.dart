@@ -4,7 +4,7 @@ import '../core/app_state.dart';
 import '../core/firebase.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
-import '../sports/sports_screen.dart' show CallCard, Calls, NewCallScreen;
+import '../sports/sports_screen.dart' show CallCard, Calls, HorseCall, NewCallScreen;
 import '../widgets/challenge_form.dart';
 import '../widgets/common.dart';
 import '../widgets/look.dart';
@@ -88,7 +88,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
     final s = context.s;
     final games = AppScope.of(context).games;
     final body = ListenableBuilder(listenable: Calls.instance, builder: (context, _) {
-    final calls = _game == null || _game == 'race' ? [...?Calls.instance.open?.where((c) => _filter == 'open' || c.mine)] : const [];
+    final calls = _game == null || _game == 'race' ? [...?Calls.instance.open?.where((c) => _filter == 'open' || c.mine)] : const <HorseCall>[];
     final items = _game == 'race' ? const <Map<String, dynamic>>[] : _items;
     return RefreshIndicator(
       color: RxColors.flare,
@@ -150,7 +150,6 @@ class _ArenaScreenState extends State<ArenaScreen> {
         ),
         const SizedBox(height: 16),
         if (Calls.instance.push) const _AlertsCard(),
-        for (final c in calls) CallCard(key: ValueKey('call_${c.id}'), call: c, onChanged: _load),
         if (_loading && items.isEmpty && calls.isEmpty)
           const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: RxColors.flare, strokeWidth: 2)))
         else if (items.isEmpty && calls.isEmpty)
@@ -166,18 +165,26 @@ class _ArenaScreenState extends State<ArenaScreen> {
             ]),
           )
         else
-          for (final c in items)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: ChallengeTile(
-                challenge: c,
-                onTap: () => _open(c),
-                onAccept: () async {
-                  await acceptChallenge(context, c);
-                  if (mounted) _load();
-                },
+          // horse calls and games together, the newest first
+          for (final x in <(num, Widget)>[
+            for (final c in calls) (c.j['at'] as num? ?? 0, CallCard(key: ValueKey('call_${c.id}'), call: c, onChanged: _load)),
+            for (final c in items)
+              (
+                c['createdAt'] as num? ?? 0,
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: ChallengeTile(
+                    challenge: c,
+                    onTap: () => _open(c),
+                    onAccept: () async {
+                      await acceptChallenge(context, c);
+                      if (mounted) _load();
+                    },
+                  ),
+                ),
               ),
-            ),
+          ]..sort((a, b) => b.$1.compareTo(a.$1)))
+            x.$2,
       ]),
     );
     });

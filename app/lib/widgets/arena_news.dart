@@ -7,7 +7,6 @@ import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../sports/sports_screen.dart' show callSays;
 import 'common.dart';
-import 'look.dart';
 
 /// News of the arena on top of whatever page is open: someone put up a horse call or wants a
 /// game. A new one takes the place of the one before; a game table is never disturbed.

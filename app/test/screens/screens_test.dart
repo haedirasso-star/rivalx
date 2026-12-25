@@ -220,8 +220,8 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
         'points': 1850,
         'min': 10,
         'calls': [
-          {'id': 'k1', 'name': 'Ali_Star', 'isMine': false, 'race': 'r1', 'rname': "Prix d'Amérique", 'track': 'Vincennes', 'ts': _now ~/ 1000 + 5400, 'n': 3, 'h': _horses[2]['h'], 'j': _horses[2]['j'], 'kind': 'top3', 'yes': true, 'price': 2, 'pts': 500, 'left': 300, 'cover': 300},
-          {'id': 'k2', 'name': 'haedir', 'isMine': true, 'race': 'r1', 'rname': "Prix d'Amérique", 'track': 'Vincennes', 'ts': _now ~/ 1000 + 5400, 'n': 1, 'h': _horses[0]['h'], 'j': _horses[0]['j'], 'kind': 'win', 'yes': false, 'price': 1.5, 'pts': 200, 'left': 200, 'cover': 100},
+          {'id': 'k1', 'name': 'Ali_Star', 'isMine': false, 'race': 'r1', 'rname': "Prix d'Amérique", 'track': 'Vincennes', 'ts': _now ~/ 1000 + 5400, 'n': 3, 'h': _horses[2]['h'], 'j': _horses[2]['j'], 'kind': 'top3', 'yes': true, 'price': 2, 'pts': 500, 'left': 300, 'cover': 300, 'at': _now + 1000},
+          {'id': 'k2', 'name': 'haedir', 'isMine': true, 'race': 'r1', 'rname': "Prix d'Amérique", 'track': 'Vincennes', 'ts': _now ~/ 1000 + 5400, 'n': 1, 'h': _horses[0]['h'], 'j': _horses[0]['j'], 'kind': 'win', 'yes': false, 'price': 1.5, 'pts': 200, 'left': 200, 'cover': 100, 'at': _now - 1000},
         ],
         'slips': [_slip],
       };
@@ -612,6 +612,8 @@ void main() {
     await shoot(t, 'rules');
     await t.pumpWidget(const SizedBox());
     await page(const ArenaScreen(), 'arena');
+    await t.drag(find.byType(ListView).first, const Offset(0, -330));
+    await run(t, 700);
     await t.tap(find.text('اقبل').first);
     await run(t, 600);
     await shoot(t, 'request');

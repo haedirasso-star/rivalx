@@ -20,6 +20,7 @@ import 'package:rivalx/discs/table_view.dart';
 import 'package:rivalx/domino/controller.dart';
 import 'package:rivalx/domino/table_screen.dart';
 import 'package:rivalx/widgets/arena_news.dart';
+import 'package:rivalx/widgets/live_video.dart';
 import 'package:rivalx/widgets/common.dart' show RxButton;
 import 'package:rivalx/widgets/match_end.dart';
 import 'package:rivalx/widgets/rematch.dart';
@@ -406,11 +407,12 @@ void main() {
     await t.drag(find.byType(ListView).first, const Offset(0, -330));
     await run(t, 900);
     await shoot(t, 'home_channel');
-    await t.tap(find.text('كرة القدم').last);
+    await t.tap(find.text('الرياضة').last);
     await run(t, 600);
     await shoot(t, 'football');
-    await t.pumpWidget(const SizedBox());
-    await page(const RacesScreen(), 'races');
+    await t.tap(find.byKey(const ValueKey('sport_races')));
+    await run(t, 700);
+    await shoot(t, 'races');
     await t.tap(find.text("Prix d'Amérique"));
     await run(t, 700);
     await shoot(t, 'race');
@@ -438,7 +440,9 @@ void main() {
     await shoot(t, 'race_combo_pick');
     Navigator.of(t.element(find.byType(RaceSheet))).pop();
     await t.pumpWidget(const SizedBox());
-    await page(const RacesScreen(), 'races');
+    await page(const SportsScreen(), 'races');
+    await t.scrollUntilVisible(find.text("Prix d'Amérique"), 120, scrollable: find.byType(Scrollable).last);
+    await run(t, 200);
     await t.tap(find.text("Prix d'Amérique"));
     await run(t, 700);
     await to('rc_win_1', -60);
@@ -456,6 +460,7 @@ void main() {
     await run(t, 900);
     await shoot(t, 'slip_took');
     await t.pumpWidget(const SizedBox());
+    await page(Scaffold(body: ListView(padding: const EdgeInsets.all(16), children: [LiveScreen(name: 'TOTV Live', title: 'سباقات فينسين', poster: null, onFull: () {})])), 'live_screen');
     await page(SlipScreen(slip: _slip), 'slip_won');
     await page(SlipScreen(slip: {'id': '9', 'h': 'Dame Blanche', 'a': 'Prix de Paris', 'track': 'Vincennes', 'j': 'E. Raffin', 'rno': 8, 'market': 'race_win', 'pick': '4', 'points': 184, 'price': 1.5, 'pays': 276, 'status': 'won', 'score': '4 · 1 · 7', 'arr': _slip['arr'], 'ts': _now ~/ 1000 - 7200, 'at': _now - 7260000}), 'slip_race');
     await page(SlipScreen(slip: const {'id': '2', 'h': 'إنتر', 'a': 'لاتسيو', 'market': 'total', 'pick': 'Over 2.5', 'points': 300, 'price': 1.849, 'pays': 554, 'status': 'won', 'score': '1 - 2', 'ts': 1797969600, 'at': 1797960000000}), 'slip_football');
@@ -515,20 +520,20 @@ void main() {
     await run(t, 300);
     await shoot(t, 'predictions_week');
     await t.pumpWidget(const SizedBox());
-    RxColors.dark = false;
-    await page(const Shell(), 'white_home');
-    await t.pumpWidget(const SizedBox());
-    await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'white_match');
-    await t.pumpWidget(const SizedBox());
-    await page(const Scaffold(body: ProfileScreen()), 'white_account');
-    await t.pumpWidget(const SizedBox());
-    await page(const GameScreen(gameId: 'domino'), 'white_game');
-    await t.pumpWidget(const SizedBox());
-    await page(const Scaffold(body: WalletScreen()), 'white_wallet');
-    await t.pumpWidget(const SizedBox());
-    await page(const ArenaScreen(), 'white_arena');
-    await t.pumpWidget(const SizedBox());
     RxColors.dark = true;
+    await page(const Shell(), 'black_home');
+    await t.pumpWidget(const SizedBox());
+    await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'black_match');
+    await t.pumpWidget(const SizedBox());
+    await page(const Scaffold(body: ProfileScreen()), 'black_account');
+    await t.pumpWidget(const SizedBox());
+    await page(const GameScreen(gameId: 'domino'), 'black_game');
+    await t.pumpWidget(const SizedBox());
+    await page(const Scaffold(body: WalletScreen()), 'black_wallet');
+    await t.pumpWidget(const SizedBox());
+    await page(const ArenaScreen(), 'black_arena');
+    await t.pumpWidget(const SizedBox());
+    RxColors.dark = false;
     // lost connections, leaving, sound: the same on every table
     {
       final app = AppState()
@@ -584,6 +589,7 @@ void main() {
     await shoot(t, 'bets_sport');
     await t.pumpWidget(const SizedBox());
     // the switch in the account page changes the whole app at once
+    RxColors.dark = true;
     await t.pumpWidget(AppScope(
       state: AppState()
         ..lang = 'ar'
@@ -601,7 +607,7 @@ void main() {
     expect(RxColors.dark, isFalse);
     await shoot(t, 'night_off');
     await t.pumpWidget(const SizedBox());
-    RxColors.dark = true;
+    RxColors.dark = false;
     await t.pumpWidget(const SizedBox());
     for (final id in ['domino', 'discs3', 'tawla', 'cards51', 'cs2']) {
       await page(GameScreen(key: ValueKey(id), gameId: id), 'game_$id');

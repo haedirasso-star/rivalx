@@ -26,7 +26,7 @@ class AppState extends ChangeNotifier {
   String lang = 'ar';
   bool ready = false;
 
-  /// Black is the app's look; the player can switch to white in the account page.
+  /// White is the app's look; the player can switch to black in the account page.
   bool get night => RxColors.dark;
   Future<void> setNight(bool on) async {
     RxColors.dark = on;
@@ -92,7 +92,7 @@ class AppState extends ChangeNotifier {
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     lang = _prefs!.getString('lang') ?? 'ar';
-    RxColors.dark = _prefs!.getBool('night') ?? true;
+    RxColors.dark = _prefs!.getBool('night') ?? false;
     arenaAlerts = _prefs!.getBool('arena_alerts') ?? true;
     // The server address comes from the online settings (no new app needed when it moves);
     // the address built into the app is only the fallback.

@@ -146,7 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Padding(
                 padding: pad,
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: Reveal(index: 0, child: _Story(label: s.t('football'), image: Image.asset(ballIcon, fit: BoxFit.cover), onTap: () => widget.onNavigate(2)))),
+                  Expanded(child: Reveal(index: 0, child: _Story(label: s.t('nav_sport'), image: Image.asset(ballIcon, fit: BoxFit.cover), onTap: () => widget.onNavigate(2)))),
                   for (final (i, g) in own.indexed) Expanded(child: Reveal(index: i + 1, child: _Story(label: g.name(ar), image: NetImage(g.icon), onTap: () => _story(g)))),
                 ]),
               ),

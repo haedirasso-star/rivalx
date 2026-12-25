@@ -43,6 +43,7 @@ flutter:
     - assets/pay/
     - assets/discs/
     - assets/home/
+    - assets/jockeys/
   fonts:
     - family: Anton
       fonts:

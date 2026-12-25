@@ -21,10 +21,10 @@ class RxDark {
   static const goldGradient = RxColors.goldGradient;
 }
 
-/// RivalX design tokens. The app is black; the player can switch to white in the account page,
+/// RivalX design tokens. The app is white; the player can switch to black in the account page,
 /// and every colour here follows that choice.
 class RxColors {
-  static bool dark = true;
+  static bool dark = false;
 
   static Color get ink => dark ? RxDark.ink : const Color(0xFFF2F3F6);
   static Color get surface => dark ? RxDark.surface : const Color(0xFFFFFFFF);

@@ -6,7 +6,11 @@ const _raceInk = Color(0xFF10261B);
 const _raceGold = Color(0xFFE8C468);
 
 /// The number cloths, a colour per number so a horse is found at a glance.
-const _cloths = [Color(0xFFD7263D), Color(0xFFF4F4F4), Color(0xFF1F6FEB), Color(0xFFF2C230), Color(0xFF1E8E4E), Color(0xFF22262B), Color(0xFFF07F23), Color(0xFFE98BB4), Color(0xFF2FB6C4), Color(0xFF7A3FB5)];
+const _cloths = [
+  Color(0xFFD7261E), Color(0xFFF4F4F4), Color(0xFF1450D8), Color(0xFFF7D417), Color(0xFF12853F), Color(0xFF22262B), //
+  Color(0xFFF26A12), Color(0xFFF08BBE), Color(0xFF1FC3D3), Color(0xFF6A22C4), Color(0xFF7D838A), Color(0xFF93DB1F), //
+  Color(0xFF7E1216), Color(0xFF0E2C78), Color(0xFF8E7B4F), Color(0xFFD62FC4), Color(0xFF7A7420), Color(0xFFF08A63), //
+];
 
 class Race {
   Race(this.j);
@@ -153,6 +157,44 @@ class _Cloth extends StatelessWidget {
   }
 }
 
+/// The jockey in the horse's colours (drawn in Canva), the number on the chest.
+class Jockey extends StatelessWidget {
+  const Jockey(this.n, {super.key, this.size = 62});
+  final int n;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final i = (n - 1) % _cloths.length;
+    return Semantics(
+      label: '$n',
+      child: Container(
+        width: size,
+        height: size * 1.06,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(color: Color.alphaBlend(_cloths[i].withAlpha(RxColors.dark ? 60 : 38), RxColors.surface2), borderRadius: BorderRadius.circular(size * .24)),
+        child: Stack(children: [
+          Positioned(left: size * .02, right: size * .02, bottom: 0, child: Image.asset('assets/jockeys/${i + 1}.webp', fit: BoxFit.fitWidth, filterQuality: FilterQuality.medium)),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: size * .05,
+            child: Center(
+              child: Container(
+                constraints: BoxConstraints(minWidth: size * .33),
+                height: size * .31,
+                padding: EdgeInsets.symmetric(horizontal: size * .06),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(size * .08), border: Border.all(color: const Color(0xFF15181B), width: size * .018)),
+                child: Text('$n', style: _m(size * .25, color: const Color(0xFF15181B), weight: FontWeight.w900).copyWith(height: 1.05)),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
 /// The track: the turf, its rails and the finishing line.
 class _TrackPainter extends CustomPainter {
   const _TrackPainter();
@@ -183,73 +225,14 @@ class _TrackPainter extends CustomPainter {
   bool shouldRepaint(_TrackPainter o) => false;
 }
 
-/// The way in, at the top of the football page: the next race and its clock.
-class RacesEntry extends StatefulWidget {
-  const RacesEntry({super.key});
+/// Horse racing: the channel's screen, then the day's races by course.
+class RacesBody extends StatefulWidget {
+  const RacesBody({super.key});
   @override
-  State<RacesEntry> createState() => _RacesEntryState();
+  State<RacesBody> createState() => _RacesBodyState();
 }
 
-class _RacesEntryState extends State<RacesEntry> {
-  List<Race> _list = const [];
-
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(_load);
-  }
-
-  Future<void> _load() async {
-    if (!mounted) return;
-    try {
-      final l = await _loadRaces(AppScope.read(context));
-      if (mounted) setState(() => _list = l);
-    } catch (_) {}
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.s;
-    final next = _list.where((r) => r.open).firstOrNull;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(RxSpace.l, 0, RxSpace.l, RxSpace.m),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: Material(
-          color: _raceInk,
-          child: InkWell(
-            key: const ValueKey('races_entry'),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RacesScreen())).then((_) => _load()),
-            child: CustomPaint(
-              painter: const _TrackPainter(),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 22, 46, 14),
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(s.t('rc_title'), style: _disp(19, color: Colors.white)),
-                      Text(next == null ? s.t('rc_free') : '${next.place(s)}  ·  ${next.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(13, color: const Color(0xD9FFFFFF))),
-                    ]),
-                  ),
-                  if (next != null) _Countdown(next.at, color: _raceGold),
-                  const Icon(Icons.chevron_right_rounded, color: Colors.white),
-                ]),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class RacesScreen extends StatefulWidget {
-  const RacesScreen({super.key});
-  @override
-  State<RacesScreen> createState() => _RacesScreenState();
-}
-
-class _RacesScreenState extends State<RacesScreen> {
+class _RacesBodyState extends State<RacesBody> {
   List<Race>? _list;
   bool _failed = false;
   DateTime? _pick;
@@ -335,10 +318,10 @@ class _RacesScreenState extends State<RacesScreen> {
                     if (i > 0) const SizedBox(width: 7),
                     Expanded(
                       child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(11)),
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(14)),
                         child: Row(children: [
-                          _Cloth((h['n'] as num).toInt(), size: 25),
+                          Jockey((h['n'] as num).toInt(), size: 44),
                           const Spacer(),
                           if (!r.open) Icon(Icons.lock_rounded, size: 13, color: _muted),
                           const SizedBox(width: 3),
@@ -388,14 +371,12 @@ class _RacesScreenState extends State<RacesScreen> {
     // the course that runs next comes first; one that is over goes last
     int turn(List<Race> l) => l.where((r) => r.open).firstOrNull?.at.millisecondsSinceEpoch ?? 1 << 52;
     final shown = [for (final e in tracks.entries) if (track.isEmpty || e.key == track) e.value]..sort((x, y) => turn(x).compareTo(turn(y)));
-    return Scaffold(
-      backgroundColor: _bg,
-      appBar: AppBar(backgroundColor: _bg, surfaceTintColor: Colors.transparent, title: Text(s.t('rc_title'), style: _disp(21)), actions: const [PointsPill(), SizedBox(width: 14)]),
-      body: RefreshIndicator(
+    return RefreshIndicator(
         color: _blue,
         backgroundColor: RxColors.surface,
         onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 120), children: [
+          const TotvLiveCard(screen: true),
           if (list == null)
             Padding(
               padding: const EdgeInsets.all(40),
@@ -428,7 +409,6 @@ class _RacesScreenState extends State<RacesScreen> {
           const SizedBox(height: 10),
           Text(s.t('pd_note'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
         ]),
-      ),
     );
   }
 }
@@ -642,8 +622,8 @@ class _RaceScreenState extends State<RaceScreen> {
                 opacity: out ? .45 : 1,
                 child: Column(children: [Row(children: [
                   if (order.contains(n)) SizedBox(width: 26, child: Text('${order.indexOf(n) + 1}', style: _s(19, color: _raceGold))),
-                  _Cloth(n),
-                  const SizedBox(width: 10),
+                  Jockey(n, size: 66),
+                  const SizedBox(width: 11),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('${r['h']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15.5, weight: FontWeight.w800)),
@@ -677,6 +657,7 @@ class _RaceScreenState extends State<RaceScreen> {
       appBar: AppBar(backgroundColor: _bg, surfaceTintColor: Colors.transparent, title: Text(race.no > 0 ? '${s.t('sl_race_no')} ${race.no}  ·  ${race.name}' : race.name, style: _disp(19)), actions: const [PointsPill(), SizedBox(width: 14)]),
       bottomNavigationBar: bet == null ? null : _bar(context),
       body: ListView(key: const ValueKey('rc_page'), padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+        const TotvLiveCard(screen: true),
         ClipRRect(
           borderRadius: BorderRadius.circular(18),
           child: CustomPaint(
@@ -868,7 +849,7 @@ class _RaceSheetState extends State<RaceSheet> {
           listenable: _pts,
           builder: (context, _) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
-              if (horses.length == 1) ...[_Cloth(horses.first, size: 46), const SizedBox(width: 12)],
+              if (horses.length == 1) ...[Jockey(horses.first, size: 64), const SizedBox(width: 12)],
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   if (horses.length > 1) Padding(padding: const EdgeInsets.only(bottom: 6), child: Wrap(spacing: 5, children: [for (final n in horses) _Cloth(n, size: 30)])),

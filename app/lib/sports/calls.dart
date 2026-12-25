@@ -147,7 +147,7 @@ class CallCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
           child: Column(children: [
             Row(children: [
-              _Cloth(c.number, size: 48),
+              Jockey(c.number, size: 66),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -261,7 +261,7 @@ class _TakeCallSheetState extends State<TakeCallSheet> {
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            _Cloth(c.number, size: 46),
+            Jockey(c.number, size: 64),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -477,7 +477,7 @@ class _NewCallScreenState extends State<NewCallScreen> {
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(color: _card, borderRadius: BorderRadius.circular(14), border: Border.all(color: _horse == r['n'] ? _blue : Colors.transparent, width: 1.8)),
                     child: Row(children: [
-                      _Cloth((r['n'] as num).toInt(), size: 34),
+                      Jockey((r['n'] as num).toInt(), size: 48),
                       const SizedBox(width: 9),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -686,7 +686,7 @@ class SlipScreen extends StatelessWidget {
                       const SizedBox(height: 16),
                       if (race)
                         Row(children: [
-                          for (final n in horses) Padding(padding: const EdgeInsetsDirectional.only(end: 7), child: _Cloth(n, size: horses.length > 3 ? 32 : 42)),
+                          for (final n in horses) Padding(padding: const EdgeInsetsDirectional.only(end: 7), child: horses.length > 1 ? _Cloth(n, size: 32) : Jockey(n, size: 62)),
                           const SizedBox(width: 5),
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -7,6 +7,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   if (!ctx.env || !ctx.env['RIVALX_LEDGER_KEY']) logger.warn('RIVALX_LEDGER_KEY is not set: money movements are not signed');
   rxEnsureLeaderboards(nk, logger);
   lvEnsureBoards(nk, logger);
+  rcSeed(nk);
 
   initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
   initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);
@@ -109,6 +110,11 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('odds_live', rpcOddsLive);
   initializer.registerRpc('feed_get', rpcFeedGet);
   initializer.registerRpc('pred_place', rpcPredPlace);
+  initializer.registerRpc('races_home', rpcRacesHome);
+  initializer.registerRpc('race_place', rpcRacePlace);
+  initializer.registerRpc('admin_races', rpcAdminRaces);
+  initializer.registerRpc('admin_race_save', rpcAdminRaceSave);
+  initializer.registerRpc('admin_race_result', rpcAdminRaceResult);
   initializer.registerRpc('active_match', rpcActiveMatch);
   initializer.registerRpc('match_result', rpcMatchResult);
   initializer.registerRpc('channel_part', rpcChannelPart);

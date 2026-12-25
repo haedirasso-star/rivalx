@@ -365,7 +365,7 @@ class _RacesScreenState extends State<RacesScreen> {
             HorseMark(size: 27, color: _raceGold),
             const SizedBox(width: 9),
             Expanded(child: Text(races.first.place(context.s), maxLines: 1, overflow: TextOverflow.ellipsis, style: _disp(18))),
-            Text('${races.length} ${context.s.t('rc_races_n')}', style: _b(13, color: _muted)),
+            Text('${context.s.t('rc_races_n')}: ${races.length}', style: _b(13, color: _muted)),
           ]),
         ),
         for (final r in races) _card(context, r),

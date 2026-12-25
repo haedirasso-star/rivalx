@@ -64,6 +64,8 @@ String callSays(Strings s, bool win, bool yes) => s.t('cl_${win ? 'win' : 'top3'
 
 String _callError(Strings s, Object e) {
   final why = e is NakamaException ? e.message : '';
+  final no = Points.instance.refused(s, why, 'race');
+  if (no != null) return no;
   for (final (has, key) in const [('has started', 'rc_started'), ('not enough points', 'pd_not_enough'), ('too many', 'cl_too_many'), ('is taken', 'cl_gone'), ('left', 'cl_less'), ('yours', 'cl_yours'), ('does not run', 'rc_out')]) {
     if (why.contains(has)) return s.t(key);
   }

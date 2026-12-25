@@ -209,7 +209,7 @@ function rpcPredHome(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrun
     var recs = (res && res.records) || [];
     for (var i = 0; i < recs.length; i++) top.push({ rank: Number(recs[i].rank), username: recs[i].username, points: Number(recs[i].score), hits: Number(recs[i].subscore), me: recs[i].ownerId === userId });
   } catch (e) {}
-  return JSON.stringify({ points: c.points, gave: c.gave, daily: PR.DAILY, min: PR.MIN, items: c.list.slice(0, 60), top: top });
+  return JSON.stringify({ points: c.points, gave: c.gave, daily: PR.DAILY, min: PR.MIN, open: lmOpen(nk), items: c.list.slice(0, 60), top: top });
 }
 
 function rpcPredQuote(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
@@ -217,7 +217,7 @@ function rpcPredQuote(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
   var req = rxParse(payload);
   var m = prMatch(ctx, nk, String(req.match || ''));
   var c = prCatchUp(ctx, logger, nk, userId);
-  return JSON.stringify({ price: prPriceNow(ctx, nk, m, String(req.market || ''), String(req.pick || '')), open: m.st === 'NS' && m.ts * 1000 > Date.now(), points: c.points, min: PR.MIN });
+  return JSON.stringify({ price: prPriceNow(ctx, nk, m, String(req.market || ''), String(req.pick || '')), open: m.st === 'NS' && m.ts * 1000 > Date.now(), points: c.points, min: PR.MIN, closed: !lmOpen(nk)['football'] });
 }
 
 function rpcPredPlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
@@ -225,6 +225,7 @@ function rpcPredPlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
   var req = rxParse(payload);
   var points = Number(req.points);
   if (!(points >= PR.MIN) || points !== Math.floor(points)) throw rxError(ERR.INVALID, 'the least is 10 points');
+  lmRequireOpen(nk, 'football');
   var m = prMatch(ctx, nk, String(req.match || ''));
   if (m.st !== 'NS' || m.ts * 1000 <= Date.now()) throw rxError(ERR.FAILED_PRECONDITION, 'the match has started');
   var market = String(req.market || ''), pick = String(req.pick || '');
@@ -234,16 +235,6 @@ function rpcPredPlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
   var c = prCatchUp(ctx, logger, nk, userId);
   var open = c.list.filter(function (x) { return x.status === 'open'; }).length;
   if (open >= PR.MAX_OPEN) throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
-  var cur = prPoints(nk, userId);
-  if (cur.points < points) throw rxError(ERR.FAILED_PRECONDITION, 'not enough points');
   var p: Prediction = { id: nk.uuidv4(), match: m.id, ts: m.ts, lg: m.lg, h: m.h.n, a: m.a.n, market: market, pick: pick, points: points, price: price, pays: Math.floor(points * price + 1e-6), status: 'open', at: Date.now() };
-  try {
-    nk.storageWrite([
-      { collection: PR.LIST, key: p.id, userId: userId, value: p as any, version: '*', permissionRead: 1, permissionWrite: 0 },
-      prPointsWrite(userId, cur.points - points, cur.day, cur.version),
-    ]);
-  } catch (e) {
-    throw rxError(ERR.ABORTED, 'try again');
-  }
-  return JSON.stringify({ ok: true, points: cur.points - points, item: p });
+  return lmPlace(ctx, nk, userId, p, 'football', null);
 }

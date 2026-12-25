@@ -59,7 +59,11 @@ class Race {
       ];
 }
 
-Future<List<Race>> _loadRaces(AppState app) async => [for (final r in ((await app.rpc('races_home'))['races'] as List? ?? const [])) Race((r as Map).cast<String, dynamic>())];
+Future<List<Race>> _loadRaces(AppState app) async {
+  final d = await app.rpc('races_home');
+  Points.instance.setOpen('race', d['open'] != false);
+  return [for (final r in (d['races'] as List? ?? const [])) Race((r as Map).cast<String, dynamic>())];
+}
 
 String _raceDay(Strings s, DateTime x) {
   final d = _day(x).difference(_day(DateTime.now())).inDays;
@@ -938,7 +942,7 @@ class _RaceSheetState extends State<RaceSheet> {
       final why = e is NakamaException ? e.message : '';
       setState(() {
         _busy = false;
-        _error = s.t(why.contains('has started') ? 'rc_started' : (why.contains('not enough points') ? 'pd_not_enough' : (why.contains('too many') ? 'pd_too_many' : 'pd_failed')));
+        _error = _pts.refused(s, why, 'race') ?? s.t(why.contains('has started') ? 'rc_started' : (why.contains('not enough points') ? 'pd_not_enough' : (why.contains('too many') ? 'pd_too_many' : 'pd_failed')));
       });
     }
   }
@@ -988,23 +992,23 @@ class _RaceSheetState extends State<RaceSheet> {
             ),
             const SizedBox(height: 12),
             Material(
-              color: _green,
+              color: _pts.closed('race') ? _tile : _green,
               borderRadius: BorderRadius.circular(14),
               child: InkWell(
                 key: const ValueKey('rc_go'),
                 borderRadius: BorderRadius.circular(14),
-                onTap: _busy ? null : _go,
+                onTap: _busy || _pts.closed('race') ? null : _go,
                 child: SizedBox(
                   height: 54,
                   child: Center(
                     child: _busy
                         ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.6, color: Colors.white))
-                        : Text(s.t(_changed ? 'pd_go_new' : 'pd_go'), style: _b(17.5, color: Colors.white, weight: FontWeight.w700)),
+                        : Text(s.t(_pts.closed('race') ? 'pd_closed' : (_changed ? 'pd_go_new' : 'pd_go')), style: _b(17.5, color: _pts.closed('race') ? _muted : Colors.white, weight: FontWeight.w700)),
                   ),
                 ),
               ),
             ),
-            if (widget.market == 'race_win' || ((widget.market == 'race_place' || widget.market == 'race_top3') && widget.race.running >= 5)) ...[
+            if (!_pts.closed('race') && (widget.market == 'race_win' || ((widget.market == 'race_place' || widget.market == 'race_top3') && widget.race.running >= 5))) ...[
               const SizedBox(height: 9),
               SolidButton(
                 key: const ValueKey('rc_to_arena'),

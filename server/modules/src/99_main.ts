@@ -119,6 +119,8 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('call_cancel', rpcCallCancel);
   initializer.registerRpc('arena_alerts', rpcArenaAlerts);
   initializer.registerRpc('admin_races', rpcAdminRaces);
+  initializer.registerRpc('admin_limits', rpcAdminLimits);
+  initializer.registerRpc('admin_limits_set', rpcAdminLimitsSet);
   initializer.registerRpc('admin_race_save', rpcAdminRaceSave);
   initializer.registerRpc('admin_race_result', rpcAdminRaceResult);
   initializer.registerRpc('active_match', rpcActiveMatch);

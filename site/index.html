@@ -227,6 +227,7 @@ async function call(id, body) {
 function translate(m) {
   const map = [
     ['owners only', 'هذه العملية للمالك فقط'], ['treasurers only', 'لمسؤولي الخزينة فقط'], ['referees only', 'للحكام فقط'],
+    ['the cap is over', 'السقف أكبر من الميزانية'], ['a whole number of points', 'اكتب عدداً صحيحاً من النقاط'], ['limits changed meanwhile', 'تغيّرت الأرقام من مكان آخر، حاول مرة أخرى'],
     ['race has started', 'بدأ السباق، لا يمكن تعديله'], ['race has not started', 'السباق لم يبدأ بعد'], ['race result is final', 'النتيجة مسجّلة ونهائية'], ['race order', 'ترتيب الوصول غير صحيح: اكتب أرقام أول 3 خيول مشاركة'], ['race time must', 'وقت السباق يجب أن يكون قادماً'], ['race needs a name', 'اكتب اسم السباق'], ['race needs two', 'أضف حصانين على الأقل'], ['race runner', 'سطر حصان غير صحيح أو رقمه مكرر'], ['race changed', 'تغيّر السباق من مكان آخر، افتحه من جديد'],
     ['contents only', 'لمحرري المحتوى فقط'], ['distributors only', 'لموزعي الهدايا فقط'], ['staff only', 'هذا الحساب ليس من الإدارة'],
     ['reserve does not have', 'الاحتياطي لا يكفي. اسكّ (Mint) كمية أولاً'], ['does not have that many', 'الحساب لا يملك هذا الرصيد'],
@@ -314,6 +315,7 @@ const VIEWS = [
   { id: 'withdraw', label: 'طلبات السحب', icon: '⇩', show: () => has('treasurer') },
   { id: 'verify', label: 'طلبات التوثيق', icon: '✓', show: () => has('treasurer') },
   { id: 'transfers', label: 'التحويلات والمحافظ', icon: '⇄', show: () => has('treasurer') },
+  { id: 'limits', label: 'ميزانية التوقعات', icon: '◎', show: () => has('content') },
   { id: 'races', label: 'سباق الخيل', icon: '⚑', show: () => has('content') },
   { id: 'channel', label: 'فيديو قناة TOTV', icon: '▶', show: () => has('content') },
   { id: 'content', label: 'المحتوى والصور', icon: '▦', show: () => has('content') },
@@ -351,7 +353,7 @@ $('#drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') cl
 const coin = (n, signed) => `<span class="mono ltr">${signed && n > 0 ? '+' : ''}${fmt(n)} <span class="muted">${esc(S.cur)}</span></span>`;
 const STATUS_AR = { open: 'بانتظار خصم', live: 'جارية', disputed: 'نزاع', resolved: 'منتهية', cancelled: 'ملغاة', void: 'أعيدت' };
 const STATUS_CLS = { live: 'gold', disputed: 'bad', resolved: 'ok' };
-const KIND_AR = { mint: 'سكّ عملة', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', distributor_gift: 'هدية موزع', ban: 'حظر', unban: 'فك حظر', watch: 'مشاهدة مباراة', race: 'سباق خيل', roles: 'أدوار', content: 'محتوى' };
+const KIND_AR = { mint: 'سكّ عملة', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', distributor_gift: 'هدية موزع', ban: 'حظر', unban: 'فك حظر', watch: 'مشاهدة مباراة', race: 'سباق خيل', limits: 'ميزانية التوقعات', roles: 'أدوار', content: 'محتوى' };
 const REASON_AR = { purchase: 'إيداع', withdraw_hold: 'طلب سحب (محجوز)', withdraw_paid: 'سحب مدفوع', withdraw_reject: 'سحب مرفوض: أعيد', withdraw_cancel: 'سحب ملغى: أعيد', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', escrow: 'حجز', prize: 'جائزة مباراة', refund_cancel: 'استرداد', refund_void: 'استرداد', refund_referee: 'استرداد حكم', refund_no_show: 'استرداد', mint: 'سكّ' };
 const gameName = (id) => (S.content?.games || []).find((g) => g.id === id)?.name_ar || id;
 
@@ -1254,6 +1256,37 @@ RENDER.channel = async () => {
 
 // Content
 const STAKES = [1000, 2000, 3000, 5000, 10000, 20000, 25000, 50000, 100000];
+// The prize budget of the free predictions: a switch, a budget and a cap for each sport
+RENDER.limits = async (data) => {
+  const { sports, canEdit } = data || await call('admin_limits');
+  const NAME = { football: ['⚽', 'كرة القدم', 'المباراة'], race: ['🏇', 'سباق الخيل', 'السباق'] };
+  $('#main').innerHTML = `<h1>ميزانية التوقعات</h1><p class="sub">كل الأرقام نقاط مجانية، وليست دنانير. النظام يحسب أسوأ نتيجة لكل مباراة وسباق، ولا يقبل توقعاً يتجاوز السقف أو الميزانية.</p>
+    <div class="grid g2" style="align-items:start">${Object.keys(NAME).map((id) => { const x = sports[id], [icon, name, one] = NAME[id], all = Math.max(0, x.budget + x.net), used = all ? Math.min(100, Math.round((x.held / all) * 100)) : 100;
+      return `<div class="card ${x.on ? '' : 'accent'}">
+      <div class="row" style="justify-content:space-between"><b style="font-size:18px">${icon} ${name}</b><span class="badge ${x.on ? 'ok' : 'bad'}">${x.on ? 'يقبل التوقعات' : 'متوقف'}</span></div>
+      <button class="btn ${x.on ? 'sec' : ''}" style="width:100%;min-height:48px;margin-top:12px" data-tog="${id}">${x.on ? 'إيقاف استقبال التوقعات' : 'فتح استقبال التوقعات'}</button>
+      <div class="k" style="margin-top:16px">المتبقي من الميزانية</div><div class="v">${fmt(x.free)}</div>
+      <div style="height:8px;border-radius:4px;background:var(--surface2);overflow:hidden;margin:8px 0"><div style="height:100%;width:${used}%;background:${used >= 90 ? 'var(--flare)' : 'var(--win)'}"></div></div>
+      <div class="muted" style="font-size:13px">محجوز لـ ${x.count} مفتوحة: <b class="ltr">${fmt(x.held)}</b> · نتيجة ما انتهى: <b class="ltr" dir="ltr">${x.net > 0 ? '+' : ''}${fmt(x.net)}</b></div>
+      ${canEdit ? `<div class="grid g2" style="margin-top:14px"><div class="field"><label for="lb_${id}">الميزانية</label><input id="lb_${id}" type="number" min="0" inputmode="numeric" class="ltr" value="${x.budget}"></div>
+        <div class="field"><label for="lc_${id}">سقف ${one}</label><input id="lc_${id}" type="number" min="0" inputmode="numeric" class="ltr" value="${x.cap}"></div></div>
+        <div class="row"><button class="btn" data-lsave="${id}">حفظ</button><button class="btn ghost" data-lreset="${id}">تصفير النتيجة</button></div>` : `<div class="muted" style="margin-top:12px">الميزانية <b class="ltr">${fmt(x.budget)}</b> · سقف ${one} <b class="ltr">${fmt(x.cap)}</b></div>`}
+      ${x.events.length ? `<h2>أعلى المخاطر</h2>${x.events.slice(0, 8).map((e) => `<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="min-width:0;overflow-wrap:anywhere">${esc(e.name)}</b><b class="ltr">${fmt(e.worst)}</b></div><div class="muted" style="font-size:12px">${when(e.ts)} · ${e.n} توقعات بـ ${fmt(e.put)} نقطة</div></div>`).join('')}` : ''}</div>`; }).join('')}</div>`;
+  const send = async (b, body, msg) => { b.disabled = true; try { const r = await call('admin_limits_set', body); toast(msg); await RENDER.limits(r); } catch (e) { toast(e.message, true); b.disabled = false; } };
+  const each = (k, fn) => $('#main').querySelectorAll(`[data-${k}]`).forEach((b) => (b.onclick = () => fn(b, b.dataset[k])));
+  each('tog', async (b, id) => {
+    const on = !sports[id].on;
+    if (!on && !(await ask(`إيقاف ${NAME[id][1]}؟ لا يُقبل أي توقع جديد حتى تفتحه، والتوقعات السابقة تبقى وتُحسب.`))) return;
+    await send(b, { sport: id, on }, on ? 'صار يقبل التوقعات' : 'توقف استقبال التوقعات');
+  });
+  each('lsave', (b, id) => {
+    const [budget, cap] = ['lb_', 'lc_'].map((k) => $('#' + k + id).value.trim());
+    if (!budget || !cap) return toast('اكتب الميزانية والسقف', true);
+    return send(b, { sport: id, budget: Number(budget), cap: Number(cap) }, 'حُفظت الميزانية والسقف');
+  });
+  each('lreset', async (b, id) => { if (await ask(`تصفير نتيجة ${NAME[id][1]}؟ ترجع الميزانية كاملة ناقص المحجوز.`)) await send(b, { sport: id, reset: true }, 'صُفّرت النتيجة'); });
+};
+
 // Horse races: entered from the public programme, the order of arrival after the race
 RENDER.races = async (edit) => {
   const { races } = await call('admin_races');
@@ -1613,6 +1646,8 @@ const DEMO = (() => {
   const fail = (m) => { throw new Error(translate(m)); };
   const api = {
     admin_me: () => me,
+    admin_limits: () => { const l = (S.mockLimits ||= { football: { on: true, budget: 1000000, cap: 100000, net: -42300, held: 187400, count: 2, events: [{ id: '1', name: 'فريق أ - فريق ب', ts: now / 1000 + 7200, worst: 98200, n: 41, put: 61500 }, { id: '2', name: 'فريق ج - فريق د', ts: now / 1000 + 14400, worst: 89200, n: 33, put: 40200 }] }, race: { on: false, budget: 500000, cap: 50000, net: 12750, held: 26000, count: 1, events: [{ id: '3', name: "Prix d'Amérique", ts: now / 1000 + 9000, worst: 26000, n: 12, put: 50000 }] } }); for (const k in l) l[k].free = Math.max(0, l[k].budget + l[k].net - l[k].held); return { sports: l, canEdit: true }; },
+    admin_limits_set: (b) => { api.admin_limits(); if (b.cap > b.budget) fail('the cap is over the budget'); const x = S.mockLimits[b.sport]; for (const k of ['on', 'budget', 'cap']) if (b[k] !== undefined) x[k] = b[k]; if (b.reset) x.net = 0; return api.admin_limits(); },
     admin_races: () => ({ races: (S.mockRaces ||= [
       { id: 'race-0001', name: "Prix d'Amérique", track: 'Vincennes', kind: 'trot', dist: 2700, ts: Math.floor(Date.now() / 1000) + 9000, st: 'open', order: [], runners: [{ n: 1, h: 'Horse A', j: 'Jockey A', p: 2.4 }, { n: 2, h: 'Horse B', j: 'Jockey B', p: 9 }, { n: 3, h: 'Horse C', j: 'Jockey C', p: 0 }] },
       { id: 'race-0002', name: 'Prix de Paris', track: 'Vincennes', kind: 'trot', dist: 4150, ts: Math.floor(Date.now() / 1000) - 900, st: 'open', order: [], runners: [{ n: 1, h: 'Horse D', j: '', p: 0 }, { n: 2, h: 'Horse E', j: '', p: 0 }, { n: 3, h: 'Horse F', j: '', p: 0 }] },

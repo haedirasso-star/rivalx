@@ -538,4 +538,68 @@ test('a password reset code is never in the reply of a real server', () => {
   }
 });
 
+console.log('Budget and caps');
+const horsesOf = (n) => ({ id: 'r', st: 'done', ts: 0, order: [], runners: Array.from({ length: n }, (_, i) => ({ n: i + 1, h: 'h' + (i + 1), j: '', p: 0 })) });
+const costOf = (book, judge) => Object.entries(book).reduce((t, [k, b]) => { const [m, p] = k.split('|'); const o = judge(m, p); return t + (o === 'won' ? b.p - b.s : o === 'lost' ? -b.s : 0); }, 0);
+test('the worst result of simple win bets is exact', () => {
+  const race = horsesOf(8);
+  assert.strictEqual(S.lmWorstRace(race, {}), 0);
+  assert.strictEqual(S.lmWorstRace(race, { 'race_win|2': { s: 20000, p: 76000 }, 'race_win|3': { s: 30000, p: 60000 } }), 26000);
+  assert.strictEqual(S.lmWorstRace(race, { 'race_win|2': { s: 100, p: 300 }, 'race_place3|2': { s: 100, p: 150 } }), 250);
+  race.runners[2].out = true; // its points go back, so they cover nothing
+  assert.strictEqual(S.lmWorstRace(race, { 'race_win|2': { s: 20000, p: 76000 }, 'race_win|3': { s: 30000, p: 60000 } }), 56000);
+});
+test('no order of arrival ever costs more than the reserve', () => {
+  let seed = 7, near = 0;
+  const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const ids = Object.keys(S.RC_MARKETS).map((m) => (m === 'race_place' ? 'race_place3' : m.replace('race_top', 'race_place')));
+  for (let round = 0; round < 60; round++) {
+    const n = round % 12 ? 5 + rnd(2) : 7, race = horsesOf(n), book = {};
+    for (let i = 0, all = 1 + rnd(12); i < all; i++) {
+      const m = ids[rnd(ids.length)], M = S.RC_MARKETS[m] || { k: 1 };
+      let p = M.k ? '' : rnd(2) ? 'odd' : 'even';
+      if (M.k) { const l = race.runners.map((r) => r.n).sort(() => rnd(3) - 1).slice(0, M.k); p = (M.ord ? l : l.sort((a, b) => a - b)).join('-'); }
+      const s = 10 + rnd(500); book[m + '|' + p] = { s, p: Math.floor(s * (1.1 + rnd(200) / 10)) };
+    }
+    const hold = S.lmWorstRace(race, book); let real = 0;
+    const walk = (arr, rest) => {
+      if (arr.length >= 3) { race.order = arr; const c = costOf(book, (m, p) => S.rcJudge(race, m, p, 0)); assert(c <= hold, JSON.stringify({ arr, c, hold, book })); real = Math.max(real, c); }
+      for (const x of rest) walk([...arr, x], rest.filter((y) => y !== x));
+    };
+    walk([], race.runners.map((r) => r.n));
+    if (hold <= real * 1.25 + 1) near++;
+  }
+  assert(near > 30, 'the reserve is not far above the truth: ' + near);
+});
+test('no football result ever costs more than the reserve', () => {
+  let seed = 11;
+  const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const all = [];
+  const ids = [...new Set(code.match(/case '[a-z0-9_]+'|id === '[a-z0-9_]+'/g).map((x) => x.split("'")[1]).concat(['1x2', 'total', 'btts', 'dnb', 'htft'], Array.from(S.OM_HALVES)))];
+  for (const id of ids) for (const p of S.omPicks(id)) all.push([id, p.k]);
+  assert(all.length > 40, 'markets found: ' + all.length);
+  for (const p of ['Home', 'Away', 'No goal']) all.push(['first', p]);
+  for (const k of [2, 3]) for (const p of ['Home', 'Away', 'Neither']) all.push(['race', `${p} to ${k}`]);
+  assert.strictEqual(S.lmWorstMatch({ '1x2|Home': { s: 100, p: 200 }, '1x2|Away': { s: 50, p: 150 } }), 50);
+  for (let round = 0; round < 60; round++) {
+    const book = {};
+    for (let i = 0; i < 1 + rnd(14); i++) { const [m, p] = all[rnd(all.length)], s = 10 + rnd(500); book[m + '|' + p] = { s, p: Math.floor(s * (1.1 + rnd(100) / 10)) }; }
+    const hold = S.lmWorstMatch(book);
+    for (let g = 0; g < 200; g++) {
+      const goals = Array.from({ length: rnd(7) }, () => ({ side: rnd(2) ? 'h' : 'a', min: 1 + rnd(90) })).sort((a, b) => a.min - b.min);
+      const r = { h: goals.filter((x) => x.side === 'h').length, a: goals.filter((x) => x.side === 'a').length, goals: rnd(6) ? goals : null };
+      const c = costOf(book, (m, p) => S.omJudge(m, p, r));
+      assert(c <= hold, JSON.stringify({ r, c, hold, book }));
+    }
+  }
+});
+test('a full book of a big race is worked out quickly', () => {
+  const race = horsesOf(20), book = {};
+  for (let a = 1; a <= 20; a++) { book['race_win|' + a] = { s: 100 + a, p: 900 + 37 * a }; for (let b = 1; b <= 20; b++) if (a !== b && (a + b) % 3) { book[`race_exacta|${a}-${b}`] = { s: 10, p: 400 + a * b }; for (let c = b + 1; c <= 20; c += 5) if (b > a) book[`race_trio|${a}-${b}-${c}`] = { s: 10, p: 3000 + a * c }; } }
+  for (let a = 1; a <= 16; a++) book[`race_quinte|${a}-${a + 1}-${a + 2}-${a + 3}-${a + 4}`] = { s: 10, p: 9000 + a };
+  const t = Date.now();
+  assert(S.lmWorstRace(race, book) > 0);
+  assert(Date.now() - t < 400, 'took ' + (Date.now() - t) + ' ms for ' + Object.keys(book).length);
+});
+
 console.log('\n' + passed + ' tests passed');

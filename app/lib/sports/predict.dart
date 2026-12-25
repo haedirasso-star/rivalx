@@ -65,6 +65,7 @@ class _PredictSheetState extends State<PredictSheet> {
         _price = (r['price'] as num?)?.toDouble() ?? _price;
         _open = r['open'] != false;
       });
+      _pts.setOpen('football', r['closed'] != true);
     } catch (_) {
       // shown again when the button is pressed
     }
@@ -122,7 +123,7 @@ class _PredictSheetState extends State<PredictSheet> {
       setState(() {
         _busy = false;
         if (why.contains('has started')) _open = false;
-        _error = s.t(why.contains('has started')
+        _error = _pts.refused(s, why, 'football') ?? s.t(why.contains('has started')
             ? 'pd_started'
             : why.contains('not enough points')
                 ? 'pd_not_enough'
@@ -293,18 +294,18 @@ class _PredictSheetState extends State<PredictSheet> {
       ),
       const SizedBox(height: 11),
       Material(
-        color: _open ? (_changed ? const Color(0xFFD99A2B) : _green) : _tile,
+        color: _open && !_pts.closed('football') ? (_changed ? const Color(0xFFD99A2B) : _green) : _tile,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           key: const ValueKey('pd_go'),
           borderRadius: BorderRadius.circular(14),
-          onTap: _busy || !_open ? null : _go,
+          onTap: _busy || !_open || _pts.closed('football') ? null : _go,
           child: SizedBox(
             height: 54,
             child: Center(
               child: _busy
                   ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.6, color: Colors.white))
-                  : Text(s.t(!_open ? 'pd_started' : (_changed ? 'pd_go_new' : 'pd_go')), style: _b(17.5, color: _open ? Colors.white : _muted, weight: FontWeight.w700)),
+                  : Text(s.t(!_open ? 'pd_started' : (_pts.closed('football') ? 'pd_closed' : (_changed ? 'pd_go_new' : 'pd_go'))), style: _b(17.5, color: _open && !_pts.closed('football') ? Colors.white : _muted, weight: FontWeight.w700)),
             ),
           ),
         ),

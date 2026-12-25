@@ -216,6 +216,7 @@ function rpcCallsHome(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
 
 function rpcCallCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var me = rxRequireUser(ctx);
+  lmRequireOpen(nk, 'race');
   var q = rxParse(payload);
   var points = Number(q.points), price = Math.round(Number(q.price) * 100) / 100, kind = String(q.kind || '');
   if (!(points >= PR.MIN) || points !== Math.floor(points)) throw rxError(ERR.INVALID, 'the least is 10 points');
@@ -244,6 +245,7 @@ function rpcCallCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
 
 function rpcCallTake(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var me = rxRequireUser(ctx);
+  lmRequireOpen(nk, 'race');
   var q = rxParse(payload);
   var put = Number(q.points);
   if (!(put >= 1) || put !== Math.floor(put)) throw rxError(ERR.INVALID, 'the least is 10 points');

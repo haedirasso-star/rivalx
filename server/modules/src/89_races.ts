@@ -280,7 +280,7 @@ function rpcRacesHome(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
   var since = Math.floor(Date.now() / 1000) - 2 * 86400;
   var list = rcAll(nk).filter(function (r) { return !r.hidden && r.ts > since; });
   list.sort(function (a, b) { return a.ts - b.ts; });
-  return JSON.stringify({ races: list.map(rcPublic) });
+  return JSON.stringify({ races: list.map(rcPublic), open: lmOpen(nk)['race'] });
 }
 
 // The race, market and choice of a request; 'horse' is what the first version of the page sends.
@@ -306,27 +306,18 @@ function rpcRacePlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
   var req = rxParse(payload);
   var points = Number(req.points);
   if (!(points >= PR.MIN) || points !== Math.floor(points)) throw rxError(ERR.INVALID, 'the least is 10 points');
+  lmRequireOpen(nk, 'race');
   var q = rcAsked(nk, req), race = q.race;
   if (Math.abs(q.price - Number(req.price)) > 0.0001) return JSON.stringify({ changed: true, price: q.price });
   var c = prCatchUp(ctx, logger, nk, userId);
   if (c.list.filter(function (x) { return x.status === 'open'; }).length >= PR.MAX_OPEN) throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
-  var cur = prPoints(nk, userId);
-  if (cur.points < points) throw rxError(ERR.FAILED_PRECONDITION, 'not enough points');
   var names = RC_MARKETS[q.market].k ? q.pick.split('-').map(function (n) { return (rcRunner(race, Number(n)) as Runner).h; }).join(', ') : '';
   var p: Prediction = {
     id: nk.uuidv4(), match: race.id, ts: race.ts, lg: 'race', h: names, a: race.name,
     market: q.market === 'race_place' ? 'race_place' + rcPlaces(race) : q.market.replace('race_top', 'race_place'), pick: q.pick, points: points, price: q.price, pays: Math.floor(points * q.price + 1e-6), status: 'open', at: Date.now(),
     rno: rcNo(race), track: race.track, j: RC_MARKETS[q.market].k === 1 ? (rcRunner(race, Number(q.pick)) as Runner).j : '',
   };
-  try {
-    nk.storageWrite([
-      { collection: PR.LIST, key: p.id, userId: userId, value: p as any, version: '*', permissionRead: 1, permissionWrite: 0 },
-      prPointsWrite(userId, cur.points - points, cur.day, cur.version),
-    ]);
-  } catch (e) {
-    throw rxError(ERR.ABORTED, 'try again');
-  }
-  return JSON.stringify({ ok: true, points: cur.points - points, item: p });
+  return lmPlace(ctx, nk, userId, p, 'race', race);
 }
 
 // ---------------------------------------------------------------- the staff's side

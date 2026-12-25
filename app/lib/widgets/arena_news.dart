@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../core/i18n.dart';
 import '../core/theme.dart';
-import '../sports/sports_screen.dart' show callSays;
+import '../sports/sports_screen.dart' show callName, callSays;
 import 'common.dart';
 
 /// News of the arena on top of whatever page is open: someone put up a horse call or wants a
@@ -88,13 +88,13 @@ class ArenaNewsBar extends StatelessWidget {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                       Text(
-                        race ? '${news['from']}: ${news['h']}' : '${news['from']} ${s.t('ar_wants')} ${gameLabel(context, '${news['game']}')}',
+                        race ? '${news['from']}: ${callName(s, news)}' : '${news['from']} ${s.t('ar_wants')} ${gameLabel(context, '${news['game']}')}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: RxText.body(14.5, weight: FontWeight.w800),
                       ),
                       Text(
-                        race ? '${callSays(s, news['bet'] == 'win', news['yes'] == true)}  ·  ${(news['price'] as num).toStringAsFixed(2)}' : (stake == 0 ? s.t('bets_free') : '${s.t('entry')} ${fmtIqd(stake)}'),
+                        race ? '${callSays(s, '${news['bet']}', news['yes'] == true)}  ·  ${(news['price'] as num).toStringAsFixed(2)}' : (stake == 0 ? s.t('bets_free') : '${s.t('entry')} ${fmtIqd(stake)}'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: RxText.body(13, color: RxColors.muted, weight: FontWeight.w600),

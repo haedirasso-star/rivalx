@@ -37,6 +37,8 @@ class Race {
       final d = (a['win'] as num? ?? 0).compareTo(b['win'] as num? ?? 0);
       return d != 0 ? d : (a['n'] as num).compareTo(b['n'] as num);
     });
+  /// What the players offer on it in the arena now.
+  List<HorseCall> get calls => [...?Calls.instance.open?.where((c) => c.j['race'] == j['id'] && c.waiting)];
   int get running => runners.where((r) => r['out'] != true).length;
 
   String about(Strings s) => [
@@ -544,6 +546,16 @@ class _RaceScreenState extends State<RaceScreen> {
 
   Race get race => widget.race;
 
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (!mounted) return;
+      final app = AppScope.read(context);
+      if (!app.isGuest) unawaited(Calls.instance.load(app).then((_) {}, onError: (_) {}));
+    });
+  }
+
   void _choose(RaceBet? b) {
     HapticFeedback.selectionClick();
     setState(() {
@@ -583,15 +595,12 @@ class _RaceScreenState extends State<RaceScreen> {
     }
   }
 
-  void _sheet(String market, String pick, double price) {
+  /// A choice goes to the arena: the player sets the price, and another player accepts it.
+  void _toArena(String market, String pick, double price) {
     HapticFeedback.selectionClick();
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: RxColors.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-      builder: (_) => RaceSheet(race: race, market: market, pick: pick, price: price),
-    );
+    final kind = switch (market) { 'race_win' => 'win', 'race_top2' => 'top2', 'race_top3' => 'top3', 'race_place' => race.places == 3 ? 'top3' : 'top2', _ => market };
+    final one = !kind.startsWith('race_');
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => NewCallScreen(race: race, kind: kind, horse: one ? int.parse(pick) : null, pick: one ? '' : pick, price: price)));
   }
 
   Widget _bar(BuildContext context) {
@@ -634,8 +643,8 @@ class _RaceScreenState extends State<RaceScreen> {
               child: InkWell(
                 key: const ValueKey('rc_combo_go'),
                 borderRadius: BorderRadius.circular(13),
-                onTap: _price == null ? null : () => _sheet(b.id, _pick, _price!),
-                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13), child: Text(s.t('pd_go'), style: _b(15.5, color: _price == null ? _muted : Colors.white, weight: FontWeight.w700))),
+                onTap: _price == null ? null : () => _toArena(b.id, _pick, _price!),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13), child: Text(s.t('cl_offer'), style: _b(15.5, color: _price == null ? _muted : Colors.white, weight: FontWeight.w700))),
               ),
             ),
           ]),
@@ -672,7 +681,7 @@ class _RaceScreenState extends State<RaceScreen> {
           child: InkWell(
             key: ValueKey('rc_${key}_${r['n']}'),
             borderRadius: BorderRadius.circular(11),
-            onTap: open ? () => _sheet(market, '${r['n']}', v) : null,
+            onTap: open ? () => _toArena(market, '${r['n']}', v) : null,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Column(children: [
@@ -809,6 +818,19 @@ class _RaceScreenState extends State<RaceScreen> {
               ),
           ]),
         ),
+        if (open) ...[
+          const SizedBox(height: 12),
+          ListenableBuilder(
+            listenable: Calls.instance,
+            builder: (context, _) => SolidButton(
+              key: const ValueKey('rc_calls'),
+              label: '${s.t('cl_on_race')} (${race.calls.length})',
+              color: _green,
+              fontSize: 15.5,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RaceCallsScreen(race: race))),
+            ),
+          ),
+        ],
         if (bets.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text(s.t('rc_markets'), style: _disp(17)),
@@ -881,150 +903,31 @@ class _RaceScreenState extends State<RaceScreen> {
   }
 }
 
-/// How many free points on this choice.
-class RaceSheet extends StatefulWidget {
-  const RaceSheet({super.key, required this.race, required this.market, required this.pick, required this.price});
+/// The calls of the players on one race: accept one, refuse it, or only look.
+class RaceCallsScreen extends StatelessWidget {
+  const RaceCallsScreen({super.key, required this.race});
   final Race race;
-  final String market, pick;
-  final double price;
-  @override
-  State<RaceSheet> createState() => _RaceSheetState();
-}
-
-class _RaceSheetState extends State<RaceSheet> {
-  int _n = 100;
-  bool _busy = false, _changed = false;
-  String? _error;
-  late double _price = widget.price;
-
-  Points get _pts => Points.instance;
-
-  void _set(int v) {
-    HapticFeedback.selectionClick();
-    final most = _pts.points ?? 1000000;
-    setState(() {
-      _error = null;
-      _n = v.clamp(_pts.min, most < _pts.min ? _pts.min : most);
-    });
-  }
-
-  Future<void> _go() async {
-    final s = context.s;
-    final app = AppScope.read(context);
-    if (app.isGuest) {
-      Navigator.of(context).pop();
-      await askToSignIn(context);
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final r = await app.rpc('race_place', {'race': widget.race.id, 'pick': widget.pick, 'market': widget.market, 'points': _n, 'price': _price});
-      if (!mounted) return;
-      if (r['changed'] == true) {
-        return setState(() {
-          _busy = false;
-          _changed = true;
-          _price = (r['price'] as num).toDouble();
-        });
-      }
-      _pts
-        ..set((r['points'] as num?)?.toInt() ?? 0)
-        ..add((r['item'] as Map).cast<String, dynamic>());
-      unawaited(HapticFeedback.heavyImpact());
-      final bar = ScaffoldMessenger.of(context);
-      Navigator.of(context).pop();
-      bar.showSnackBar(SnackBar(content: Text(s.t('pd_done'))));
-    } catch (e) {
-      if (!mounted) return;
-      final why = e is NakamaException ? e.message : '';
-      setState(() {
-        _busy = false;
-        _error = _pts.refused(s, why, 'race') ?? s.t(why.contains('has started') ? 'rc_started' : (why.contains('not enough points') ? 'pd_not_enough' : (why.contains('too many') ? 'pd_too_many' : 'pd_failed')));
-      });
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    final horses = [for (final n in widget.pick.split('-')) if (int.tryParse(n) != null) int.parse(n)];
-    final names = horses.map((n) => '${widget.race.runner(n)?['h'] ?? n}').join(widget.market == 'race_duel' ? '  >  ' : ', ');
-    Widget step(IconData i, int by) => IconButton(onPressed: () => _set(_n + by), icon: Icon(i, color: _blue, size: 26));
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+    final app = AppScope.read(context);
+    Future<void> load() => Calls.instance.load(app).then((_) {}, onError: (_) {});
+    return Scaffold(
+      backgroundColor: _bg,
+      appBar: AppBar(backgroundColor: _bg, surfaceTintColor: Colors.transparent, title: Text(race.name, style: _disp(19)), actions: const [PointsPill(), SizedBox(width: 14)]),
+      body: RefreshIndicator(
+        color: _blue,
+        backgroundColor: RxColors.surface,
+        onRefresh: load,
         child: ListenableBuilder(
-          listenable: _pts,
-          builder: (context, _) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              if (horses.length == 1) ...[Jockey(horses.first, size: 64), const SizedBox(width: 12)],
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (horses.length > 1) Padding(padding: const EdgeInsets.only(bottom: 6), child: Wrap(spacing: 5, children: [for (final n in horses) _Cloth(n, size: 30)])),
-                  Text(horses.isEmpty ? s.t('rc_${widget.pick}') : names, maxLines: 2, overflow: TextOverflow.ellipsis, style: horses.length > 1 ? _b(14.5, weight: FontWeight.w700) : _disp(19)),
-                  Text(RaceBet.label(s, widget.market == 'race_place' ? 'race_place${widget.race.places}' : widget.market), style: _b(13.5, color: _muted)),
-                ]),
-              ),
-              Text(_rp(_price), key: const ValueKey('rc_price'), style: _m(24, color: _changed ? const Color(0xFFD99A2B) : _blue)),
-            ]),
-            const SizedBox(height: 16),
-            Container(
-              height: 62,
-              decoration: BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(15)),
-              child: Row(children: [step(Icons.remove_rounded, -100), Expanded(child: Text(fmtIqd(_n), textAlign: TextAlign.center, style: _m(23))), step(Icons.add_rounded, 100)]),
-            ),
-            const SizedBox(height: 10),
-            Row(children: [
-              for (final (i, v) in [100, 500, 1000].indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(child: PickChip(label: fmtIqd(v), expand: true, active: _n == v, onTap: () => _set(v))),
-              ],
-            ]),
-            const SizedBox(height: 12),
-            Text(
-              _error ?? (_changed ? s.t('pd_changed') : '${s.t('pd_could')} ${fmtIqd((_n * _price + 1e-6).floor())} ${s.t('pd_point')}'),
-              textAlign: TextAlign.center,
-              style: _b(14.5, color: _error != null ? _live : (_changed ? const Color(0xFFD99A2B) : _green), weight: FontWeight.w700),
-            ),
-            const SizedBox(height: 12),
-            Material(
-              color: _pts.closed('race') ? _tile : _green,
-              borderRadius: BorderRadius.circular(14),
-              child: InkWell(
-                key: const ValueKey('rc_go'),
-                borderRadius: BorderRadius.circular(14),
-                onTap: _busy || _pts.closed('race') ? null : _go,
-                child: SizedBox(
-                  height: 54,
-                  child: Center(
-                    child: _busy
-                        ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.6, color: Colors.white))
-                        : Text(s.t(_pts.closed('race') ? 'pd_closed' : (_changed ? 'pd_go_new' : 'pd_go')), style: _b(17.5, color: _pts.closed('race') ? _muted : Colors.white, weight: FontWeight.w700)),
-                  ),
-                ),
-              ),
-            ),
-            if (!_pts.closed('race') && (widget.market == 'race_win' || ((widget.market == 'race_place' || widget.market == 'race_top3') && widget.race.running >= 5))) ...[
-              const SizedBox(height: 9),
-              SolidButton(
-                key: const ValueKey('rc_to_arena'),
-                label: s.t('cl_to_arena'),
-                outlined: true,
-                fontSize: 15,
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  nav.pop();
-                  nav.push(MaterialPageRoute(builder: (_) => NewCallScreen(race: widget.race, horse: horses.first, win: widget.market == 'race_win')));
-                },
-              ),
-            ],
-            const SizedBox(height: 10),
-            Text(s.t('pd_note'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
-          ]),
+          listenable: Calls.instance,
+          builder: (context, _) {
+            final l = race.calls;
+            return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+              if (l.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 60), child: Text(s.t('cl_none_here'), textAlign: TextAlign.center, style: _b(15, color: _muted))),
+              for (final c in l) CallCard(key: ValueKey('call_${c.id}'), call: c, onChanged: load),
+            ]);
+          },
         ),
       ),
     );

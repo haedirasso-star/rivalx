@@ -417,8 +417,9 @@ class _LeagueHead extends StatelessWidget {
 
 /// Counts down to kick-off once it is under a day away.
 class _Countdown extends StatefulWidget {
-  const _Countdown(this.at, {this.color});
+  const _Countdown(this.at, {this.color, this.onEnd});
   final DateTime at;
+  final VoidCallback? onEnd; // once, when the time comes
   final Color? color;
   @override
   State<_Countdown> createState() => _CountdownState();
@@ -429,7 +430,14 @@ class _CountdownState extends State<_Countdown> {
   @override
   void initState() {
     super.initState();
-    _t = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+    var ended = !widget.at.isAfter(DateTime.now());
+    _t = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {});
+      if (ended || widget.at.isAfter(DateTime.now())) return;
+      ended = true;
+      widget.onEnd?.call();
+    });
   }
 
   @override

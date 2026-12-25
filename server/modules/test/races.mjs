@@ -31,59 +31,65 @@ assert.deepStrictEqual([fr.surf, fr.rope, fr.purse], ['grass', 'left', 50000]);
 await rpc(T, 'admin_race_result', { id: byForm.id, cancel: true, hide: true });
 ok('only the staff enter races; the players see them with prices');
 
-const put = (horse, market, points, price) => rpc(A, 'race_place', { race: race.id, horse, market, points, price });
-await bad(A, 'race_place', { race: race.id, horse: 1, market: 'race_win', points: 5000, price: 3 }, /not enough/);
-await bad(A, 'race_place', { race: race.id, horse: 77, market: 'race_win', points: 10, price: 3 }, /no such/);
+for (const market of ['race_win', 'race_place', 'race_trio']) await bad(A, 'race_place', { race: race.id, horse: 1, pick: '1-2-3', market, points: 10, price: 3 }, /in the arena/);
+assert.strictEqual((await rpc(A, 'pred_home')).points, 1000);
+const B = await player(`rb_${tag}@rivalx.test`, 'rb_' + tag), C = await player(`rc_${tag}@rivalx.test`, 'rc_' + tag);
+await rpc(B, 'pred_home'); await rpc(C, 'pred_home');
+ok('nobody can play against the platform');
+
+// A says it, B takes all of it
+const deal = async (who, id, body) => { const c = (await rpc(who, 'call_create', { race: id, price: 2, points: 20, ...body })).call; await rpc(B, 'call_take', { id: c.id, points: c.cover }); return c; };
+const gone = await deal(A, race.id, { horse: 9, kind: 'win', points: 100 });
+const alone = (await rpc(A, 'call_create', { race: race.id, horse: 9, kind: 'win', price: 2, points: 50 })).call;
 await bad(T, 'admin_race_result', { id: race.id, order: [1, 2, 3] }, /not started/);
-assert.strictEqual((await put(1, 'race_win', 100, 99)).changed, true);
-await put(1, 'race_win', 100, 3); // comes second: lost
-await put(2, 'race_win', 100, 8.1); // wins
-await put(1, 'race_place', 100, 1.5); // second: placed
-await put(9, 'race_win', 50, 8.1); // taken out: back
 await rpc(T, 'admin_race_save', { id: race.id, name: 'Prix Test', track: 'Vincennes', kind: 'trot', dist: 2700, ts: start, runners: horses(8) });
 r = await seen();
 assert.strictEqual(r.runners.find((x) => x.n === 9).out, true, 'a missing horse is marked, not lost');
-assert.strictEqual((await rpc(A, 'pred_home')).points, 1000 - 350 + 50);
-ok('points are taken at the server price; a horse that does not run gives them back');
+await bad(B, 'call_take', { id: alone.id, points: 50 }, /does not run/);
+await Promise.all([rpc(A, 'calls_home'), rpc(B, 'calls_home')]);
+assert.deepStrictEqual([(await rpc(A, 'pred_home')).points, (await rpc(B, 'pred_home')).points], [1000, 1000]);
+assert.strictEqual((await rpc(A, 'calls_home')).slips.find((x) => x.id === gone.id).status, 'back');
+ok('a horse that does not run gives both players their points back');
 
 while (now() <= start) await new Promise((x) => setTimeout(x, 400));
-await bad(A, 'race_place', { race: race.id, horse: 2, market: 'race_win', points: 10, price: 7.2 }, /has started/);
 await bad(T, 'admin_race_result', { id: race.id, order: [2, 9, 3] }, /order/);
 await rpc(T, 'admin_race_result', { id: race.id, order: [2, 1, 5] });
 await bad(T, 'admin_race_result', { id: race.id, order: [1, 2, 5] }, /final/);
 await bad(T, 'admin_race_result', { id: race.id, cancel: true }, /final/);
-await Promise.all([rpc(A, 'pred_home'), rpc(A, 'pred_home')]);
-const home = await rpc(A, 'pred_home');
-assert.strictEqual(home.points, 700 + 810 + 150, 'paid exactly once');
-assert.deepStrictEqual(home.items.map((x) => x.status).sort(), ['back', 'lost', 'won', 'won']);
-const paid = home.items.find((x) => x.status === 'won' && x.pick === '2');
-assert.deepStrictEqual([paid.j, paid.track, paid.arr.map((x) => x.h)], ['J2', 'Vincennes', ['Horse 2', 'Horse 1', 'Horse 5']]);
-ok('judged from the order of arrival, once, and the result is final');
+ok('the result is entered once and is final');
 
-// the combined bets, judged from the first five
-const t2 = now() + 8;
+// the combined calls, judged from the first five
+const t2 = now() + 14;
 const big = (await rpc(T, 'admin_race_save', { name: 'Prix Combine', ts: t2, runners: horses(11) })).race;
 const view = (await rpc(A, 'races_home')).races.find((x) => x.id === big.id);
 assert.strictEqual(view.markets.length, 15);
 const quote = async (market, pick) => (await rpc(A, 'race_quote', { race: big.id, market, pick })).price;
-const bet = async (market, pick) => (await rpc(A, 'race_place', { race: big.id, market, pick, points: 10, price: await quote(market, pick) })).item;
-for (const [m, p] of [['race_trio', '1-2'], ['race_trio', '1-2-2'], ['race_exacta', '1-99'], ['race_parity', 'x'], ['race_nothing', '1'], ['race_duel', '4-4']]) await bad(A, 'race_quote', { race: big.id, market: m, pick: p }, /no such/);
+for (const [m, p] of [['race_trio', '1-2'], ['race_trio', '1-2-2'], ['race_exacta', '1-99'], ['race_parity', 'x'], ['race_nothing', '1'], ['race_duel', '4-4']]) { await bad(A, 'race_quote', { race: big.id, market: m, pick: p }, /no such/); await bad(A, 'call_create', { race: big.id, kind: m, pick: p, price: 2, points: 10 }, /no such/); }
 assert.strictEqual(await quote('race_trio', '3-2-4'), await quote('race_trio', '2-3-4'));
 assert((await quote('race_tierce', '2-3-4')) > (await quote('race_trio', '2-3-4')));
 const expected = {}; // the arrival will be 4 2 9 7 1
-for (const [m, p, st] of [['race_exacta', '4-2', 'won'], ['race_exacta', '2-4', 'lost'], ['race_quinella', '2-4', 'won'], ['race_couplace', '9-2', 'won'], ['race_couplace', '7-2', 'lost'], ['race_2of4', '7-2', 'won'], ['race_tierce', '4-2-9', 'won'], ['race_trio', '9-4-2', 'won'], ['race_trio', '9-4-1', 'lost'], ['race_superfecta', '4-2-9-7', 'won'], ['race_quarte', '7-9-2-4', 'won'], ['race_quinte', '1-2-4-7-9', 'won'], ['race_duel', '1-3', 'won'], ['race_duel', '1-7', 'lost'], ['race_duel', '5-6', 'back'], ['race_parity', 'even', 'won'], ['race_parity', 'odd', 'lost']]) expected[(await bet(m, p)).id] = [m, p, st];
-const tops = [await bet('race_top2', '2'), await bet('race_top2', '9'), await bet('race_top3', '9')]; // second, third
+for (const [m, p, st] of [['race_exacta', '4-2', 'won'], ['race_exacta', '2-4', 'lost'], ['race_quinella', '2-4', 'won'], ['race_couplace', '9-2', 'won'], ['race_couplace', '7-2', 'lost'], ['race_2of4', '7-2', 'won'], ['race_tierce', '4-2-9', 'won'], ['race_trio', '9-4-2', 'won'], ['race_trio', '9-4-1', 'lost'], ['race_superfecta', '4-2-9-7', 'won'], ['race_quarte', '7-9-2-4', 'won'], ['race_quinte', '1-2-4-7-9', 'won'], ['race_duel', '1-3', 'won'], ['race_duel', '1-7', 'lost'], ['race_duel', '5-6', 'back'], ['race_parity', 'even', 'won'], ['race_parity', 'odd', 'lost'], ['top2', '2', 'won'], ['top2', '9', 'lost'], ['top3', '9', 'won']]) {
+  const i = Object.keys(expected).length;
+  expected[(await deal(i < 10 ? A : C, big.id, { kind: m, ...(m.startsWith('top') ? { horse: Number(p) } : { pick: p }) })).id] = [m, p, st];
+}
 assert(view.runners.every((x) => x.win >= x.top2 && x.top2 >= x.top3 && x.top3 > 1));
 while (now() <= t2) await new Promise((x) => setTimeout(x, 400));
 await rpc(T, 'admin_race_result', { id: big.id, order: [4, 2, 9, 7, 1] });
-const done = (await rpc(A, 'pred_home')).items;
-for (const id in expected) assert.strictEqual(done.find((x) => x.id === id).status, expected[id][2], expected[id].join(' '));
-assert.deepStrictEqual([tops[0].market, done.find((x) => x.id === tops[0].id).status, done.find((x) => x.id === tops[1].id).status, done.find((x) => x.id === tops[2].id).status], ['race_place2', 'won', 'lost', 'won']);
-ok('exacta, quinella, tierce, trio, quarte, quinte, duels and odd/even are priced and judged');
+const done = [...(await rpc(A, 'calls_home')).slips, ...(await rpc(C, 'calls_home')).slips];
+const other = (await rpc(B, 'calls_home')).slips;
+for (const id in expected) {
+  const st = expected[id][2];
+  assert.strictEqual(done.find((x) => x.id === id).status, st, expected[id].join(' '));
+  assert.strictEqual(other.find((x) => x.call === id).status, { won: 'lost', lost: 'won', back: 'back' }[st], 'the other side: ' + expected[id].join(' '));
+}
+const whole = async () => (await Promise.all([A, B, C].map((p) => rpc(p, 'pred_home')))).reduce((t, h) => t + h.points, 0);
+// nothing is made and nothing is lost but the tenth of what each winner gained
+assert.strictEqual(await whole(), 3000 - 2 * Object.values(expected).filter((e) => e[2] !== 'back').length);
+ok('exacta, quinella, tierce, trio, quarte, quinte, duels and odd/even are played between players and judged');
 
 const before = (await rpc(A, 'pred_home')).points;
 const off = (await rpc(T, 'admin_race_save', { name: 'Prix Off', ts: now() + 600, runners: horses(4) })).race;
-await rpc(A, 'race_place', { race: off.id, horse: 2, market: 'race_place', points: 100, price: 1.8 });
+await deal(A, off.id, { kind: 'top2', horse: 2, points: 100 });
 await rpc(T, 'admin_race_result', { id: off.id, cancel: true });
 assert.strictEqual((await rpc(A, 'pred_home')).points, before);
 assert.strictEqual((await rpc(A, 'profile_get')).coins, 555, 'not one dinar moved');

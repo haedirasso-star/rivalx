@@ -7651,10 +7651,38 @@ function rpcStaffDisable(ctx, logger, nk, payload) {
     return JSON.stringify({ email: email, disabled: off });
 }
 // Horse calls between players, in the arena: one player says a horse will (or will not) win or
-// arrive in the first three, at a price; the others take the opposite side, all of it or a part.
+// arrive in the first two or three, or that a combined bet will come in, at a price; the others take the opposite side, all of it or a part.
 // Free points only, the same as the predictions: never bought, sent or turned into dinars, and
 // no wallet is touched here. The house takes no side: what nobody took goes back to its owner.
-var CL = { LIST: 'race_calls', SLIPS: 'call_slips', MAX_OPEN: 10, MAX_TAKES: 40, FEE: 0.1, LOW: 1.1, HIGH: 20, NOTE: 130 };
+var CL = { LIST: 'race_calls', SLIPS: 'call_slips', MAX_OPEN: 10, MAX_TAKES: 40, FEE: 0.1, LOW: 1.1, HIGH: 100, NOTE: 130, HIDDEN: 'call_hidden' };
+// The market of the race a call is about, as rcJudge knows it.
+function clMarket(kind) {
+    return kind === 'win' ? 'race_win' : kind === 'top2' ? 'race_place2' : kind === 'top3' ? 'race_place3' : kind;
+}
+function clPick(c) {
+    return c.pick || String(c.n);
+}
+// Reads what a new call is about; null when the race has no such choice.
+function clChoice(race, kind, q) {
+    var tops = { win: 2, top2: 4, top3: 5 }; // runners each needs
+    if (kind in tops) {
+        var one = rcRunner(race, Number(q.horse));
+        return one && !one.out && rcRunning(race) >= tops[kind] ? { n: one.n, h: one.h, j: one.j, pick: '' } : null;
+    }
+    var m = RC_MARKETS.hasOwnProperty(kind) ? RC_MARKETS[kind] : null;
+    var pick = m && m.k !== 1 ? rcPick(race, kind, q.pick) : '';
+    if (!m || !pick)
+        return null;
+    var names = m.k ? pick.split('-').map(function (x) { return rcRunner(race, Number(x)).h; }) : [];
+    return { n: m.k ? Number(pick.split('-')[0]) : 0, h: names.join(kind === 'race_duel' ? ' > ' : ', '), j: '', pick: pick };
+}
+// Every horse of the call still runs.
+function clRuns(race, c) {
+    var pick = clPick(c);
+    if (pick === 'odd' || pick === 'even')
+        return true;
+    return pick.split('-').every(function (x) { var r = rcRunner(race, Number(x)); return !!r && !r.out; });
+}
 function clNo(nk) {
     return String(Date.now()).slice(-10) + String(rxRandomInt(nk, 0, 9));
 }
@@ -7690,7 +7718,7 @@ function clSlips(c, verdict, race) {
         var closed = c.st === 'done';
         var status = points === 0 ? (closed ? 'back' : 'wait') : verdict === '' ? 'open' : right === null ? 'back' : right ? 'won' : 'lost';
         var got = status === 'won' ? pays : status === 'back' ? points : 0;
-        out.push({ u: u, slip: { id: id, no: no, call: c.id, mine: mine, rname: c.rname, rno: c.rno || 0, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, yes: yes, price: c.price, asked: asked, points: points, pays: pays, got: got, rivals: rivals, status: status, score: order, arr: arr, at: at } });
+        out.push({ u: u, slip: { id: id, no: no, call: c.id, mine: mine, rname: c.rname, rno: c.rno || 0, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, pick: c.pick || '', yes: yes, price: c.price, asked: asked, points: points, pays: pays, got: got, rivals: rivals, status: status, score: order, arr: arr, at: at } });
     };
     var held = 0, back = 0, names = [];
     for (var i = 0; i < c.takes.length; i++) {
@@ -7765,7 +7793,7 @@ function clSweep(nk, logger) {
         var race = races[c.race];
         // the staff may have moved the start
         var ts = race ? race.ts : c.ts;
-        var verdict = rcJudge(race, c.kind === 'win' ? 'race_win' : 'race_place3', String(c.n), ts);
+        var verdict = rcJudge(race, clMarket(c.kind), clPick(c), ts);
         var begun = ts * 1000 <= now || (race !== null && race.st !== 'open');
         if (!verdict && !(begun && c.left > 0) && ts === c.ts) {
             open.push(c);
@@ -7814,11 +7842,38 @@ function clView(c, me) {
     for (var i = 0; i < c.takes.length; i++)
         if (c.takes[i].u === me)
             mine += c.takes[i].put;
-    return { id: c.id, no: c.no, name: c.name, isMine: c.by === me, race: c.race, rname: c.rname, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, yes: c.yes, price: c.price, pts: c.pts, left: c.left, cover: c.cover, took: mine, takers: c.takes.length, at: c.at };
+    return { id: c.id, no: c.no, name: c.name, isMine: c.by === me, race: c.race, rname: c.rname, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, pick: c.pick || '', yes: c.yes, price: c.price, pts: c.pts, left: c.left, cover: c.cover, took: mine, takers: c.takes.length, at: c.at };
+}
+// The calls a player refused: they leave that player's arena, the others still see them.
+function clHidden(nk, me) {
+    var r = nk.storageRead([{ collection: CL.HIDDEN, key: 'main', userId: me }]);
+    return r.length ? { ids: r[0].value.ids || [], version: r[0].version } : { ids: [], version: '*' };
+}
+// {id} refuses a call, {id, undo: true} brings it back.
+function rpcCallRefuse(ctx, logger, nk, payload) {
+    var me = rxRequireUser(ctx);
+    var q = rxParse(payload), id = String(q.id || '');
+    var got = clRead(nk, id);
+    if (!got)
+        throw rxError(ERR.NOT_FOUND, 'call not found');
+    if (got.call.by === me)
+        throw rxError(ERR.INVALID, 'this call is yours');
+    for (var go = 0; go < 4; go++) {
+        var had = clHidden(nk, me), ids = had.ids.filter(function (x) { return x !== id; });
+        if (!q.undo)
+            ids.push(id);
+        try {
+            nk.storageWrite([{ collection: CL.HIDDEN, key: 'main', userId: me, value: { ids: ids.slice(-300) }, version: had.version, permissionRead: 0, permissionWrite: 0 }]);
+            return JSON.stringify({ ok: true });
+        }
+        catch (e) { }
+    }
+    throw rxError(ERR.ABORTED, 'try again');
 }
 function rpcCallsHome(ctx, logger, nk, payload) {
     var me = rxRequireUser(ctx);
-    var open = clSweep(nk, logger).filter(function (c) { return c.left > 0 && c.ts * 1000 > Date.now(); });
+    var no = clHidden(nk, me).ids;
+    var open = clSweep(nk, logger).filter(function (c) { return c.left > 0 && c.ts * 1000 > Date.now() && no.indexOf(c.id) < 0; });
     open.sort(function (a, b) { return b.at - a.at; });
     var objs = nk.storageList(me, CL.SLIPS, 100).objects || [];
     var slips = objs.map(function (o) { return o.value; });
@@ -7846,8 +7901,8 @@ function rpcCallCreate(ctx, logger, nk, payload) {
     var race = got.race;
     if (race.st !== 'open' || race.ts * 1000 <= Date.now())
         throw rxError(ERR.FAILED_PRECONDITION, 'the race has started');
-    var horse = rcRunner(race, Number(q.horse));
-    if (!horse || horse.out || (kind !== 'win' && !(kind === 'top3' && rcRunning(race) >= 5)))
+    var what = clChoice(race, kind, q);
+    if (!what)
         throw rxError(ERR.INVALID, 'no such pick');
     var cover = Math.round(points * (price - 1));
     if (cover < PR.MIN)
@@ -7858,13 +7913,13 @@ function rpcCallCreate(ctx, logger, nk, payload) {
         throw rxError(ERR.FAILED_PRECONDITION, 'too many open calls');
     var c = {
         id: nk.uuidv4(), no: clNo(nk), by: me, name: rxUsername(nk, me), race: race.id, rname: race.name, rno: rcNo(race), track: race.track, ts: race.ts,
-        n: horse.n, h: horse.h, j: horse.j, kind: kind, yes: q.yes !== false, price: price, pts: points, left: points, cover: cover, takes: [], st: 'open', at: Date.now(),
+        n: what.n, h: what.h, j: what.j, kind: kind, pick: what.pick, yes: q.yes !== false, price: price, pts: points, left: points, cover: cover, takes: [], st: 'open', at: Date.now(),
     };
     var add = {};
     add[me] = -points;
     if (!clCommit(nk, c, '*', add, '', null))
         throw rxError(ERR.ABORTED, 'try again');
-    arAnnounce(nk, logger, me, { kind: 'race', id: c.id, from: c.name, h: c.h, n: c.n, bet: c.kind, yes: c.yes, price: c.price, points: c.cover });
+    arAnnounce(nk, logger, me, { kind: 'race', id: c.id, from: c.name, h: c.h, n: c.n, bet: c.kind, pick: c.pick || '', yes: c.yes, price: c.price, points: c.cover });
     return JSON.stringify({ ok: true, call: clView(c, me), points: prPoints(nk, me).points, slip: clSlips(c, '', null)[0].slip });
 }
 function rpcCallTake(ctx, logger, nk, payload) {
@@ -7882,8 +7937,7 @@ function rpcCallTake(ctx, logger, nk, payload) {
         var race = rcRead(nk, x.race);
         if (x.st !== 'open' || !race || race.race.st !== 'open' || race.race.ts * 1000 <= Date.now())
             throw rxError(ERR.FAILED_PRECONDITION, 'the race has started');
-        var horse = rcRunner(race.race, x.n);
-        if (!horse || horse.out)
+        if (!clRuns(race.race, x))
             throw rxError(ERR.FAILED_PRECONDITION, 'the horse does not run');
         if (x.left <= 0)
             throw rxError(ERR.FAILED_PRECONDITION, 'the call is taken');
@@ -7948,9 +8002,14 @@ function arAnnounce(nk, logger, userId, content) {
         logger.warn('arena news: %s', String(e.message || e));
     }
 }
+var AR_MARKETS = {
+    race_exacta: 'الأول والثاني بالترتيب', race_quinella: 'أول اثنين', race_couplace: 'اثنان من أول 3', race_2of4: 'اثنان من أول 4', race_tierce: 'تيرسيه بالترتيب', race_trio: 'تريو',
+    race_superfecta: 'أول 4 بالترتيب', race_quarte: 'كوارتيه', race_quinte: 'كينتيه', race_duel: 'مواجهة حصانين', race_parity: 'رقم الفائز',
+};
 function arText(c) {
+    var says = { win: 'يفوز', top2: 'يصل ضمن أول 2', top3: 'يصل ضمن أول 3' };
     if (c.kind === 'race')
-        return { title: 'تحدي خيل جديد في الساحة', body: c.from + ': ' + c.h + (c.yes ? (c.bet === 'win' ? ' يفوز' : ' يصل ضمن أول 3') : c.bet === 'win' ? ' لا يفوز' : ' لا يصل ضمن أول 3') + '، السعر ' + Number(c.price).toFixed(2) };
+        return { title: 'تحدي خيل جديد في الساحة', body: c.from + ': ' + (says[c.bet] ? c.h + (c.yes ? ' ' : ' لا ') + says[c.bet] : (c.yes ? 'يتحقق ' : 'لا يتحقق ') + (AR_MARKETS[c.bet] || 'توقّع') + (c.h ? ' (' + c.h + ')' : c.pick === 'odd' ? ' (فردي)' : ' (زوجي)')) + '، السعر ' + Number(c.price).toFixed(2) };
     return { title: 'لاعب يبحث عن خصم', body: c.from + ' يريد لعب ' + (c.title || 'مباراة') + (c.stake ? ' بـ ' + Number(c.stake).toLocaleString('en-US') + ' د.ع' : ' مجاناً') };
 }
 function rpcArenaAlerts(ctx, logger, nk, payload) {
@@ -7963,14 +8022,15 @@ function rpcArenaAlerts(ctx, logger, nk, payload) {
     catch (e) { }
     return JSON.stringify({ ok: true, on: on });
 }
-// The prize budget of the free predictions, one for football and one for the horse races.
-// Points only, like everything in 89_predict and 89_races: no wallet and no dinar is touched.
+// The prize budget of the free football predictions, and the switches of both sports.
+// Points only, like everything in 89_predict: no wallet and no dinar is touched.
 //   - a switch per sport: it takes predictions or it does not,
-//   - a cap: the most points one match or race may cost, whatever its result,
-//   - a budget: the worst result of every open match and race together stays inside it.
+//   - a cap: the most points one match may cost, whatever its result,
+//   - a budget: the worst result of every open match together stays inside it.
 // The worst result is reserved with the prediction itself, in one write, and is replaced by the
-// real one when the match or race is over.
-var LM = { SET: 'limits', BOOK: 'limit_books', SPORTS: ['football', 'race'], BUDGET: 1000000, CAP: 100000, MOST: 1000000000, WORK: 60000 };
+// real one when the match is over. The horse races need no budget: there the players take each
+// other's calls in the arena (89_calls) and the house has no side.
+var LM = { SET: 'limits', BOOK: 'limit_books', SPORTS: ['football', 'race'], BUDGET: 1000000, CAP: 100000, MOST: 1000000000 };
 function lmSettings(nk) {
     var r = nk.storageRead([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER }]);
     var v = r.length ? r[0].value : {}, all = {};
@@ -8004,124 +8064,6 @@ function lmRequireOpen(nk, sport) {
         throw rxError(ERR.FAILED_PRECONDITION, 'predictions are closed for now');
 }
 // ---------------------------------------------------------------- the worst result
-// The most points a race can cost. A choice that may come back instead of losing (it needs more
-// than three written arrivals, or is a duel) is not counted on as an income. The orders of
-// arrival are searched with a bound; when the search grows too long the bound itself is the
-// answer, so the result may be too high but never too low.
-function lmWorstRace(race, book) {
-    var pos = [], income = 0, base = 0, duels = {}, named = {}, depth = 1, most = {};
-    for (var key in book) {
-        var cut = key.indexOf('|'), market = key.substr(0, cut), pick = key.substr(cut + 1), b = book[key];
-        var ns = pick === 'odd' || pick === 'even' ? [] : pick.split('-').map(Number), gone = false;
-        for (var i = 0; i < ns.length; i++) {
-            var r = rcRunner(race, ns[i]);
-            if (!r || r.out)
-                gone = true;
-        }
-        if (gone)
-            continue; // comes back
-        if (market === 'race_duel') {
-            var pair = ns.slice().sort(function (x, y) { return x - y; }).join('-');
-            duels[pair] = Math.max(duels[pair] || 0, b.p - b.s);
-            continue;
-        }
-        var placed = /^race_place(\d)$/.exec(market);
-        var m = placed ? { k: 1, top: Number(placed[1]), ord: false } : RC_MARKETS[market];
-        if (!m)
-            continue;
-        var soft = m.top > 3;
-        if (!soft)
-            income += b.s;
-        pos.push({ m: market, ns: ns.length ? ns : [pick === 'odd' ? -1 : -2], ord: m.ord, top: m.top, w: soft ? b.p - b.s : b.p });
-        for (var j = 0; j < ns.length; j++)
-            named[ns[j]] = true;
-        depth = Math.max(depth, m.top);
-        // how many choices of one market can be right together
-        most[market] = market === 'race_couplace' ? 3 : market === 'race_2of4' ? 6 : m.k === 1 ? m.top : 1;
-    }
-    for (var d in duels)
-        base += duels[d];
-    pos.sort(function (x, y) { return y.w - x.w; });
-    // horses nobody chose are all alike, but for being odd or even: -1 and -2 stand for them
-    var horses = [], spare = 0, odd = false, even = false;
-    for (var h = 0; h < race.runners.length; h++) {
-        var run = race.runners[h];
-        if (run.out)
-            continue;
-        if (named[run.n])
-            horses.push(run.n);
-        else {
-            spare++;
-            if (run.n % 2 === 1)
-                odd = true;
-            else
-                even = true;
-        }
-    }
-    depth = Math.min(depth, horses.length + spare);
-    // which choices are still possible after these arrivals, and the most they can pay together
-    var alive = function (list, arr) {
-        var left = [], used = {}, bound = 0;
-        for (var i = 0; i < list.length; i++) {
-            var p = list[i], ok = true;
-            if (p.ns[0] < 0)
-                ok = !arr.length || (arr[0] === -1 || (arr[0] > 0 && arr[0] % 2 === 1)) === (p.ns[0] === -1);
-            else if (p.ord)
-                for (var j = 0; ok && j < arr.length && j < p.ns.length; j++)
-                    ok = arr[j] === p.ns[j];
-            else {
-                var miss = 0;
-                for (var k = 0; k < p.ns.length; k++) {
-                    var at = arr.indexOf(p.ns[k]);
-                    if (at < 0 || at >= p.top)
-                        miss++;
-                }
-                ok = miss <= Math.max(0, p.top - arr.length);
-            }
-            if (!ok)
-                continue;
-            left.push(p);
-            if ((used[p.m] = (used[p.m] || 0) + 1) <= most[p.m])
-                bound += p.w; // the list is sorted, the dearest first
-        }
-        return { left: left, bound: bound };
-    };
-    var best = 0, work = 0;
-    var walk = function (list, arr, bound, blanks) {
-        if (bound <= best)
-            return;
-        if (arr.length >= depth || work > LM.WORK) {
-            best = bound;
-            return;
-        }
-        var next = [];
-        var add = function (n) {
-            var a = arr.concat([n]), x = alive(list, a);
-            work += list.length + 1;
-            if (x.bound > best)
-                next.push({ arr: a, left: x.left, bound: x.bound, blanks: blanks - (n < 0 ? 1 : 0) });
-        };
-        for (var i = 0; i < horses.length; i++)
-            if (arr.indexOf(horses[i]) < 0)
-                add(horses[i]);
-        if (blanks > 0) {
-            if (arr.length)
-                add(-3);
-            else {
-                if (odd)
-                    add(-1);
-                if (even)
-                    add(-2);
-            }
-        }
-        next.sort(function (x, y) { return y.bound - x.bound; });
-        for (var j = 0; j < next.length; j++)
-            walk(next[j].left, next[j].arr, next[j].bound, next[j].blanks);
-    };
-    var first = alive(pos, []);
-    walk(first.left, [], first.bound, spare);
-    return Math.max(0, base, base + best - income);
-}
 // The most points a match can cost, over every score up to 4 goals a side in each half. What
 // needs the order or the minutes of the goals may come back, so it is not counted as an income.
 function lmWorstMatch(book) {
@@ -8176,7 +8118,7 @@ function lmWorstMatch(book) {
 // ---------------------------------------------------------------- one more prediction
 // The writes that reserve one more prediction, to go into the same storageWrite as it. Throws
 // when it would pass the cap or the budget, and says how many points still fit.
-function lmReserve(ctx, nk, sport, race, ev, market, pick, points, price) {
+function lmReserve(ctx, nk, sport, ev, market, pick, points, price) {
     var set = lmSettings(nk).all[sport];
     if (!set.on)
         throw rxError(ERR.FAILED_PRECONDITION, 'predictions are closed for now');
@@ -8186,15 +8128,15 @@ function lmReserve(ctx, nk, sport, race, ev, market, pick, points, price) {
     var id = market + '|' + pick, old = book[id];
     var cost = function (n) {
         book[id] = { s: (old ? old.s : 0) + n, p: (old ? old.p : 0) + Math.floor(n * price + 1e-6) };
-        return race ? lmWorstRace(race, book) : lmWorstMatch(book);
+        return lmWorstMatch(book);
     };
     var room = Math.min(set.cap, set.budget + cur.st.net - lmHeldSum(cur.st, ev.id));
     var worst = cost(points);
     // one that costs nothing more is always welcome: it only makes the worst result better
     if (worst > room && !(cur.st.held[ev.id] && worst <= cur.st.held[ev.id].w)) {
-        // finished matches and races may still hold a part of the budget
+        // finished matches may still hold a part of the budget
         if (room < set.cap && lmSettle(ctx, nk, sport, 2))
-            return lmReserve(ctx, nk, sport, race, ev, market, pick, points, price);
+            return lmReserve(ctx, nk, sport, ev, market, pick, points, price);
         var lo = 0, hi = points;
         while (hi - lo > 1) {
             var mid = Math.floor((lo + hi) / 2);
@@ -8214,7 +8156,7 @@ function lmReserve(ctx, nk, sport, race, ev, market, pick, points, price) {
 }
 // Writes a prediction, its points and its reserve together. Another player's prediction at the
 // same moment only means trying again; the same player pressing twice does not.
-function lmPlace(ctx, nk, userId, p, sport, race) {
+function lmPlace(ctx, nk, userId, p, sport) {
     var seen = '';
     for (var go = 0; go < 6; go++) {
         var cur = prPoints(nk, userId);
@@ -8223,8 +8165,8 @@ function lmPlace(ctx, nk, userId, p, sport, race) {
         seen = cur.version;
         if (cur.points < p.points)
             throw rxError(ERR.FAILED_PRECONDITION, 'not enough points');
-        var ev = { id: p.match, ts: p.ts, name: race ? race.name : p.h + ' - ' + p.a };
-        var hold = lmReserve(ctx, nk, sport, race, ev, p.market, p.pick, p.points, p.price);
+        var ev = { id: p.match, ts: p.ts, name: p.h + ' - ' + p.a };
+        var hold = lmReserve(ctx, nk, sport, ev, p.market, p.pick, p.points, p.price);
         try {
             nk.storageWrite([
                 { collection: PR.LIST, key: p.id, userId: userId, value: p, version: '*', permissionRead: 1, permissionWrite: 0 },
@@ -8236,38 +8178,26 @@ function lmPlace(ctx, nk, userId, p, sport, race) {
     }
     throw rxError(ERR.ABORTED, 'try again');
 }
-// Gives back what finished matches and races reserved and counts what they really cost, with the
+// Gives back what finished matches reserved and counts what they really cost, with the
 // same judges as the players' predictions. At most [ask] match pages are asked for.
 function lmSettle(ctx, nk, sport, ask) {
     var cur = lmState(nk, sport), now = Date.now(), done = [];
     var over = ctx.env && ctx.env['RIVALX_DEV'] === '1' && ctx.env['RIVALX_FEED_BASE'] ? 0 : 100 * 60000;
     for (var id in cur.st.held) {
-        var h = cur.st.held[id], race = null, r = null;
-        if (sport === 'race') {
-            var found = rcRead(nk, id);
-            race = found ? found.race : null;
-            if (race && race.st === 'open' && now < h.ts * 1000 + 3 * 86400000)
-                continue;
-        }
-        else {
-            if (now < h.ts * 1000 + over || ask-- <= 0)
-                continue;
-            var page = prFeed(ctx, nk, 'm/' + id + '.json', 120, function (d) { return { r: omResult(d) }; });
-            r = page ? page.r : null;
-            if (!r && now < h.ts * 1000 + 3 * 86400000)
-                continue;
-        }
+        var h = cur.st.held[id];
+        if (now < h.ts * 1000 + over || ask-- <= 0)
+            continue;
+        var page = prFeed(ctx, nk, 'm/' + id + '.json', 120, function (d) { return { r: omResult(d) }; });
+        var r = page ? page.r : null;
+        if (!r && now < h.ts * 1000 + 3 * 86400000)
+            continue;
         var had = nk.storageRead([{ collection: LM.BOOK, key: sport + '_' + id, userId: RX.SYSTEM_USER }]);
-        var book = had.length ? had[0].value.b : {}, net = 0, open = false;
+        var book = had.length ? had[0].value.b : {}, net = 0;
         for (var key in book) {
             var cut = key.indexOf('|'), market = key.substr(0, cut), pick = key.substr(cut + 1);
-            var out = sport === 'race' ? rcJudge(race, market, pick, h.ts) : r ? omJudge(market, pick, r) : 'back';
-            if (!out)
-                open = true;
+            var out = r ? omJudge(market, pick, r) : 'back';
             net += out === 'won' ? book[key].s - book[key].p : out === 'lost' ? book[key].s : 0;
         }
-        if (open)
-            continue;
         cur.st.net += net;
         delete cur.st.held[id];
         done.push(id);
@@ -8289,19 +8219,27 @@ function lmSettle(ctx, nk, sport, ask) {
 // ---------------------------------------------------------------- the dashboard
 function lmView(ctx, nk) {
     var all = lmSettings(nk).all, out = {};
-    for (var i = 0; i < LM.SPORTS.length; i++) {
-        var sport = LM.SPORTS[i], st = lmState(nk, sport).st, held = lmHeldSum(st, ''), list = [];
-        for (var id in st.held)
-            list.push({ id: id, name: st.held[id].name, ts: st.held[id].ts, worst: st.held[id].w, n: st.held[id].n, put: st.held[id].put });
-        list.sort(function (a, b) { return b.worst - a.worst; });
-        out[sport] = { on: all[sport].on, budget: all[sport].budget, cap: all[sport].cap, net: st.net, held: held, free: Math.max(0, all[sport].budget + st.net - held), count: list.length, events: list.slice(0, 30) };
+    var set = all['football'], st = lmState(nk, 'football').st, held = lmHeldSum(st, ''), list = [];
+    for (var id in st.held)
+        list.push({ id: id, name: st.held[id].name, ts: st.held[id].ts, worst: st.held[id].w, n: st.held[id].n, put: st.held[id].put });
+    list.sort(function (a, b) { return b.worst - a.worst; });
+    out['football'] = { on: set.on, budget: set.budget, cap: set.cap, net: st.net, held: held, free: Math.max(0, set.budget + st.net - held), count: list.length, events: list.slice(0, 30) };
+    // the arena of the races: calls that wait for a player, and points standing between players
+    var calls = clAll(nk), waiting = 0, matched = 0;
+    for (var i = 0; i < calls.length; i++) {
+        if (calls[i].st === 'done')
+            continue;
+        if (calls[i].left > 0 && calls[i].ts * 1000 > Date.now())
+            waiting++;
+        for (var j = 0; j < calls[i].takes.length; j++)
+            matched += calls[i].takes[j].held + calls[i].takes[j].put;
     }
+    out['race'] = { on: all['race'].on, waiting: waiting, matched: matched };
     return JSON.stringify({ sports: out, canEdit: rxHasRole(ctx, nk, String(ctx.userId), 'owner') });
 }
 function rpcAdminLimits(ctx, logger, nk, payload) {
     rxRequireRole(ctx, nk, 'content');
     lmSettle(ctx, nk, 'football', 8);
-    lmSettle(ctx, nk, 'race', 0);
     return lmView(ctx, nk);
 }
 // {sport, on} for the content team; {sport, budget, cap} and {sport, reset} for the owner.
@@ -8311,6 +8249,8 @@ function rpcAdminLimitsSet(ctx, logger, nk, payload) {
     if (rxIndexOf(LM.SPORTS, sport) === -1)
         throw rxError(ERR.INVALID, 'no such sport');
     var money = q.budget !== undefined || q.cap !== undefined;
+    if ((money || q.reset) && sport === 'race')
+        throw rxError(ERR.INVALID, 'the races have no budget');
     if (money || q.reset)
         rxRequireRole(ctx, nk, 'owner');
     var cur = lmSettings(nk), s = cur.all[sport], notes = [];
@@ -8992,11 +8932,11 @@ function rpcPredPlace(ctx, logger, nk, payload) {
     if (open >= PR.MAX_OPEN)
         throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
     var p = { id: nk.uuidv4(), match: m.id, ts: m.ts, lg: m.lg, h: m.h.n, a: m.a.n, market: market, pick: pick, points: points, price: price, pays: Math.floor(points * price + 1e-6), status: 'open', at: Date.now() };
-    return lmPlace(ctx, nk, userId, p, 'football', null);
+    return lmPlace(ctx, nk, userId, p, 'football');
 }
 // Horse races for the free predictions. The staff enter a race and its runners from the public
-// programme, and the finishing order after it is run. Points only: the same free points as
-// football, never bought, sent or turned into dinars; no wallet is touched here.
+// programme, and the finishing order after it is run. The prices here are a suggestion: the
+// players set their own and take each other's calls in the arena (89_calls), never the house.
 var RC = { LIST: 'races', KEEP_DAYS: 14 };
 function rcNo(race) {
     var m = /^fr-\d+-r\d+c(\d+)$/.exec(race.id);
@@ -9300,26 +9240,11 @@ function rpcRaceQuote(ctx, logger, nk, payload) {
     var q = rcAsked(nk, rxParse(payload));
     return JSON.stringify({ price: q.price, pick: q.pick });
 }
+// The house takes no side in the races any more: a prediction goes to the arena (call_create)
+// and stands only against the players who accept it. Kept to tell the older apps so.
 function rpcRacePlace(ctx, logger, nk, payload) {
-    var userId = rxRequireUser(ctx);
-    var req = rxParse(payload);
-    var points = Number(req.points);
-    if (!(points >= PR.MIN) || points !== Math.floor(points))
-        throw rxError(ERR.INVALID, 'the least is 10 points');
-    lmRequireOpen(nk, 'race');
-    var q = rcAsked(nk, req), race = q.race;
-    if (Math.abs(q.price - Number(req.price)) > 0.0001)
-        return JSON.stringify({ changed: true, price: q.price });
-    var c = prCatchUp(ctx, logger, nk, userId);
-    if (c.list.filter(function (x) { return x.status === 'open'; }).length >= PR.MAX_OPEN)
-        throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
-    var names = RC_MARKETS[q.market].k ? q.pick.split('-').map(function (n) { return rcRunner(race, Number(n)).h; }).join(', ') : '';
-    var p = {
-        id: nk.uuidv4(), match: race.id, ts: race.ts, lg: 'race', h: names, a: race.name,
-        market: q.market === 'race_place' ? 'race_place' + rcPlaces(race) : q.market.replace('race_top', 'race_place'), pick: q.pick, points: points, price: q.price, pays: Math.floor(points * q.price + 1e-6), status: 'open', at: Date.now(),
-        rno: rcNo(race), track: race.track, j: RC_MARKETS[q.market].k === 1 ? rcRunner(race, Number(q.pick)).j : '',
-    };
-    return lmPlace(ctx, nk, userId, p, 'race', race);
+    rxRequireUser(ctx);
+    throw rxError(ERR.FAILED_PRECONDITION, 'race predictions are made in the arena');
 }
 // ---------------------------------------------------------------- the staff's side
 function rpcAdminRaces(ctx, logger, nk, payload) {
@@ -12055,6 +11980,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('call_create', rpcCallCreate);
     initializer.registerRpc('call_take', rpcCallTake);
     initializer.registerRpc('call_cancel', rpcCallCancel);
+    initializer.registerRpc('call_refuse', rpcCallRefuse);
     initializer.registerRpc('arena_alerts', rpcArenaAlerts);
     initializer.registerRpc('admin_races', rpcAdminRaces);
     initializer.registerRpc('admin_limits', rpcAdminLimits);

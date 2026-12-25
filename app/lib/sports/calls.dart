@@ -24,6 +24,11 @@ class Calls extends ChangeNotifier {
     notifyListeners();
   }
 
+  void remove(String id) {
+    open?.removeWhere((c) => c.id == id);
+    notifyListeners();
+  }
+
   void clear() {
     open = null;
     slips = const [];
@@ -38,7 +43,9 @@ class HorseCall {
   String get name => '${j['name']}';
   String get horse => '${j['h']}';
   int get number => _n('n');
-  bool get win => j['kind'] == 'win';
+  String get kind => '${j['kind']}';
+  List<int> get horses => callHorses(j);
+  bool get waiting => at.isAfter(DateTime.now()); // at the start it leaves the arena
   bool get yes => j['yes'] == true;
   bool get mine => j['isMine'] == true;
   double get price => (j['price'] as num? ?? 2).toDouble();
@@ -60,7 +67,23 @@ class HorseCall {
 int callFee(int profit) => (profit * .1 + 1e-6).floor();
 
 /// "Arrives in the first three", "does not win"…
-String callSays(Strings s, bool win, bool yes) => s.t('cl_${win ? 'win' : 'top3'}_${yes ? 'yes' : 'no'}');
+String callSays(Strings s, String kind, bool yes) => kind.startsWith('race_') ? '${s.t(yes ? 'cl_combo_yes' : 'cl_combo_no')} ${RaceBet.label(s, kind)}' : s.t('cl_${kind}_${yes ? 'yes' : 'no'}');
+
+/// The horses a call or its receipt is about: one, those of a combined bet, or none (odd / even).
+List<int> callHorses(Map<String, dynamic> j) {
+  final pick = '${j['pick'] ?? ''}';
+  return pick.isEmpty ? [(j['n'] as num? ?? 0).toInt()] : [for (final x in pick.split('-')) if (int.tryParse(x) != null) int.parse(x)];
+}
+
+String callName(Strings s, Map<String, dynamic> j) => '${j['h']}'.isEmpty ? s.t('rc_${j['pick']}') : '${j['h']}';
+
+/// The jockey of one horse, or the numbers of a combined bet.
+Widget _callFace(List<int> horses, double size) => horses.length == 1
+    ? Jockey(horses.first, size: size)
+    : SizedBox(
+        width: size,
+        child: horses.isEmpty ? HorseMark(size: size * .7, color: _muted) : Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.center, children: [for (final n in horses) _Cloth(n, size: size * .42)]),
+      );
 
 String _callError(Strings s, Object e) {
   final why = e is NakamaException ? e.message : '';
@@ -105,6 +128,34 @@ class CallCard extends StatelessWidget {
     onChanged();
   }
 
+  /// Refusing hides it from me only; the others still see it.
+  Future<void> _refuse(BuildContext context) async {
+    final s = context.s;
+    final app = AppScope.read(context);
+    if (app.isGuest) return askToSignIn(context);
+    final bar = ScaffoldMessenger.of(context);
+    try {
+      await app.rpc('call_refuse', {'id': call.id});
+      Calls.instance.remove(call.id);
+      bar
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(s.t('cl_refused')),
+          action: SnackBarAction(
+            label: s.t('cl_undo'),
+            onPressed: () async {
+              try {
+                await app.rpc('call_refuse', {'id': call.id, 'undo': true});
+                await Calls.instance.load(app);
+              } catch (_) {}
+            },
+          ),
+        ));
+    } catch (e) {
+      bar.showSnackBar(SnackBar(content: Text(_callError(s, e))));
+    }
+  }
+
   Future<void> _cancel(BuildContext context) async {
     final s = context.s;
     final app = AppScope.read(context);
@@ -141,7 +192,7 @@ class CallCard extends StatelessWidget {
                   Text('${c.j['rname']}  ·  ${_raceDay(s, c.at)} ${_hhmm(c.at)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(12, color: const Color(0xD9FFFFFF))),
                 ]),
               ),
-              _Countdown(c.at, color: _raceGold),
+              _Countdown(c.at, color: _raceGold, onEnd: onChanged),
             ]),
           ),
         ),
@@ -149,14 +200,14 @@ class CallCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
           child: Column(children: [
             Row(children: [
-              Jockey(c.number, size: 66),
+              _callFace(c.horses, 66),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(c.horse, maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(17, weight: FontWeight.w800)),
+                  Text(callName(s, c.j), maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(c.horses.length > 1 ? 14.5 : 17, weight: FontWeight.w800)),
                   if ('${c.j['j'] ?? ''}'.isNotEmpty) Text('${c.j['j']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(12.5, color: _muted)),
                   const SizedBox(height: 5),
-                  _Side(callSays(s, c.win, c.yes), c.yes),
+                  _Side(callSays(s, c.kind, c.yes), c.yes),
                 ]),
               ),
               const SizedBox(width: 10),
@@ -175,7 +226,7 @@ class CallCard extends StatelessWidget {
             const SizedBox(height: 12),
             if (c.mine)
               SolidButton(key: ValueKey('cl_cancel_${c.id}'), label: s.t('cl_cancel'), outlined: true, height: 46, fontSize: 15, onTap: () => _cancel(context))
-            else
+            else ...[
               Row(children: [
                 Expanded(flex: 3, child: SolidButton(key: ValueKey('cl_all_${c.id}'), label: '${s.t('cl_all')} ${fmtIqd(c.cover)}', color: _green, height: 46, fontSize: 15, onTap: () => _take(context, all: true))),
                 if (c.cover >= 20) ...[
@@ -183,6 +234,13 @@ class CallCard extends StatelessWidget {
                   Expanded(flex: 2, child: SolidButton(key: ValueKey('cl_part_${c.id}'), label: s.t('cl_part'), outlined: true, height: 46, fontSize: 15, onTap: () => _take(context))),
                 ],
               ]),
+              TextButton(
+                key: ValueKey('cl_no_${c.id}'),
+                onPressed: () => _refuse(context),
+                style: TextButton.styleFrom(foregroundColor: _live, minimumSize: const Size.fromHeight(44)),
+                child: Text(s.t('cl_refuse'), style: _b(14.5, color: _live, weight: FontWeight.w700)),
+              ),
+            ],
           ]),
         ),
       ]),
@@ -263,11 +321,11 @@ class _TakeCallSheetState extends State<TakeCallSheet> {
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Jockey(c.number, size: 64),
+            _callFace(c.horses, 64),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(c.horse, maxLines: 1, overflow: TextOverflow.ellipsis, style: _disp(19)),
+                Text(callName(s, c.j), maxLines: 2, overflow: TextOverflow.ellipsis, style: _disp(c.horses.length > 1 ? 15 : 19)),
                 Text('${s.t('cl_against')} ${c.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(13, color: _muted)),
               ]),
             ),
@@ -277,7 +335,7 @@ class _TakeCallSheetState extends State<TakeCallSheet> {
           Row(children: [
             Text(s.t('cl_you_say'), style: _b(14.5, weight: FontWeight.w700)),
             const SizedBox(width: 9),
-            Flexible(child: _Side(callSays(s, c.win, !c.yes), !c.yes, size: 15)),
+            Flexible(child: _Side(callSays(s, c.kind, !c.yes), !c.yes, size: 15)),
           ]),
           const SizedBox(height: 14),
           Container(
@@ -310,10 +368,12 @@ class _TakeCallSheetState extends State<TakeCallSheet> {
 
 /// Putting up a call: the race, the horse, what is said of it, the price and the points.
 class NewCallScreen extends StatefulWidget {
-  const NewCallScreen({super.key, this.race, this.horse, this.win = false});
+  const NewCallScreen({super.key, this.race, this.horse, this.kind = 'top3', this.pick = '', this.price});
   final Race? race;
   final int? horse;
-  final bool win;
+  final String kind; // win | top2 | top3, or a combined market with its pick
+  final String pick;
+  final double? price; // the suggestion of the race page
   @override
   State<NewCallScreen> createState() => _NewCallScreenState();
 }
@@ -322,9 +382,10 @@ class _NewCallScreenState extends State<NewCallScreen> {
   List<Race>? _races;
   late Race? _race = widget.race;
   late int? _horse = widget.horse;
-  late bool _win = widget.win;
+  late String _kind = widget.kind;
+  bool get _combo => widget.pick.isNotEmpty;
   bool _yes = true;
-  double _price = 2;
+  late double _price = (widget.price ?? 2).clamp(1.1, 100.0).toDouble();
   int _n = 100;
   bool _busy = false, _failed = false;
   String? _error;
@@ -362,7 +423,14 @@ class _NewCallScreenState extends State<NewCallScreen> {
   }
 
   int get _cover => (_n * (_price - 1)).round();
-  bool get _top3 => (_race?.running ?? 0) >= 5;
+  List<String> get _kinds {
+    final n = _race?.running ?? 0;
+    return ['win', if (n >= 4) 'top2', if (n >= 5) 'top3'];
+  }
+
+  /// What is asked of the server: a choice the race does not have becomes the nearest one.
+  String get _what => _combo || _kinds.contains(_kind) ? _kind : _kinds.last;
+  double get _step => _price >= 20 ? 1 : (_price >= 5 ? .5 : .1);
 
   Future<void> _go() async {
     final s = context.s;
@@ -374,7 +442,7 @@ class _NewCallScreenState extends State<NewCallScreen> {
       _error = null;
     });
     try {
-      final r = await app.rpc('call_create', {'race': _race!.id, 'horse': _horse, 'kind': _win || !_top3 ? 'win' : 'top3', 'yes': _yes, 'price': _price, 'points': _n});
+      final r = await app.rpc('call_create', {'race': _race!.id, if (_combo) 'pick': widget.pick else 'horse': _horse, 'kind': _what, 'yes': _yes, 'price': _price, 'points': _n});
       if (!mounted) return;
       Points.instance.set((r['points'] as num?)?.toInt() ?? 0);
       unawaited(HapticFeedback.heavyImpact());
@@ -396,7 +464,9 @@ class _NewCallScreenState extends State<NewCallScreen> {
     final s = context.s;
     final races = _races ?? [if (_race != null) _race!];
     final race = _race;
-    final win = _win || !_top3;
+    final kind = _what;
+    final closed = Points.instance.closed('race');
+    final chosen = [for (final x in widget.pick.split('-')) if (int.tryParse(x) != null) int.parse(x)];
     final runners = [...?race?.runners.where((r) => r['out'] != true)];
     Widget step(IconData i, VoidCallback f) => IconButton(onPressed: () => _set(f), icon: Icon(i, color: _blue, size: 26));
     Widget stepper(String text, Key key, VoidCallback less, VoidCallback more) => Container(
@@ -404,11 +474,11 @@ class _NewCallScreenState extends State<NewCallScreen> {
           decoration: BoxDecoration(color: _card, borderRadius: BorderRadius.circular(15)),
           child: Row(children: [step(Icons.remove_rounded, less), Expanded(child: Text(text, key: key, textAlign: TextAlign.center, style: _m(23))), step(Icons.add_rounded, more)]),
         );
-    double fix(double v) => ((v.clamp(1.1, 20.0)) * 100).round() / 100;
+    double fix(double v) => ((v.clamp(1.1, 100.0)) * 100).round() / 100;
     return Scaffold(
       backgroundColor: _bg,
       appBar: AppBar(backgroundColor: _bg, surfaceTintColor: Colors.transparent, title: Text(s.t('cl_new'), style: _disp(21)), actions: const [PointsPill(), SizedBox(width: 14)]),
-      bottomNavigationBar: _horse == null
+      bottomNavigationBar: _horse == null && !_combo
           ? null
           : Container(
               decoration: BoxDecoration(color: _card, borderRadius: const BorderRadius.vertical(top: Radius.circular(20)), border: Border(top: BorderSide(color: _line))),
@@ -423,13 +493,31 @@ class _NewCallScreenState extends State<NewCallScreen> {
                       style: _b(13.5, color: _error != null ? _live : _text, weight: FontWeight.w600),
                     ),
                     const SizedBox(height: 10),
-                    SolidButton(key: const ValueKey('cl_publish'), label: s.t('cl_publish'), color: _green, height: 54, loading: _busy, onTap: _go),
+                    SolidButton(key: const ValueKey('cl_publish'), label: s.t(closed ? 'pd_closed' : 'cl_publish'), color: _green, height: 54, loading: _busy, onTap: closed ? null : _go),
                   ]),
                 ),
               ),
             ),
       body: ListView(key: const ValueKey('cl_page'), padding: const EdgeInsets.fromLTRB(16, 4, 16, 30), children: [
-        if (races.isEmpty)
+        if (_combo) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: _card, borderRadius: BorderRadius.circular(18)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(RaceBet.label(s, kind), style: _disp(19)),
+              if (race != null) Text('${race.name}  ·  ${_raceDay(s, race.at)} ${_hhmm(race.at)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(13, color: _muted)),
+              const SizedBox(height: 6),
+              if (chosen.isEmpty) Text(s.t('rc_${widget.pick}'), style: _b(16, weight: FontWeight.w800)),
+              for (final n in chosen)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(children: [_Cloth(n, size: 30), const SizedBox(width: 10), Expanded(child: Text('${race?.runner(n)?['h'] ?? n}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15, weight: FontWeight.w700)))]),
+                ),
+            ]),
+          ),
+          ..._terms(context, kind, stepper, fix),
+        ] else if (races.isEmpty)
           Padding(
             padding: const EdgeInsets.all(40),
             child: Center(
@@ -492,43 +580,53 @@ class _NewCallScreenState extends State<NewCallScreen> {
                 ),
             ]),
           ),
-          if (_horse != null) ...[
-            _title('cl_what'),
-            Row(children: [
-              if (_top3) ...[Expanded(child: PickChip(key: const ValueKey('cl_top3'), label: s.t('cl_top3'), expand: true, active: !win, onTap: () => _set(() => _win = false))), const SizedBox(width: 8)],
-              Expanded(child: PickChip(key: const ValueKey('cl_win'), label: s.t('cl_win'), expand: true, active: win, onTap: () => _set(() => _win = true))),
-            ]),
-            const SizedBox(height: 8),
-            Row(children: [
-              for (final (i, y) in [true, false].indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(child: PickChip(key: ValueKey('cl_yes_$y'), label: callSays(s, win, y), expand: true, active: _yes == y, onTap: () => _set(() => _yes = y))),
-              ],
-            ]),
-            _title('cl_price'),
-            stepper(_rp(_price), const ValueKey('cl_price_v'), () => _price = fix(_price - .1), () => _price = fix(_price + .1)),
-            const SizedBox(height: 8),
-            Row(children: [
-              for (final (i, v) in [1.5, 2.0, 3.0, 5.0].indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(child: PickChip(label: _rp(v), expand: true, active: _price == v, onTap: () => _set(() => _price = v))),
-              ],
-            ]),
-            _title('cl_points'),
-            stepper(fmtIqd(_n), const ValueKey('cl_points_v'), () => _n = _n > 100 ? _n - 100 : 10, () => _n = _n < 100 ? 100 : _n + 100),
-            const SizedBox(height: 8),
-            Row(children: [
-              for (final (i, v) in [50, 100, 500, 1000].indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(child: PickChip(label: fmtIqd(v), expand: true, active: _n == v, onTap: () => _set(() => _n = v))),
-              ],
-            ]),
-            const SizedBox(height: 14),
-            Text('${s.t('cl_rules')} ${s.t('cl_fee')} ${s.t('pd_note')}', textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
-          ],
+          if (_horse != null) ..._terms(context, kind, stepper, fix),
         ],
       ]),
     );
+  }
+
+  /// The caller's side, price and points.
+  List<Widget> _terms(BuildContext context, String kind, Widget Function(String, Key, VoidCallback, VoidCallback) stepper, double Function(double) fix) {
+    final s = context.s;
+    return [
+      _title('cl_what'),
+      if (!_combo) ...[
+        Row(children: [
+          for (final (i, k) in _kinds.indexed) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(child: PickChip(key: ValueKey('cl_$k'), label: s.t('cl_${k}_yes'), expand: true, active: kind == k, onTap: () => _set(() => _kind = k))),
+          ],
+        ]),
+        const SizedBox(height: 8),
+      ],
+      Row(children: [
+        for (final (i, y) in [true, false].indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: PickChip(key: ValueKey('cl_yes_$y'), label: _combo ? s.t(y ? 'cl_combo_yes' : 'cl_combo_no') : callSays(s, kind, y), expand: true, active: _yes == y, onTap: () => _set(() => _yes = y))),
+        ],
+      ]),
+      _title('cl_price'),
+      stepper(_rp(_price), const ValueKey('cl_price_v'), () => _price = fix(_price - _step), () => _price = fix(_price + _step)),
+      const SizedBox(height: 8),
+      Row(children: [
+        for (final (i, v) in [1.5, 2.0, 3.0, 5.0].indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: PickChip(label: _rp(v), expand: true, active: _price == v, onTap: () => _set(() => _price = v))),
+        ],
+      ]),
+      _title('cl_points'),
+      stepper(fmtIqd(_n), const ValueKey('cl_points_v'), () => _n = _n > 100 ? _n - 100 : 10, () => _n = _n < 100 ? 100 : _n + 100),
+      const SizedBox(height: 8),
+      Row(children: [
+        for (final (i, v) in [50, 100, 500, 1000].indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: PickChip(label: fmtIqd(v), expand: true, active: _n == v, onTap: () => _set(() => _n = v))),
+        ],
+      ]),
+      const SizedBox(height: 14),
+      Text('${s.t('cl_rules')} ${s.t('cl_fee')} ${s.t('pd_note')}', textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
+    ];
   }
 }
 
@@ -583,11 +681,11 @@ class SlipScreen extends StatelessWidget {
         );
     Widget fig(String v, {Color? c}) => Text(v, style: _m(17.5, color: c ?? _text));
     final what = call
-        ? callSays(s, slip['kind'] == 'win', slip['yes'] == true)
+        ? callSays(s, '${slip['kind']}', slip['yes'] == true)
         : race
             ? RaceBet.label(s, market)
             : '${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${slip['pick']}', s.isAr)}';
-    final horses = call ? [_n('n')] : [if (race) for (final x in '${slip['pick']}'.split('-')) if (int.tryParse(x) != null) int.parse(x)];
+    final horses = call ? callHorses(slip) : [if (race) for (final x in '${slip['pick']}'.split('-')) if (int.tryParse(x) != null) int.parse(x)];
     final parts = score.split(' - ');
     final arr = [for (final x in (slip['arr'] as List? ?? const [])) (x as Map).cast<String, dynamic>()];
 

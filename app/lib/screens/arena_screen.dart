@@ -88,7 +88,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
     final s = context.s;
     final games = AppScope.of(context).games;
     final body = ListenableBuilder(listenable: Calls.instance, builder: (context, _) {
-    final calls = _game == null || _game == 'race' ? [...?Calls.instance.open?.where((c) => _filter == 'open' || c.mine)] : const <HorseCall>[];
+    final calls = _game == null || _game == 'race' ? [...?Calls.instance.open?.where((c) => c.waiting && (_filter == 'open' || c.mine))] : const <HorseCall>[];
     final items = _game == 'race' ? const <Map<String, dynamic>>[] : _items;
     return RefreshIndicator(
       color: RxColors.flare,

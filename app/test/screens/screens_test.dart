@@ -224,6 +224,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
         'calls': [
           {'id': 'k1', 'name': 'Ali_Star', 'isMine': false, 'race': 'r1', 'rname': "Prix d'Amérique", 'track': 'Vincennes', 'ts': _now ~/ 1000 + 5400, 'n': 3, 'h': _horses[2]['h'], 'j': _horses[2]['j'], 'kind': 'top3', 'yes': true, 'price': 2, 'pts': 500, 'left': 300, 'cover': 300, 'at': _now + 1000},
           {'id': 'k2', 'name': 'haedir', 'isMine': true, 'race': 'r1', 'rname': "Prix d'Amérique", 'track': 'Vincennes', 'ts': _now ~/ 1000 + 5400, 'n': 1, 'h': _horses[0]['h'], 'j': _horses[0]['j'], 'kind': 'win', 'yes': false, 'price': 1.5, 'pts': 200, 'left': 200, 'cover': 100, 'at': _now - 1000},
+          {'id': 'k3', 'name': 'Noor', 'isMine': false, 'race': 'r1', 'rname': "Prix d'Amérique", 'track': 'Vincennes', 'ts': _now ~/ 1000 + 5400, 'n': 3, 'h': [for (final i in [2, 6, 3]) _horses[i]['h']].join(', '), 'j': '', 'kind': 'race_trio', 'pick': '3-7-4', 'yes': true, 'price': 12, 'pts': 50, 'left': 50, 'cover': 550, 'at': _now - 2000},
         ],
         'slips': [_slip],
       };
@@ -233,8 +234,8 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
       return {'ok': true, 'points': 1700, 'slip': {..._slip, 'id': 's9', 'mine': false, 'yes': false, 'status': 'open', 'points': 150, 'pays': 285, 'rivals': ['Ali_Star'], 'score': '', 'arr': []}};
     case 'race_quote':
       return {'price': 38.4, 'pick': p!['pick']};
-    case 'race_place':
-      return {'changed': true, 'price': 2.7};
+    case 'call_refuse':
+      return {'ok': true};
     case 'pred_quote':
       return {'price': 1.593, 'open': true, 'points': 1850, 'min': 10};
     case 'pred_place':
@@ -444,7 +445,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('rc_combo_go')));
     await run(t, 600);
     await shoot(t, 'race_combo_pick');
-    Navigator.of(t.element(find.byType(RaceSheet))).pop();
+    Navigator.of(t.element(find.byType(NewCallScreen))).pop();
     await t.pumpWidget(const SizedBox());
     await page(const SportsScreen(), 'races');
     await t.scrollUntilVisible(find.text("Prix d'Amérique"), 120, scrollable: find.byType(Scrollable).last);
@@ -454,9 +455,16 @@ void main() {
     await to('rc_win_1', -60);
     await t.tap(find.byKey(const ValueKey('rc_win_1')));
     await run(t, 600);
-    await t.tap(find.byKey(const ValueKey('rc_go')));
-    await run(t, 400);
     await shoot(t, 'race_pick');
+    Navigator.of(t.element(find.byType(NewCallScreen))).pop();
+    await run(t, 500);
+    await to('rc_calls', 60);
+    await t.tap(find.byKey(const ValueKey('rc_calls')));
+    await run(t, 600);
+    await shoot(t, 'race_calls');
+    await t.tap(find.byKey(const ValueKey('cl_no_k1')));
+    await run(t, 500);
+    await shoot(t, 'race_refused');
     await t.pumpWidget(const SizedBox());
     await page(const Scaffold(body: ArenaScreen()), 'arena_calls');
     await t.tap(find.byKey(const ValueKey('cl_part_k1')));

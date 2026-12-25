@@ -1,6 +1,6 @@
 // Horse races for the free predictions. The staff enter a race and its runners from the public
-// programme, and the finishing order after it is run. Points only: the same free points as
-// football, never bought, sent or turned into dinars; no wallet is touched here.
+// programme, and the finishing order after it is run. The prices here are a suggestion: the
+// players set their own and take each other's calls in the arena (89_calls), never the house.
 
 var RC = { LIST: 'races', KEEP_DAYS: 14 };
 
@@ -301,23 +301,11 @@ function rpcRaceQuote(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
   return JSON.stringify({ price: q.price, pick: q.pick });
 }
 
+// The house takes no side in the races any more: a prediction goes to the arena (call_create)
+// and stands only against the players who accept it. Kept to tell the older apps so.
 function rpcRacePlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
-  var userId = rxRequireUser(ctx);
-  var req = rxParse(payload);
-  var points = Number(req.points);
-  if (!(points >= PR.MIN) || points !== Math.floor(points)) throw rxError(ERR.INVALID, 'the least is 10 points');
-  lmRequireOpen(nk, 'race');
-  var q = rcAsked(nk, req), race = q.race;
-  if (Math.abs(q.price - Number(req.price)) > 0.0001) return JSON.stringify({ changed: true, price: q.price });
-  var c = prCatchUp(ctx, logger, nk, userId);
-  if (c.list.filter(function (x) { return x.status === 'open'; }).length >= PR.MAX_OPEN) throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
-  var names = RC_MARKETS[q.market].k ? q.pick.split('-').map(function (n) { return (rcRunner(race, Number(n)) as Runner).h; }).join(', ') : '';
-  var p: Prediction = {
-    id: nk.uuidv4(), match: race.id, ts: race.ts, lg: 'race', h: names, a: race.name,
-    market: q.market === 'race_place' ? 'race_place' + rcPlaces(race) : q.market.replace('race_top', 'race_place'), pick: q.pick, points: points, price: q.price, pays: Math.floor(points * q.price + 1e-6), status: 'open', at: Date.now(),
-    rno: rcNo(race), track: race.track, j: RC_MARKETS[q.market].k === 1 ? (rcRunner(race, Number(q.pick)) as Runner).j : '',
-  };
-  return lmPlace(ctx, nk, userId, p, 'race', race);
+  rxRequireUser(ctx);
+  throw rxError(ERR.FAILED_PRECONDITION, 'race predictions are made in the arena');
 }
 
 // ---------------------------------------------------------------- the staff's side

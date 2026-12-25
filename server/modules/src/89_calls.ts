@@ -1,9 +1,9 @@
 // Horse calls between players, in the arena: one player says a horse will (or will not) win or
-// arrive in the first three, at a price; the others take the opposite side, all of it or a part.
+// arrive in the first two or three, or that a combined bet will come in, at a price; the others take the opposite side, all of it or a part.
 // Free points only, the same as the predictions: never bought, sent or turned into dinars, and
 // no wallet is touched here. The house takes no side: what nobody took goes back to its owner.
 
-var CL = { LIST: 'race_calls', SLIPS: 'call_slips', MAX_OPEN: 10, MAX_TAKES: 40, FEE: 0.1, LOW: 1.1, HIGH: 20, NOTE: 130 };
+var CL = { LIST: 'race_calls', SLIPS: 'call_slips', MAX_OPEN: 10, MAX_TAKES: 40, FEE: 0.1, LOW: 1.1, HIGH: 100, NOTE: 130, HIDDEN: 'call_hidden' };
 
 interface CallTake {
   id: string;
@@ -26,7 +26,8 @@ interface Call {
   n: number;
   h: string;
   j: string;
-  kind: string; // win | top3
+  kind: string; // win | top2 | top3, or a combined market: race_trio, race_duel...
+  pick?: string; // of a combined market: its horses, 7-3-1, or odd | even
   yes: boolean; // the caller's side
   price: number; // the caller's price
   pts: number; // what the caller put up
@@ -50,6 +51,7 @@ interface Slip {
   h: string;
   j: string;
   kind: string;
+  pick: string;
   yes: boolean; // my side
   price: number; // my price
   asked: number; // what I put up
@@ -63,6 +65,32 @@ interface Slip {
   at: number;
 }
 
+// The market of the race a call is about, as rcJudge knows it.
+function clMarket(kind: string): string {
+  return kind === 'win' ? 'race_win' : kind === 'top2' ? 'race_place2' : kind === 'top3' ? 'race_place3' : kind;
+}
+function clPick(c: Call): string {
+  return c.pick || String(c.n);
+}
+// Reads what a new call is about; null when the race has no such choice.
+function clChoice(race: Race, kind: string, q: { [k: string]: any }): { n: number; h: string; j: string; pick: string } | null {
+  var tops: { [k: string]: number } = { win: 2, top2: 4, top3: 5 }; // runners each needs
+  if (kind in tops) {
+    var one = rcRunner(race, Number(q.horse));
+    return one && !one.out && rcRunning(race) >= tops[kind] ? { n: one.n, h: one.h, j: one.j, pick: '' } : null;
+  }
+  var m = RC_MARKETS.hasOwnProperty(kind) ? RC_MARKETS[kind] : null;
+  var pick = m && m.k !== 1 ? rcPick(race, kind, q.pick) : '';
+  if (!m || !pick) return null;
+  var names = m.k ? pick.split('-').map(function (x) { return (rcRunner(race, Number(x)) as Runner).h; }) : [];
+  return { n: m.k ? Number(pick.split('-')[0]) : 0, h: names.join(kind === 'race_duel' ? ' > ' : ', '), j: '', pick: pick };
+}
+// Every horse of the call still runs.
+function clRuns(race: Race, c: Call): boolean {
+  var pick = clPick(c);
+  if (pick === 'odd' || pick === 'even') return true;
+  return pick.split('-').every(function (x) { var r = rcRunner(race, Number(x)); return !!r && !r.out; });
+}
 function clNo(nk: nkruntime.Nakama): string {
   return String(Date.now()).slice(-10) + String(rxRandomInt(nk, 0, 9));
 }
@@ -96,7 +124,7 @@ function clSlips(c: Call, verdict: string, race: Race | null): { u: string; slip
     var closed = c.st === 'done';
     var status = points === 0 ? (closed ? 'back' : 'wait') : verdict === '' ? 'open' : right === null ? 'back' : right ? 'won' : 'lost';
     var got = status === 'won' ? pays : status === 'back' ? points : 0;
-    out.push({ u: u, slip: { id: id, no: no, call: c.id, mine: mine, rname: c.rname, rno: c.rno || 0, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, yes: yes, price: c.price, asked: asked, points: points, pays: pays, got: got, rivals: rivals, status: status, score: order, arr: arr, at: at } });
+    out.push({ u: u, slip: { id: id, no: no, call: c.id, mine: mine, rname: c.rname, rno: c.rno || 0, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, pick: c.pick || '', yes: yes, price: c.price, asked: asked, points: points, pays: pays, got: got, rivals: rivals, status: status, score: order, arr: arr, at: at } });
   };
   var held = 0, back = 0, names: string[] = [];
   for (var i = 0; i < c.takes.length; i++) {
@@ -162,7 +190,7 @@ function clSweep(nk: nkruntime.Nakama, logger: nkruntime.Logger): Call[] {
     var race = races[c.race];
     // the staff may have moved the start
     var ts = race ? race.ts : c.ts;
-    var verdict = rcJudge(race, c.kind === 'win' ? 'race_win' : 'race_place3', String(c.n), ts);
+    var verdict = rcJudge(race, clMarket(c.kind), clPick(c), ts);
     var begun = ts * 1000 <= now || (race !== null && race.st !== 'open');
     if (!verdict && !(begun && c.left > 0) && ts === c.ts) {
       open.push(c);
@@ -199,12 +227,36 @@ function clSweep(nk: nkruntime.Nakama, logger: nkruntime.Logger): Call[] {
 function clView(c: Call, me: string): { [k: string]: any } {
   var mine = 0;
   for (var i = 0; i < c.takes.length; i++) if (c.takes[i].u === me) mine += c.takes[i].put;
-  return { id: c.id, no: c.no, name: c.name, isMine: c.by === me, race: c.race, rname: c.rname, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, yes: c.yes, price: c.price, pts: c.pts, left: c.left, cover: c.cover, took: mine, takers: c.takes.length, at: c.at };
+  return { id: c.id, no: c.no, name: c.name, isMine: c.by === me, race: c.race, rname: c.rname, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, pick: c.pick || '', yes: c.yes, price: c.price, pts: c.pts, left: c.left, cover: c.cover, took: mine, takers: c.takes.length, at: c.at };
+}
+
+// The calls a player refused: they leave that player's arena, the others still see them.
+function clHidden(nk: nkruntime.Nakama, me: string): { ids: string[]; version: string } {
+  var r = nk.storageRead([{ collection: CL.HIDDEN, key: 'main', userId: me }]);
+  return r.length ? { ids: (r[0].value as any).ids || [], version: r[0].version } : { ids: [], version: '*' };
+}
+// {id} refuses a call, {id, undo: true} brings it back.
+function rpcCallRefuse(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  var me = rxRequireUser(ctx);
+  var q = rxParse(payload), id = String(q.id || '');
+  var got = clRead(nk, id);
+  if (!got) throw rxError(ERR.NOT_FOUND, 'call not found');
+  if (got.call.by === me) throw rxError(ERR.INVALID, 'this call is yours');
+  for (var go = 0; go < 4; go++) {
+    var had = clHidden(nk, me), ids = had.ids.filter(function (x) { return x !== id; });
+    if (!q.undo) ids.push(id);
+    try {
+      nk.storageWrite([{ collection: CL.HIDDEN, key: 'main', userId: me, value: { ids: ids.slice(-300) }, version: had.version, permissionRead: 0, permissionWrite: 0 }]);
+      return JSON.stringify({ ok: true });
+    } catch (e) {}
+  }
+  throw rxError(ERR.ABORTED, 'try again');
 }
 
 function rpcCallsHome(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var me = rxRequireUser(ctx);
-  var open = clSweep(nk, logger).filter(function (c) { return c.left > 0 && c.ts * 1000 > Date.now(); });
+  var no = clHidden(nk, me).ids;
+  var open = clSweep(nk, logger).filter(function (c) { return c.left > 0 && c.ts * 1000 > Date.now() && no.indexOf(c.id) < 0; });
   open.sort(function (a, b) { return b.at - a.at; });
   var objs = nk.storageList(me, CL.SLIPS, 100).objects || [];
   var slips = objs.map(function (o) { return o.value as any as Slip; });
@@ -225,8 +277,8 @@ function rpcCallCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
   if (!got || got.race.hidden) throw rxError(ERR.NOT_FOUND, 'race not found');
   var race = got.race;
   if (race.st !== 'open' || race.ts * 1000 <= Date.now()) throw rxError(ERR.FAILED_PRECONDITION, 'the race has started');
-  var horse = rcRunner(race, Number(q.horse));
-  if (!horse || horse.out || (kind !== 'win' && !(kind === 'top3' && rcRunning(race) >= 5))) throw rxError(ERR.INVALID, 'no such pick');
+  var what = clChoice(race, kind, q);
+  if (!what) throw rxError(ERR.INVALID, 'no such pick');
   var cover = Math.round(points * (price - 1));
   if (cover < PR.MIN) throw rxError(ERR.INVALID, 'the least is 10 points');
   prCatchUp(ctx, logger, nk, me); // today's free points
@@ -234,12 +286,12 @@ function rpcCallCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
   if (open >= CL.MAX_OPEN) throw rxError(ERR.FAILED_PRECONDITION, 'too many open calls');
   var c: Call = {
     id: nk.uuidv4(), no: clNo(nk), by: me, name: rxUsername(nk, me), race: race.id, rname: race.name, rno: rcNo(race), track: race.track, ts: race.ts,
-    n: horse.n, h: horse.h, j: horse.j, kind: kind, yes: q.yes !== false, price: price, pts: points, left: points, cover: cover, takes: [], st: 'open', at: Date.now(),
+    n: what.n, h: what.h, j: what.j, kind: kind, pick: what.pick, yes: q.yes !== false, price: price, pts: points, left: points, cover: cover, takes: [], st: 'open', at: Date.now(),
   };
   var add: { [u: string]: number } = {};
   add[me] = -points;
   if (!clCommit(nk, c, '*', add, '', null)) throw rxError(ERR.ABORTED, 'try again');
-  arAnnounce(nk, logger, me, { kind: 'race', id: c.id, from: c.name, h: c.h, n: c.n, bet: c.kind, yes: c.yes, price: c.price, points: c.cover });
+  arAnnounce(nk, logger, me, { kind: 'race', id: c.id, from: c.name, h: c.h, n: c.n, bet: c.kind, pick: c.pick || '', yes: c.yes, price: c.price, points: c.cover });
   return JSON.stringify({ ok: true, call: clView(c, me), points: prPoints(nk, me).points, slip: clSlips(c, '', null)[0].slip });
 }
 
@@ -255,8 +307,7 @@ function rpcCallTake(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrun
     if (x.by === me) throw rxError(ERR.INVALID, 'this call is yours');
     var race = rcRead(nk, x.race);
     if (x.st !== 'open' || !race || race.race.st !== 'open' || race.race.ts * 1000 <= Date.now()) throw rxError(ERR.FAILED_PRECONDITION, 'the race has started');
-    var horse = rcRunner(race.race, x.n);
-    if (!horse || horse.out) throw rxError(ERR.FAILED_PRECONDITION, 'the horse does not run');
+    if (!clRuns(race.race, x)) throw rxError(ERR.FAILED_PRECONDITION, 'the horse does not run');
     if (x.left <= 0) throw rxError(ERR.FAILED_PRECONDITION, 'the call is taken');
     if (put > x.cover) throw rxError(ERR.FAILED_PRECONDITION, 'only ' + x.cover + ' left');
     // no crumbs: a part is ten or more and leaves ten or more, and the last place takes the rest
@@ -312,8 +363,13 @@ function arAnnounce(nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: stri
     logger.warn('arena news: %s', String((e as any).message || e));
   }
 }
+var AR_MARKETS: { [k: string]: string } = {
+  race_exacta: 'الأول والثاني بالترتيب', race_quinella: 'أول اثنين', race_couplace: 'اثنان من أول 3', race_2of4: 'اثنان من أول 4', race_tierce: 'تيرسيه بالترتيب', race_trio: 'تريو',
+  race_superfecta: 'أول 4 بالترتيب', race_quarte: 'كوارتيه', race_quinte: 'كينتيه', race_duel: 'مواجهة حصانين', race_parity: 'رقم الفائز',
+};
 function arText(c: { [k: string]: any }): { title: string; body: string } {
-  if (c.kind === 'race') return { title: 'تحدي خيل جديد في الساحة', body: c.from + ': ' + c.h + (c.yes ? (c.bet === 'win' ? ' يفوز' : ' يصل ضمن أول 3') : c.bet === 'win' ? ' لا يفوز' : ' لا يصل ضمن أول 3') + '، السعر ' + Number(c.price).toFixed(2) };
+  var says: { [k: string]: string } = { win: 'يفوز', top2: 'يصل ضمن أول 2', top3: 'يصل ضمن أول 3' };
+  if (c.kind === 'race') return { title: 'تحدي خيل جديد في الساحة', body: c.from + ': ' + (says[c.bet] ? c.h + (c.yes ? ' ' : ' لا ') + says[c.bet] : (c.yes ? 'يتحقق ' : 'لا يتحقق ') + (AR_MARKETS[c.bet] || 'توقّع') + (c.h ? ' (' + c.h + ')' : c.pick === 'odd' ? ' (فردي)' : ' (زوجي)')) + '، السعر ' + Number(c.price).toFixed(2) };
   return { title: 'لاعب يبحث عن خصم', body: c.from + ' يريد لعب ' + (c.title || 'مباراة') + (c.stake ? ' بـ ' + Number(c.stake).toLocaleString('en-US') + ' د.ع' : ' مجاناً') };
 }
 

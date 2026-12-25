@@ -236,5 +236,5 @@ function rpcPredPlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
   var open = c.list.filter(function (x) { return x.status === 'open'; }).length;
   if (open >= PR.MAX_OPEN) throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
   var p: Prediction = { id: nk.uuidv4(), match: m.id, ts: m.ts, lg: m.lg, h: m.h.n, a: m.a.n, market: market, pick: pick, points: points, price: price, pays: Math.floor(points * price + 1e-6), status: 'open', at: Date.now() };
-  return lmPlace(ctx, nk, userId, p, 'football', null);
+  return lmPlace(ctx, nk, userId, p, 'football');
 }

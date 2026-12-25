@@ -42,6 +42,18 @@ const winner = race2[0].status === 200 ? B : C;
 assert(!(await rpc(C, 'calls_home')).calls.some((x) => x.id === one.id), 'a taken call leaves the arena');
 ok('taken in part and then the rest, never more than there is');
 
+// refusing hides it from that player only
+const seesIt = async (p, id) => (await rpc(p, 'calls_home')).calls.some((x) => x.id === id);
+const no = (await make(A, { horse: 5, points: 50 })).call;
+await bad(A, 'call_refuse', { id: no.id }, /yours/);
+await bad(B, 'call_refuse', { id: 'nothing-here' }, /not found/);
+await rpc(B, 'call_refuse', { id: no.id });
+assert.deepStrictEqual([await seesIt(B, no.id), await seesIt(C, no.id), await seesIt(A, no.id)], [false, true, true]);
+await rpc(B, 'call_refuse', { id: no.id, undo: true });
+assert.strictEqual(await seesIt(B, no.id), true);
+await rpc(A, 'call_cancel', { id: no.id });
+ok('a refused call leaves only the arena of the player who refused it');
+
 const two = (await make(A, { horse: 2, kind: 'win', yes: false, price: 1.5, points: 200 })).call; // A: horse 2 does not win
 assert.strictEqual(two.cover, 100);
 await rpc(C, 'call_take', { id: two.id, points: 40 }); // C: horse 2 wins, at 3.00; 60 stays open
@@ -55,6 +67,7 @@ while (now() <= start) await sleep(400);
 await bad(B, 'call_take', { id: two.id, points: 60 }, /has started/);
 await rpc(A, 'calls_home');
 assert.strictEqual(await pts(A), 300 + 120, 'what nobody took comes back at the start');
+assert.strictEqual(await seesIt(C, two.id), false, 'and it is gone from the arena');
 await rpc(T, 'admin_race_result', { id: race.id, order: [2, 5, 1, 4, 6] });
 await Promise.all([rpc(A, 'calls_home'), rpc(B, 'calls_home'), rpc(C, 'calls_home')]);
 // horse 1 came third: A is right (500 + 500 - 50). Horse 2 won: C is right (40 + 80 - 8).
@@ -62,10 +75,10 @@ assert.strictEqual(await pts(A), 420 + 950);
 assert.strictEqual(await pts(B), winner === B ? 500 : 800);
 assert.strictEqual(await pts(C), 1000 - (winner === C ? 300 : 0) - 40 + 112);
 const slips = (await rpc(A, 'calls_home')).slips;
-assert.deepStrictEqual(slips.map((s) => [s.n, s.status, s.got]), [[3, 'back', 0], [2, 'lost', 0], [1, 'won', 950]]);
-assert.strictEqual(slips[2].score, '2 · 5 · 1');
-assert.deepStrictEqual([slips[2].rno, slips[2].arr.length, slips[2].arr[1]], [8, 5, { n: 5, h: 'Horse 5', j: 'J5' }], 'the whole arrival is on the receipt');
-assert((await rpc(B, 'calls_home')).slips.every((s) => s.status === 'lost' && s.no.startsWith(slips[2].no)));
+assert.deepStrictEqual(slips.map((s) => [s.n, s.status, s.got]), [[3, 'back', 0], [2, 'lost', 0], [5, 'back', 0], [1, 'won', 950]]);
+assert.strictEqual(slips[3].score, '2 · 5 · 1');
+assert.deepStrictEqual([slips[3].rno, slips[3].arr.length, slips[3].arr[1]], [8, 5, { n: 5, h: 'Horse 5', j: 'J5' }], 'the whole arrival is on the receipt');
+assert((await rpc(B, 'calls_home')).slips.every((s) => s.status === 'lost' && s.no.startsWith(slips[3].no)));
 ok('settled from the order of arrival, once, with a receipt for everyone');
 
 const off = (await rpc(T, 'admin_race_save', { name: 'Prix Annule', ts: now() + 600, runners })).race;

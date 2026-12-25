@@ -1712,6 +1712,26 @@ const DEMO = (() => {
   };
   return { call: async (id, body) => { await new Promise((r) => setTimeout(r, 120)); if (!api[id]) throw new Error('غير متاح في العرض التجريبي'); return JSON.parse(JSON.stringify(api[id](body))); } };
 })();
+
+// A page left open keeps running the old version: when a new one is published, say so.
+(() => {
+  let mine = '', bar = null;
+  const look = async () => {
+    if (document.hidden || bar) return;
+    try {
+      const r = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' }), now = r.ok ? r.headers.get('etag') || '' : '';
+      if (!now) return;
+      if (!mine) { mine = now; return; }
+      if (now === mine) return;
+      bar = document.createElement('button');
+      bar.id = 'newVersion'; bar.className = 'btn'; bar.textContent = 'توجد نسخة جديدة من اللوحة. اضغط للتحديث';
+      bar.style.cssText = 'position:fixed;z-index:99;inset:auto 16px calc(16px + env(safe-area-inset-bottom));min-height:52px';
+      bar.onclick = async () => { await fetch(location.pathname, { cache: 'reload' }).catch(() => {}); location.reload(); };
+      document.body.append(bar);
+    } catch {}
+  };
+  look(); setInterval(look, 60000); document.addEventListener('visibilitychange', look);
+})();
 </script>
 </body>
 </html>

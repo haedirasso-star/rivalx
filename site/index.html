@@ -227,6 +227,7 @@ async function call(id, body) {
 function translate(m) {
   const map = [
     ['owners only', 'هذه العملية للمالك فقط'], ['treasurers only', 'لمسؤولي الخزينة فقط'], ['referees only', 'للحكام فقط'],
+    ['race has started', 'بدأ السباق، لا يمكن تعديله'], ['race has not started', 'السباق لم يبدأ بعد'], ['race result is final', 'النتيجة مسجّلة ونهائية'], ['race order', 'ترتيب الوصول غير صحيح: اكتب أرقام أول 3 خيول مشاركة'], ['race time must', 'وقت السباق يجب أن يكون قادماً'], ['race needs a name', 'اكتب اسم السباق'], ['race needs two', 'أضف حصانين على الأقل'], ['race runner', 'سطر حصان غير صحيح أو رقمه مكرر'], ['race changed', 'تغيّر السباق من مكان آخر، افتحه من جديد'],
     ['contents only', 'لمحرري المحتوى فقط'], ['distributors only', 'لموزعي الهدايا فقط'], ['staff only', 'هذا الحساب ليس من الإدارة'],
     ['reserve does not have', 'الاحتياطي لا يكفي. اسكّ (Mint) كمية أولاً'], ['does not have that many', 'الحساب لا يملك هذا الرصيد'],
     ['not enough coins', 'رصيدك لا يكفي'], ['note explaining', 'اكتب سبباً واضحاً (3 أحرف على الأقل)'], ['per-grant limit', 'المبلغ أكبر من الحد المسموح للعملية'],
@@ -313,6 +314,7 @@ const VIEWS = [
   { id: 'withdraw', label: 'طلبات السحب', icon: '⇩', show: () => has('treasurer') },
   { id: 'verify', label: 'طلبات التوثيق', icon: '✓', show: () => has('treasurer') },
   { id: 'transfers', label: 'التحويلات والمحافظ', icon: '⇄', show: () => has('treasurer') },
+  { id: 'races', label: 'سباق الخيل', icon: '⚑', show: () => has('content') },
   { id: 'channel', label: 'فيديو قناة TOTV', icon: '▶', show: () => has('content') },
   { id: 'content', label: 'المحتوى والصور', icon: '▦', show: () => has('content') },
   { id: 'team', label: 'فريق الإدارة', icon: '⚿', show: () => has('owner') },
@@ -349,7 +351,7 @@ $('#drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') cl
 const coin = (n, signed) => `<span class="mono ltr">${signed && n > 0 ? '+' : ''}${fmt(n)} <span class="muted">${esc(S.cur)}</span></span>`;
 const STATUS_AR = { open: 'بانتظار خصم', live: 'جارية', disputed: 'نزاع', resolved: 'منتهية', cancelled: 'ملغاة', void: 'أعيدت' };
 const STATUS_CLS = { live: 'gold', disputed: 'bad', resolved: 'ok' };
-const KIND_AR = { mint: 'سكّ عملة', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', distributor_gift: 'هدية موزع', ban: 'حظر', unban: 'فك حظر', watch: 'مشاهدة مباراة', roles: 'أدوار', content: 'محتوى' };
+const KIND_AR = { mint: 'سكّ عملة', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', distributor_gift: 'هدية موزع', ban: 'حظر', unban: 'فك حظر', watch: 'مشاهدة مباراة', race: 'سباق خيل', roles: 'أدوار', content: 'محتوى' };
 const REASON_AR = { purchase: 'إيداع', withdraw_hold: 'طلب سحب (محجوز)', withdraw_paid: 'سحب مدفوع', withdraw_reject: 'سحب مرفوض: أعيد', withdraw_cancel: 'سحب ملغى: أعيد', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', escrow: 'حجز', prize: 'جائزة مباراة', refund_cancel: 'استرداد', refund_void: 'استرداد', refund_referee: 'استرداد حكم', refund_no_show: 'استرداد', mint: 'سكّ' };
 const gameName = (id) => (S.content?.games || []).find((g) => g.id === id)?.name_ar || id;
 
@@ -1205,6 +1207,59 @@ RENDER.channel = async () => {
 
 // Content
 const STAKES = [1000, 2000, 3000, 5000, 10000, 20000, 25000, 50000, 100000];
+// Horse races: entered from the public programme, the order of arrival after the race
+RENDER.races = async (edit) => {
+  const { races } = await call('admin_races');
+  const cur = edit ? races.find((r) => r.id === edit) : null;
+  const local = (t) => { const d = new Date(t * 1000); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+  const ST = { open: 'قادم', done: 'انتهى', void: 'ملغى' };
+  const line = (r) => [r.n, r.h, r.j || '-', r.p || ''].join(' , ') + (r.out ? ' , خارج' : '');
+  const now = Date.now() / 1000;
+  $('#main').innerHTML = `<h1>سباق الخيل</h1><p class="sub">أضف السباق من البرنامج الرسمي، وبعد انتهائه اكتب ترتيب الوصول فتُحسب نقاط اللاعبين وحدها. التوقعات بنقاط مجانية فقط.</p>
+    <div class="card"><b>${cur ? 'تعديل السباق' : 'سباق جديد'}</b>
+      <div class="grid g2" style="margin-top:12px">
+        <div class="field"><label>اسم السباق</label><input id="rcN" maxlength="60" placeholder="Prix d'Amérique" value="${esc(cur?.name || '')}"></div>
+        <div class="field"><label>الميدان</label><input id="rcT" maxlength="40" placeholder="Vincennes" value="${esc(cur?.track || '')}"></div>
+        <div class="field"><label>وقت البداية (بتوقيت جهازك)</label><input id="rcW" type="datetime-local" class="ltr" value="${cur ? local(cur.ts) : ''}"></div>
+        <div class="field"><label>المسافة بالمتر</label><input id="rcD" type="number" class="ltr" value="${cur?.dist || ''}"></div>
+        <div class="field"><label>النوع</label><select id="rcK">${[['flat', 'مستوٍ'], ['trot', 'خبب'], ['jump', 'حواجز']].map(([v, t]) => `<option value="${v}" ${cur?.kind === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      </div>
+      <div class="field"><label>الخيول، كل حصان بسطر: الرقم , الاسم , الفارس , السعر (السعر اختياري)</label>
+        <textarea id="rcR" class="ltr" rows="9" style="width:100%" placeholder="1 , Idao de Tillard , C. Duvaldestin , 2.4&#10;2 , Hokkaido Jiel , F. Nivard , 9">${esc((cur?.runners || []).map(line).join('\n'))}</textarea></div>
+      <p class="muted" style="font-size:13px">بدون سعر يُحسب السعر من عدد الخيول. الحصان الذي لا يشارك: اكتب «خارج» آخر سطره فترجع نقاط من توقّعه.</p>
+      <div class="row"><button class="btn" id="rcSave">${cur ? 'حفظ التعديل' : 'إضافة السباق'}</button>${cur ? '<button class="btn ghost" id="rcNew">إلغاء التعديل</button>' : ''}</div></div>
+    <h2>السباقات (${races.length})</h2>
+    ${!races.length ? '<div class="card empty">لا سباقات بعد</div>' : races.map((r) => `<div class="card" style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><b>${esc(r.name)}</b><span class="badge ${r.st === 'open' ? 'ok' : ''}">${r.st === 'open' && r.ts < now ? 'بانتظار النتيجة' : ST[r.st]}</span></div>
+      <div class="muted">${esc(r.track)} · ${when(r.ts)} · ${r.runners.filter((x) => !x.out).length} خيول</div>
+      ${r.st === 'done' ? `<div style="margin-top:6px">الوصول: <b class="ltr">${r.order.join(' - ')}</b></div>` : ''}
+      ${r.st === 'open' ? `<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">${r.ts > now ? `<button class="btn sec" data-edit="${esc(r.id)}">تعديل</button>` : `<input class="ltr" style="width:150px" placeholder="3 7 1" data-order="${esc(r.id)}"><button class="btn" data-res="${esc(r.id)}">تسجيل الوصول</button>`}
+        <button class="btn ghost" data-void="${esc(r.id)}">إلغاء السباق</button></div>` : ''}</div>`).join('')}`;
+  const run = (fn) => async () => { try { await fn(); } catch (e) { toast(e.message, true); } };
+  $('#rcSave').onclick = run(async () => {
+    const runners = $('#rcR').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+      let f = l.split(/\s*[,،;\t|]\s*/);
+      const out = /^(خارج|NP|out)$/i.test(f[f.length - 1]);
+      if (out) f = f.slice(0, -1);
+      return { n: Number(f[0]), h: f[1] || '', j: f[2] && f[2] !== '-' ? f[2] : '', p: Number(f[3]) || 0, out };
+    });
+    const ts = Math.floor(new Date($('#rcW').value).getTime() / 1000) || 0;
+    await call('admin_race_save', { ...(cur ? { id: cur.id } : {}), name: $('#rcN').value, track: $('#rcT').value, kind: $('#rcK').value, dist: Number($('#rcD').value) || 0, ts, runners });
+    toast('حُفظ وصار ظاهراً في التطبيق'); RENDER.races();
+  });
+  if ($('#rcNew')) $('#rcNew').onclick = () => RENDER.races();
+  $('#main').querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => { RENDER.races(b.dataset.edit); scrollTo(0, 0); }));
+  $('#main').querySelectorAll('[data-res]').forEach((b) => (b.onclick = run(async () => {
+    const order = $(`[data-order="${b.dataset.res}"]`).value.split(/\D+/).filter(Boolean).map(Number);
+    const race = races.find((r) => r.id === b.dataset.res);
+    if (!(await ask(`${race.name}: الوصول ${order.map((n) => n + ' ' + (race.runners.find((x) => x.n === n)?.h || '؟')).join('، ')}. النتيجة نهائية، تأكيد؟`))) return;
+    await call('admin_race_result', { id: race.id, order }); toast('سُجّلت النتيجة'); RENDER.races();
+  })));
+  $('#main').querySelectorAll('[data-void]').forEach((b) => (b.onclick = run(async () => {
+    if (!(await ask('إلغاء السباق وإرجاع نقاط كل من توقّعه؟'))) return;
+    await call('admin_race_result', { id: b.dataset.void, cancel: true }); toast('أُلغي السباق'); RENDER.races();
+  })));
+};
+
 RENDER.content = async () => {
   const c = await call('content_get');
   S.content = c.content; S.contentVersion = c.version;
@@ -1505,6 +1560,12 @@ const DEMO = (() => {
   const fail = (m) => { throw new Error(translate(m)); };
   const api = {
     admin_me: () => me,
+    admin_races: () => ({ races: (S.mockRaces ||= [
+      { id: 'race-0001', name: "Prix d'Amérique", track: 'Vincennes', kind: 'trot', dist: 2700, ts: Math.floor(Date.now() / 1000) + 9000, st: 'open', order: [], runners: [{ n: 1, h: 'Horse A', j: 'Jockey A', p: 2.4 }, { n: 2, h: 'Horse B', j: 'Jockey B', p: 9 }, { n: 3, h: 'Horse C', j: 'Jockey C', p: 0 }] },
+      { id: 'race-0002', name: 'Prix de Paris', track: 'Vincennes', kind: 'trot', dist: 4150, ts: Math.floor(Date.now() / 1000) - 900, st: 'open', order: [], runners: [{ n: 1, h: 'Horse D', j: '', p: 0 }, { n: 2, h: 'Horse E', j: '', p: 0 }, { n: 3, h: 'Horse F', j: '', p: 0 }] },
+    ]) }),
+    admin_race_save: (b) => { const l = S.mockRaces, h = l.find((r) => r.id === b.id); if (h) Object.assign(h, b); else l.unshift({ ...b, id: 'race-' + Date.now(), st: 'open', order: [] }); return {}; },
+    admin_race_result: (b) => { const r = S.mockRaces.find((x) => x.id === b.id); r.st = b.cancel ? 'void' : 'done'; r.order = b.order || []; return {}; },
     channel_get: () => ({ ...cvDemo }),
     channel_put: () => ({ ok: true }),
     channel_save: (b) => Object.assign(cvDemo, { on: !!b.on, title: b.title || '', id: b.url ? '' : b.id || '', size: b.size || cvDemo.size, url: b.url || '' }),

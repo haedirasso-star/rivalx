@@ -427,6 +427,7 @@ class PredictionRow extends StatelessWidget {
     final points = (p['points'] as num? ?? 0).toInt(), pays = (p['pays'] as num? ?? 0).toInt();
     final color = switch (st) { 'won' => RxColors.win, 'lost' => RxColors.flare2, 'open' => RxColors.gold, _ => _muted };
     final market = '${p['market']}';
+    final race = market.startsWith('race_');
     final at = DateTime.fromMillisecondsSinceEpoch((p['ts'] as num? ?? 0).toInt() * 1000);
     final score = '${p['score'] ?? ''}'.split(' - ');
     return Container(
@@ -436,9 +437,9 @@ class PredictionRow extends StatelessWidget {
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(score.length == 2 ? '${p['h']} ${score[0]} : ${score[1]} ${p['a']}' : '${p['h']} × ${p['a']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15, weight: FontWeight.w800)),
+            Text(race ? '${p['pick']}  ${p['h']}' : score.length == 2 ? '${p['h']} ${score[0]} : ${score[1]} ${p['a']}' : '${p['h']} × ${p['a']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15, weight: FontWeight.w800)),
             const SizedBox(height: 2),
-            Text('${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${p['pick']}', s.isAr)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(13.5)),
+            Text(race ? '${p['a']}: ${market == 'race_win' ? s.t('rc_win_long') : '${s.t('rc_place_long')} ${market.replaceAll('race_place', '')}'}' : '${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${p['pick']}', s.isAr)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(13.5)),
             const SizedBox(height: 2),
             Text('${at.day}/${at.month}  ${_hhmm(at)}  ·  ${MatchOdds.exact((p['price'] as num? ?? 0).toDouble())}', style: _b(12.5, color: _muted)),
           ]),

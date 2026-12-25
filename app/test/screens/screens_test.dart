@@ -83,6 +83,11 @@ Future<void> smooth(WidgetTester t, String name) async {
   print('SMOOTH $name ${(w.elapsedMicroseconds / 40000).toStringAsFixed(1)} ms');
 }
 
+final _horses = [
+  for (final (i, h) in ['Alpha du Nord', 'Belle Étoile', 'Cador', 'Dame Blanche', 'Éclair', 'Fanfaron', 'Galant', 'Hirondelle'].indexed)
+    {'n': i + 1, 'h': h, 'j': 'Jockey ${i + 1}', 'out': i == 5, 'win': i == 5 ? 0 : [2.6, 9.0, 4.2, 5.5, 14.0, 0, 7.5, 21.0][i], 'place': i == 5 ? 0 : [1.4, 3.0, 1.8, 2.13, 4.25, 0, 2.63, 6.0][i]},
+];
+
 /// A 51 table set by the test, that remembers what the player sent.
 class _Staged extends CardsController {
   _Staged() {
@@ -201,6 +206,16 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
         'at': DateTime.now().millisecondsSinceEpoch,
         'items': realOdds ? {'x1': {'s': [0.86, 2.01], 'x': {'1x2': {'Home': 5.96, 'Draw': 4.725, 'Away': 1.572}, 'total': {'Over 2.5': 1.7, 'Under 2.5': 2.2}}}} : <String, dynamic>{},
       };
+    case 'races_home':
+      return {
+        'races': [
+          {'id': 'r0', 'name': 'Prix de Paris', 'track': 'Vincennes', 'kind': 'trot', 'dist': 4150, 'ts': _now ~/ 1000 - 7200, 'st': 'done', 'places': 3, 'order': [4, 1, 7], 'runners': _horses},
+          {'id': 'r1', 'name': "Prix d'Amérique", 'track': 'Vincennes', 'kind': 'trot', 'dist': 2700, 'ts': _now ~/ 1000 + 5400, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
+          {'id': 'r2', 'name': 'Grand Prix de Pau', 'track': 'Pau', 'kind': 'jump', 'dist': 5300, 'ts': _now ~/ 1000 + 9000, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
+        ]
+      };
+    case 'race_place':
+      return {'changed': true, 'price': 2.7};
     case 'pred_quote':
       return {'price': 1.593, 'open': true, 'points': 1850, 'min': 10};
     case 'pred_place':
@@ -215,6 +230,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
         'min': 10,
         'items': [
           {'id': '1', 'h': 'أستون فيلا', 'a': 'ليدز يونايتد', 'market': '1x2', 'pick': 'Home', 'points': 200, 'price': 1.72, 'pays': 344, 'status': 'open', 'ts': 1798288200},
+          {'id': '9', 'h': 'Dame Blanche', 'a': 'Prix de Paris', 'lg': 'race', 'market': 'race_win', 'pick': '4', 'points': 100, 'price': 5.5, 'pays': 550, 'status': 'won', 'score': '4 · 1 · 7', 'ts': 1798200000},
           {'id': '2', 'h': 'إنتر', 'a': 'لاتسيو', 'market': 'total', 'pick': 'Over 2.5', 'points': 300, 'price': 1.849, 'pays': 554, 'status': 'won', 'score': '1 - 2', 'ts': 1797969600},
           {'id': '3', 'h': 'تشيلسي', 'a': 'أستون فيلا', 'market': 'btts', 'pick': 'Yes', 'points': 100, 'price': 1.7, 'pays': 170, 'status': 'lost', 'score': '0 - 2', 'ts': 1797883200},
         ],
@@ -371,6 +387,16 @@ void main() {
     await t.tap(find.text('كرة القدم').last);
     await run(t, 600);
     await shoot(t, 'football');
+    await t.pumpWidget(const SizedBox());
+    await page(const RacesScreen(), 'races');
+    await t.tap(find.text("Prix d'Amérique"));
+    await run(t, 700);
+    await shoot(t, 'race');
+    await t.tap(find.byKey(const ValueKey('rc_win_1')));
+    await run(t, 600);
+    await t.tap(find.byKey(const ValueKey('rc_go')));
+    await run(t, 400);
+    await shoot(t, 'race_pick');
     await t.pumpWidget(const SizedBox());
     Match match() => Match({
           'id': 'x1',

@@ -125,19 +125,28 @@ function prCatchUp(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunti
   var over = ctx.env && ctx.env['RIVALX_DEV'] === '1' && ctx.env['RIVALX_FEED_BASE'] ? 0 : 100 * 60000;
   var asked: { [id: string]: OmResult | null } = {};
   var fetched = 0;
+  var races: { [id: string]: Race | null } = {};
   for (var i = 0; i < objs.length; i++) {
     var p = objs[i].value as any as Prediction;
-    if (p.status !== 'open' || now < p.ts * 1000 + over) continue;
-    if (!(p.match in asked)) {
+    var isRace = p.market.indexOf('race_') === 0;
+    if (p.status !== 'open' || (!isRace && now < p.ts * 1000 + over)) continue;
+    if (isRace) {
+      if (!(p.match in races)) {
+        var found = rcRead(nk, p.match);
+        races[p.match] = found ? found.race : null;
+      }
+    } else if (!(p.match in asked)) {
       if (fetched++ >= 8) continue; // the rest next time
       asked[p.match] = prFeed(ctx, nk, 'm/' + p.match + '.json', 120, function (d) { return { r: omResult(d) }; });
       asked[p.match] = asked[p.match] ? (asked[p.match] as any).r : null;
     }
-    var r = asked[p.match];
-    var out = r ? omJudge(p.market, p.pick, r) : now > p.ts * 1000 + 3 * 86400000 ? 'back' : '';
+    var race = isRace ? races[p.match] : null;
+    var r = isRace ? null : asked[p.match];
+    var out = isRace ? rcJudge(race, p.market, p.pick, p.ts) : r ? omJudge(p.market, p.pick, r) : now > p.ts * 1000 + 3 * 86400000 ? 'back' : '';
     if (!out) continue;
     p.status = out;
     if (r && r.h >= 0) p.score = r.h + ' - ' + r.a;
+    if (race && race.st === 'done') p.score = race.order.slice(0, 3).join(' · ');
     var pts = prPoints(nk, userId);
     var gain = out === 'won' ? p.pays : out === 'back' ? p.points : 0;
     try {

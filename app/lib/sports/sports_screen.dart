@@ -19,6 +19,7 @@ import 'points.dart';
 import 'sports_data.dart';
 
 part 'predict.dart';
+part 'races.dart';
 
 // The football section follows the app's black or white, with blue for what can be tapped.
 Color get _bg => RxColors.ink;
@@ -277,6 +278,7 @@ class _SportsScreenState extends State<SportsScreen> {
         backgroundColor: _card,
         onRefresh: () => _load(force: true),
         child: ListView(padding: const EdgeInsets.only(top: 10, bottom: 120), children: [
+          const RacesEntry(),
           SizedBox(
             height: 38,
             child: ListView.separated(

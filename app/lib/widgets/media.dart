@@ -7,7 +7,6 @@ import 'package:video_player/video_player.dart';
 
 import '../core/calm.dart';
 import '../core/remote.dart';
-import '../core/i18n.dart';
 import '../core/theme.dart';
 import 'common.dart';
 

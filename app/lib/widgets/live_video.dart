@@ -9,7 +9,7 @@ import '../core/i18n.dart';
 import '../core/net/net.dart';
 import '../core/remote.dart';
 import '../core/theme.dart';
-import 'common.dart';
+import 'media.dart';
 
 /// The channel's picture. When the online settings hold a WebRTC playback address (`live.whep`,
 /// the WHEP standard) the picture comes that way, well under a second behind the camera; when it

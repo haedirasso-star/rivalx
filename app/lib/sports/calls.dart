@@ -143,6 +143,7 @@ class CallCard extends StatelessWidget {
           content: Text(s.t('cl_refused')),
           action: SnackBarAction(
             label: s.t('cl_undo'),
+            textColor: _blue,
             onPressed: () async {
               try {
                 await app.rpc('call_refuse', {'id': call.id, 'undo': true});
@@ -603,7 +604,7 @@ class _NewCallScreenState extends State<NewCallScreen> {
       Row(children: [
         for (final (i, y) in [true, false].indexed) ...[
           if (i > 0) const SizedBox(width: 8),
-          Expanded(child: PickChip(key: ValueKey('cl_yes_$y'), label: _combo ? s.t(y ? 'cl_combo_yes' : 'cl_combo_no') : callSays(s, kind, y), expand: true, active: _yes == y, onTap: () => _set(() => _yes = y))),
+          Expanded(child: PickChip(key: ValueKey('cl_yes_$y'), label: s.t(y ? 'cl_combo_yes' : 'cl_combo_no'), expand: true, active: _yes == y, onTap: () => _set(() => _yes = y))),
         ],
       ]),
       _title('cl_price'),

@@ -41,6 +41,7 @@ jobs:
           s, r = req('/v2/rpc/content_get?unwrap', {}, bearer); mins = {g['id']: g.get('min_stake') for g in r['content']['games']}; print('lowest entries', s, mins); assert all(mins.values()), mins
           s, r = req('/v2/rpc/active_match?unwrap', {}, bearer); print('active match', s, r); assert s == 200, r
           s, r = req('/v2/rpc/channel_get?unwrap', {}, bearer); print('channel video', s, r); assert s == 200, r
+          s, r = req('/v2/rpc/channel_big?unwrap', {}, bearer); print('long videos', s, r); assert 'contents only' in str(r), r
           s, r = req('/v2/rpc/my_bets?unwrap', {}, bearer); print('my bets', s, r); assert s == 200, r
           s, r = req('/v2/account/authenticate/email?create=false', {'email': f'smoke{tag}@rivalx.test', 'password': 'x', 'vars': {'reset': 'request'}}, basic); print('password reset', s, 'code hidden' if 'reset_code_sent:' not in str(r) else 'CODE SHOWN'); assert 'reset_code_sent:' not in str(r), 'reset code in the reply'
           s, r = req('/v2/rpc/pred_home?unwrap', {}, bearer); print('free points', s, str(r)[:120]); assert s == 200 and r['points'] == 1000, r

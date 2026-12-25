@@ -394,12 +394,22 @@ void main() {
     await t.tap(find.text("Prix d'Amérique"));
     await run(t, 700);
     await shoot(t, 'race');
-    await t.tap(find.byKey(const ValueKey('rc_bet_race_tierce')));
+    final racePage = find.byKey(const ValueKey('rc_page'));
+    Future<void> to(String key, double dy) async {
+      await t.dragUntilVisible(find.byKey(ValueKey(key)), racePage, Offset(0, dy));
+      await run(t, 150);
+    }
+
+    final tierce = find.byKey(const ValueKey('rc_bet_race_tierce'));
+    await t.dragUntilVisible(tierce, find.descendant(of: racePage, matching: find.byType(ListView)), const Offset(120, 0));
+    await run(t, 200);
+    await t.tap(tierce);
+    await run(t, 300);
+    await t.drag(racePage, const Offset(0, -330));
     await run(t, 300);
     for (final n in [3, 1, 4]) {
-      await t.ensureVisible(find.byKey(ValueKey('rc_horse_$n')));
-      await run(t, 100);
       await t.tap(find.byKey(ValueKey('rc_horse_$n')));
+      await run(t, 80);
     }
     await run(t, 500);
     await shoot(t, 'race_combo');
@@ -407,12 +417,11 @@ void main() {
     await run(t, 600);
     await shoot(t, 'race_combo_pick');
     Navigator.of(t.element(find.byType(RaceSheet))).pop();
-    await run(t, 500);
-    await t.ensureVisible(find.byKey(const ValueKey('rc_bet_single')));
-    await t.tap(find.byKey(const ValueKey('rc_bet_single')));
-    await run(t, 300);
-    await t.ensureVisible(find.byKey(const ValueKey('rc_win_1')));
-    await run(t, 200);
+    await t.pumpWidget(const SizedBox());
+    await page(const RacesScreen(), 'races');
+    await t.tap(find.text("Prix d'Amérique"));
+    await run(t, 700);
+    await to('rc_win_1', -60);
     await t.tap(find.byKey(const ValueKey('rc_win_1')));
     await run(t, 600);
     await t.tap(find.byKey(const ValueKey('rc_go')));

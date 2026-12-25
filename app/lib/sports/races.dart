@@ -571,7 +571,7 @@ class _RaceScreenState extends State<RaceScreen> {
       backgroundColor: _bg,
       appBar: AppBar(backgroundColor: _bg, surfaceTintColor: Colors.transparent, title: Text(race.name, style: _disp(20)), actions: const [PointsPill(), SizedBox(width: 14)]),
       bottomNavigationBar: bet == null ? null : _bar(context),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+      body: ListView(key: const ValueKey('rc_page'), padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(18),
           child: CustomPaint(
@@ -615,10 +615,18 @@ class _RaceScreenState extends State<RaceScreen> {
           const SizedBox(height: 16),
           Text(s.t('rc_markets'), style: _disp(17)),
           const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            PickChip(key: const ValueKey('rc_bet_single'), label: s.t('rc_b_single'), active: bet == null, onTap: () => _choose(null)),
-            for (final b in bets) PickChip(key: ValueKey('rc_bet_${b.id}'), label: s.t('rc_b_${b.id.replaceAll('race_', '')}'), active: bet?.id == b.id, onTap: () => _choose(b)),
-          ]),
+          // one line that slides, so the horses stay close
+          SizedBox(
+            height: 46,
+            child: ListView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none, children: [
+              PickChip(key: const ValueKey('rc_bet_single'), label: s.t('rc_b_single'), active: bet == null, onTap: () => _choose(null)),
+              for (final b in bets)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 8),
+                  child: PickChip(key: ValueKey('rc_bet_${b.id}'), label: s.t('rc_b_${b.id.replaceAll('race_', '')}'), active: bet?.id == b.id, onTap: () => _choose(b)),
+                ),
+            ]),
+          ),
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),

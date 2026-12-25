@@ -1314,7 +1314,7 @@ RENDER.content = async () => {
         </div>
         <h3 style="margin:14px 0 6px">الفيديو والصور</h3>
         <div class="grid g2">
-          <div class="field"><label>فيديو ترويجي (رابط https لملف mp4) يظهر أعلى صفحة اللعبة وفي القصص</label><input data-g="${gi}.video" class="ltr" value="${esc(g.video || '')}" placeholder="https://.../promo.mp4"></div>
+          <div class="field"><label>فيديو ترويجي (رابط https لملف mp4) يظهر أعلى صفحة اللعبة</label><input data-g="${gi}.video" class="ltr" value="${esc(g.video || '')}" placeholder="https://.../promo.mp4"></div>
           <div class="field"><label>معرض الصور: رابط في كل سطر، ويمكن إضافة وصف بعد علامة | (مثال: خرائط ببجي)</label><textarea data-gal="${gi}" class="ltr" style="min-height:110px" placeholder="https://.../erangel.jpg | إيرانغل">${esc((g.gallery || []).map((x) => x.url + (x.caption_ar ? ' | ' + x.caption_ar : '')).join('\n'))}</textarea></div>
         </div>
         ${g.type === 'challenge' ? `<div class="grid g2">

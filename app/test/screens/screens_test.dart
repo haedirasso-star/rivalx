@@ -211,6 +211,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
     case 'races_home':
       return {
         'races': [
+          if (_soon) {'id': 'r9', 'no': 5, 'land': 'fr', 'name': 'Prix du Gard', 'track': 'Vincennes', 'kind': 'trot', 'dist': 2100, 'ts': _now ~/ 1000 + 520, 'st': 'open', 'places': 3, 'runners': _horses},
           {'id': 'r0', 'no': 1, 'land': 'fr', 'name': 'Prix de Paris', 'track': 'Vincennes', 'kind': 'trot', 'dist': 4150, 'ts': _now ~/ 1000 - 7200, 'st': 'done', 'places': 3, 'order': [4, 1, 7], 'runners': _horses},
           {'id': 'r1', 'no': 4, 'land': 'fr', 'px': 'PMU 08:21', 'name': "Prix d'Amérique", 'track': 'Vincennes', 'kind': 'trot', 'surf': 'cinder', 'rope': 'left', 'purse': 75000, 'markets': [for (final b in RaceBet.all) b.id], 'dist': 2700, 'ts': _now ~/ 1000 + 5400, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
           {'id': 'r2', 'no': 2, 'land': 'fr', 'name': 'Grand Prix de Pau', 'track': 'Pau', 'kind': 'jump', 'dist': 5300, 'ts': _now ~/ 1000 + 9000, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
@@ -305,6 +306,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
   return {};
 }
 
+var _soon = false; // a race about to start
 final _slip = <String, dynamic>{
   'id': 's1', 'no': '98181559021', 'call': 'k0', 'mine': true, 'rname': 'Prix de Paris', 'track': 'Vincennes', 'ts': _now ~/ 1000 - 7200, 'n': 4, 'h': 'Dame Blanche', 'j': 'E. Raffin',
   'kind': 'top3', 'yes': true, 'price': 2.0, 'asked': 500, 'points': 500, 'pays': 950, 'got': 950, 'rivals': ['Ali_Star', 'Noor'], 'status': 'won', 'score': '4 · 1 · 7', 'rno': 8, 'arr': [for (final n in [4, 1, 7, 3, 2, 5, 8]) {'n': n, 'h': _horses.firstWhere((h) => h['n'] == n)['h'], 'j': _horses.firstWhere((h) => h['n'] == n)['j']}], 'at': _now - 9000000,
@@ -400,6 +402,10 @@ void main() {
         {'id': 4, 'lg': 'l2', 'ts': now - 9000, 'st': 'FT', 'gh': 0, 'ga': 0, 'h': {'ar': 'إشبيلية'}, 'a': {'ar': 'بيتيس'}},
       ],
     });
+    await t.pumpWidget(const SizedBox());
+    _soon = true;
+    await page(const Shell(), 'home_race');
+    _soon = false;
     await t.pumpWidget(const SizedBox());
     await page(const Shell(), 'home_live');
     await run(t, 5600);

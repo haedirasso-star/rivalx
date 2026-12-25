@@ -224,6 +224,115 @@ class _TrackPainter extends CustomPainter {
   bool shouldRepaint(_TrackPainter o) => false;
 }
 
+/// The home page's card for a race that starts within ten minutes: which race, how long is
+/// left and its three favourites. Nothing shows the rest of the time.
+class RacesSoon extends StatefulWidget {
+  const RacesSoon({super.key});
+  @override
+  State<RacesSoon> createState() => _RacesSoonState();
+}
+
+class _RacesSoonState extends State<RacesSoon> {
+  List<Race> _list = const [];
+  Timer? _t;
+  int _n = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_load);
+    // looks at the clock often and at the server once a minute (prices, horses taken out)
+    _t = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (++_n % 12 == 0) {
+        _load();
+      } else if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    try {
+      final l = await _loadRaces(AppScope.read(context));
+      if (mounted) setState(() => _list = l);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final till = DateTime.now().add(const Duration(minutes: 10));
+    final soon = [..._list.where((r) => r.open && r.at.isBefore(till))]..sort((a, b) => a.at.compareTo(b.at));
+    return Column(children: [
+      for (final r in soon.take(3))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Material(
+            color: RxColors.surface,
+            borderRadius: BorderRadius.circular(22),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: ValueKey('race_soon_${r.id}'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RaceScreen(race: r))).then((_) => _load()),
+              child: Column(children: [
+                CustomPaint(
+                  painter: const _TrackPainter(),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(16, 23, 46, 14),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(s.t('rc_of_${r.j['land']}'), maxLines: 1, overflow: TextOverflow.ellipsis, style: _disp(20, color: Colors.white)),
+                          Text([s.t('rc_soon'), if (r.no > 0) '${s.t('rc_race_no')} ${r.no}'].join('  ·  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(14.5, color: Colors.white, weight: FontWeight.w700)),
+                        ]),
+                      ),
+                      const SizedBox(width: 10),
+                      _Countdown(r.at, color: _raceGold),
+                    ]),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Text('${r.track}  ·  ${r.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(14, color: _muted, weight: FontWeight.w600)),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      for (final (i, h) in r.byPrice.take(3).indexed) ...[
+                        if (i > 0) const SizedBox(width: 7),
+                        Expanded(
+                          child: Column(children: [
+                            Jockey((h['n'] as num).toInt(), size: 66),
+                            const SizedBox(height: 4),
+                            Text('${h['h']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(12.5, weight: FontWeight.w700)),
+                            Text(_rp((h['win'] as num? ?? 0).toDouble()), style: _m(16, color: _blue)),
+                          ]),
+                        ),
+                      ],
+                    ]),
+                    const SizedBox(height: 11),
+                    Container(
+                      height: 46,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: _green, borderRadius: BorderRadius.circular(14)),
+                      child: Text(s.t('rc_enter'), style: _b(15.5, color: Colors.white, weight: FontWeight.w800)),
+                    ),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ),
+    ]);
+  }
+}
+
 /// Horse racing: the channel's screen, then the day's races by course.
 class RacesBody extends StatefulWidget {
   const RacesBody({super.key});

@@ -161,11 +161,3 @@ class TopPlayers extends StatelessWidget {
     );
   }
 }
-
-/// The stories of one game: its promo video, its gallery, then its art.
-List<StoryItem> storyItems(GameInfo g, bool ar) => [
-      if (g.video.isNotEmpty) StoryItem(url: g.video, video: true, caption: g.name(ar)),
-      for (final p in g.gallery) StoryItem(url: p['url']!, caption: (ar ? p['caption_ar'] : p['caption_en'])?.isNotEmpty == true ? (ar ? p['caption_ar']! : p['caption_en']!) : (p['caption_ar'] ?? '')),
-      if (g.poster.isNotEmpty) StoryItem(url: g.poster, caption: g.name(ar)),
-      if (g.background.isNotEmpty) StoryItem(url: g.background),
-    ];

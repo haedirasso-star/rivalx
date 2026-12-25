@@ -37,7 +37,9 @@ jobs:
           flutter pub get
           flutter build web --release --no-web-resources-cdn --pwa-strategy=none --base-href /rivalx/app/ \
             --dart-define=RX_HOST=rivalx-server.onrender.com --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY="$RX_KEY"
-          sed -i "s/__VERSION__/${GITHUB_SHA::10}/" build/web/sw.js
+          sed -i "s/__VERSION__/${GITHUB_SHA::10}/g" build/web/sw.js build/web/index.html
+          sed -i "s/\"mainJsPath\":\"main.dart.js\"/\"mainJsPath\":\"main.dart.js?v=${GITHUB_SHA::10}\"/" build/web/flutter_bootstrap.js
+          grep -q "main.dart.js?v=" build/web/flutter_bootstrap.js && ! grep -q __VERSION__ build/web/index.html build/web/sw.js
           rm -f build/web/flutter_service_worker.js
           # the badges kept in the project, plus any new team's when the feed lets this machine read it
           mkdir -p build/web/feed && cp -r web_feed/. build/web/feed/
@@ -58,8 +60,9 @@ jobs:
         run: |
           mkdir -p /tmp/www/rivalx /tmp/shots && cp -r app/build/web /tmp/www/rivalx/app
           (cd /tmp/www && python3 -m http.server 8080 >/dev/null 2>&1 &)
-          mkdir -p /tmp/pw && cp app/tool/web_look.mjs /tmp/pw/ && cd /tmp/pw && npm init -y >/dev/null && npm i playwright >/dev/null
+          mkdir -p /tmp/pw && cp app/tool/web_look.mjs /tmp/pw/ && mkdir -p /tmp/pw/x/tool /tmp/pw/x/web_shell && cp app/tool/web_update* /tmp/pw/x/tool/ && cp app/web_shell/sw.js app/web_shell/index.html /tmp/pw/x/web_shell/ && cd /tmp/pw && npm init -y >/dev/null && npm i playwright >/dev/null
           npx playwright install --with-deps webkit chromium >/dev/null
+          node x/tool/web_update.mjs
           node web_look.mjs
       - name: Keep the pictures (branch screens-web)
         if: always()

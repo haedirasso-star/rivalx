@@ -8067,16 +8067,45 @@ function rcPlaces(race) {
     var n = rcRunning(race);
     return n >= 8 ? 3 : n >= 4 ? 2 : 0;
 }
+// How strong a horse looks from its last results, newest first, as the French programme writes
+// them: 1a = first, 0a = tenth or later, Da = disqualified, (25) = the year before.
+function rcStrength(form) {
+    var t = String(form || '').replace(/\(\d+\)/g, ' ').match(/(\d+|[A-Z])[a-z]/g) || [];
+    var worth = [0.8, 5, 3.6, 3, 2.4, 2, 1.6, 1.3, 1.1, 1];
+    var sum = 1.8, w = 1, k = 1;
+    for (var i = 0; i < t.length && i < 7; i++) {
+        var x = t[i].substr(0, t[i].length - 1), n = Number(x);
+        sum += k * (x === '' || isNaN(n) ? 0.9 : n >= 10 ? 0.8 : worth[n]);
+        w += k;
+        k *= 0.78;
+    }
+    return Math.pow(sum / w, 1.7);
+}
+// Every running horse's win and place price. A price typed by the staff is used as it is; the
+// others are the app's own, from the last results. Nine tenths of the chance is paid.
+function rcPrices(race) {
+    var out = {};
+    var k = rcPlaces(race), run = race.runners.filter(function (r) { return !r.out; });
+    if (run.length < 2)
+        return out;
+    var fit = function (v) { return Math.min(100, Math.max(1.05, Math.round(v * 100) / 100)); };
+    var str = run.map(function (r) { return rcStrength(r.f || ''); });
+    var sum = 0, soft = 0;
+    for (var i = 0; i < str.length; i++)
+        sum += str[i];
+    for (var j = 0; j < str.length; j++)
+        soft += Math.pow(str[j] / sum, 0.8);
+    for (var m = 0; m < run.length; m++) {
+        var typed = run[m].p > 1, share = str[m] / sum;
+        var win = fit(typed ? run[m].p : 0.9 / share);
+        var place = !k ? 0 : fit(typed ? 1 + (run[m].p - 1) / (k + 1) : 0.9 / Math.min(0.85, (k * Math.pow(share, 0.8)) / soft));
+        out[run[m].n] = { win: win, place: Math.min(win, place) };
+    }
+    return out;
+}
 function rcPrice(race, market, n) {
-    var r = rcRunner(race, n), k = rcPlaces(race), all = rcRunning(race);
-    if (!r || r.out || all < 2)
-        return 0;
-    var v = 0;
-    if (market === 'race_win')
-        v = r.p > 1 ? r.p : all * 0.9;
-    else if (market === 'race_place' && k)
-        v = r.p > 1 ? 1 + (r.p - 1) / (k + 1) : (all / k) * 0.9;
-    return v ? Math.min(100, Math.max(1.05, Math.round(v * 100) / 100)) : 0;
+    var p = rcPrices(race)[n];
+    return !p ? 0 : market === 'race_win' ? p.win : market === 'race_place' ? p.place : 0;
 }
 // won | lost | back, or '' while the race has no result.
 function rcJudge(race, market, pick, ts) {
@@ -8094,9 +8123,11 @@ function rcJudge(race, market, pick, ts) {
     return at >= 0 && at < Number(market.replace('race_place', '')) ? 'won' : 'lost';
 }
 function rcPublic(race) {
+    var price = rcPrices(race);
     return {
         id: race.id, name: race.name, track: race.track, kind: race.kind, dist: race.dist, ts: race.ts, st: race.st, order: race.order, places: rcPlaces(race),
-        runners: race.runners.map(function (r) { return { n: r.n, h: r.h, j: r.j, out: !!r.out, win: rcPrice(race, 'race_win', r.n), place: rcPrice(race, 'race_place', r.n) }; }),
+        surf: race.surf || '', rope: race.rope || '', purse: race.purse || 0,
+        runners: race.runners.map(function (r) { var x = price[r.n]; return { n: r.n, h: r.h, j: r.j, f: r.f || '', out: !!r.out, win: x ? x.win : 0, place: x ? x.place : 0 }; }),
     };
 }
 function rpcRacesHome(ctx, logger, nk, payload) {
@@ -8176,17 +8207,17 @@ function rpcAdminRaceSave(ctx, logger, nk, payload) {
         if (p && !(p > 1 && p <= 1000))
             throw rxError(ERR.INVALID, 'race runner ' + (i + 1) + ' is not right');
         seen[n] = true;
-        runners.push({ n: n, h: h, j: text(rows[i].j, 40), p: p, out: !!rows[i].out });
+        runners.push({ n: n, h: h, j: text(rows[i].j, 40), p: p, f: text(rows[i].f, 40), out: !!rows[i].out });
     }
     // a horse someone may have picked never vanishes: it is marked as not running
     if (had)
         for (var k = 0; k < had.race.runners.length; k++) {
             var was = had.race.runners[k];
             if (!seen[was.n])
-                runners.push({ n: was.n, h: was.h, j: was.j, p: was.p, out: true });
+                runners.push({ n: was.n, h: was.h, j: was.j, p: was.p, f: was.f, out: true });
         }
     runners.sort(function (a, b) { return a.n - b.n; });
-    var race = { id: had ? had.race.id : nk.uuidv4(), name: name, track: text(q.track, 40), kind: q.kind === 'trot' || q.kind === 'jump' ? q.kind : 'flat', dist: Math.max(0, Math.min(10000, Math.floor(Number(q.dist) || 0))), ts: ts, runners: runners, st: 'open', order: [] };
+    var race = { id: had ? had.race.id : nk.uuidv4(), name: name, track: text(q.track, 40), kind: ['trot', 'mount', 'jump'].indexOf(q.kind) >= 0 ? q.kind : 'flat', surf: ['grass', 'sand', 'fiber', 'cinder'].indexOf(q.surf) >= 0 ? q.surf : '', rope: q.rope === 'left' || q.rope === 'right' ? q.rope : '', purse: Math.max(0, Math.min(99999999, Math.floor(Number(q.purse) || 0))), dist: Math.max(0, Math.min(10000, Math.floor(Number(q.dist) || 0))), ts: ts, runners: runners, st: 'open', order: [] };
     if (rcRunning(race) < 2 || runners.length > 40)
         throw rxError(ERR.INVALID, 'race needs two runners');
     rcWrite(nk, race, had ? had.version : '*');
@@ -8231,6 +8262,37 @@ function rpcAdminRaceResult(ctx, logger, nk, payload) {
     rcWrite(nk, race, had.version);
     adAudit(nk, ctx, 'race', { note: (race.st === 'void' ? 'cancel ' : 'result ' + race.order.join('-') + ' ') + race.name });
     return JSON.stringify({ race: race });
+}
+// The first races, from the official French programme of 26 December 2026. Written once; the
+// staff change them and enter their results like any other race.
+function rcSeed(nk) {
+    var row = function (l) { var f = l.split('|'); return { n: Number(f[0]), h: f[1], j: f[2], p: 0, f: f[3], out: false }; };
+    var seeds = [
+        { id: 'fr-20261226-r3c1', name: 'Prix du Bois de la Coharde', track: 'Chantilly', kind: 'flat', surf: 'fiber', rope: 'right', purse: 31100, dist: 1400, ts: Date.UTC(2026, 11, 26, 10, 53) / 1000, st: 'open', order: [], runners: [
+                '1|Takavor|D. Provost|7p1p1p1p2p', '2|Suleo|T. Bachelot|4p3p2p1p', '3|Persian Mirage|L. Roussel|1p', '4|Alpsee|A. Lemaitre|1p1p5p3p7p',
+                '5|Petite Vagabonde|P. Bazire|1p2p5p3p', '6|Szechuan|C. Belmont|5p', '7|Hombre Vertical|A. Crastus|4p5p5p5p5p'
+            ].map(row) },
+        { id: 'fr-20261226-r1c4', name: 'Prix de Strasbourg', track: 'Vincennes', kind: 'trot', surf: 'cinder', rope: 'left', purse: 75000, dist: 2700, ts: Date.UTC(2026, 11, 26, 14, 15) / 1000, st: 'open', order: [], runners: [
+                '1|Ioupy Tolleville|F. Ouvrie|8a4a6a7a8a', '2|I Still Loving You|A. Abrivard|3a6a3aDa1a', '3|Heureux de Fleur|Y. Lebourgeois|5a2a6a0a1a', '4|Guerrier Castelets|L. Guénet|8a1a9a5a3a',
+                "5|Imperator d'Ela|R. Vilault|5a5a1a4a0a", '6|Gino Viva|J. Rijn|2a3a7aDa0a', '7|Illusion Jipad|P.-P. Ploquin|Da6a0aDa0a', '8|Iléo Pierji|A. Barrier|2a1aDa3a2a',
+                '9|In Red|G. Gelormini|0a9a4a3a7a', '10|Headscott|E. Raffin|0a0a3a2aDa', '11|Hannah|J. Raffestin|8m6m0a6a9a', '12|Iron du Gers|J.-M. Bazire|0a0a1a0a6a',
+                '13|Gala de Crennes|F. Nivard|6a4a0a9a0a', '14|Hamilton du Ham|C. Martens|1a0a4aDaDa'
+            ].map(row) },
+        { id: 'fr-20261226-r1c6', name: 'Prix Jules Lemonnier', track: 'Vincennes', kind: 'mount', surf: 'cinder', rope: 'left', purse: 120000, dist: 2175, ts: Date.UTC(2026, 11, 26, 15, 25) / 1000, st: 'open', order: [], runners: [
+                '1|Joshua Peji|D. Bonne|1m8aDa7aDm', '2|Idylle Express|M. Mottier|1a6a9a6a1a', '3|Invictus Madiba|A. Collette|0a5a0a2a3a', "4|Horatius d'Ela|P.-Y. Verva|7aDaDa6a0a",
+                '5|Jango Vici|F. Desmigneux|0a7a1a9a7a', "6|Kapaula de l'Epine|A. Lamy|4m4m0a6m5m", '7|Horchestro|B. Chauve-Laffay|Dm9a5a4a2a', '8|Jean Balthazar|V. Saussaye|0m0a0a8m8m',
+                '9|Impala de Val|B. Rochard|1m2m1m1m1m', '10|Ina du Rib|J.-L. Dersoir|6m0a0a0a0a', '11|Idéale du Chêne|P.-P. Ploquin|2m5m0m2m3m'
+            ].map(row) },
+    ];
+    for (var i = 0; i < seeds.length; i++) {
+        if (seeds[i].ts * 1000 <= Date.now())
+            continue;
+        try {
+            // '*' = only when it is not there yet
+            nk.storageWrite([{ collection: RC.LIST, key: seeds[i].id, userId: RX.SYSTEM_USER, value: seeds[i], version: '*', permissionRead: 0, permissionWrite: 0 }]);
+        }
+        catch (e) { }
+    }
 }
 // Real football prices for the free predictions: 1xBet's own numbers, read from The Odds API
 // (a licensed data service), never from the bookmaker's pages. Off until ODDS_API_KEY is set.
@@ -10501,6 +10563,7 @@ function InitModule(ctx, logger, nk, initializer) {
         logger.warn('RIVALX_LEDGER_KEY is not set: money movements are not signed');
     rxEnsureLeaderboards(nk, logger);
     lvEnsureBoards(nk, logger);
+    rcSeed(nk);
     initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
     initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);
     initializer.registerBeforeAuthenticateDevice(axBeforeDevice); // visitors only, see 82_auth

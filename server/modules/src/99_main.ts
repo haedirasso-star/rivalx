@@ -7,6 +7,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   if (!ctx.env || !ctx.env['RIVALX_LEDGER_KEY']) logger.warn('RIVALX_LEDGER_KEY is not set: money movements are not signed');
   rxEnsureLeaderboards(nk, logger);
   lvEnsureBoards(nk, logger);
+  rcSeed(nk);
 
   initializer.registerBeforeAuthenticateEmail(axBeforeEmail);
   initializer.registerAfterAuthenticateEmail(rxAfterAuthEmail);

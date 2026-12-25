@@ -20,6 +20,14 @@ const seen = async () => (await rpc(A, 'races_home')).races.find((r) => r.id ===
 let r = await seen();
 assert.strictEqual(r.places, 3);
 assert.deepStrictEqual([r.runners[0].win, r.runners[0].place, r.runners[1].win, r.runners[1].place], [3, 1.5, 8.1, 2.7]);
+const byForm = (await rpc(T, 'admin_race_save', { name: 'Prix Forme', ts: now() + 900, surf: 'grass', rope: 'left', purse: 50000, runners: [{ n: 1, h: 'Good', f: '1p1p2p1p' }, { n: 2, h: 'Poor', f: '0p9p0pDp' }, { n: 3, h: 'New', f: '' }, { n: 4, h: 'Fair', f: '4p3p5p(25)2p' }] })).race;
+const fr = (await rpc(A, 'races_home')).races.find((x) => x.id === byForm.id);
+const w = Object.fromEntries(fr.runners.map((x) => [x.h, x.win]));
+assert(w.Good < w.Fair && w.Fair < w.Poor, JSON.stringify(w));
+assert(fr.runners.every((x) => x.place > 1 && x.place <= x.win));
+assert(fr.runners.reduce((t, x) => t + 1 / x.win, 0) > 1.05, 'the points never come back for sure');
+assert.deepStrictEqual([fr.surf, fr.rope, fr.purse], ['grass', 'left', 50000]);
+await rpc(T, 'admin_race_result', { id: byForm.id, cancel: true, hide: true });
 ok('only the staff enter races; the players see them with prices');
 
 const put = (horse, market, points, price) => rpc(A, 'race_place', { race: race.id, horse, market, points, price });

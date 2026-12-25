@@ -373,6 +373,7 @@ function rpcAdminRaceResult(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
     race.order = order;
   }
   rcWrite(nk, race, had.version);
+  clSweep(nk, logger); // the calls between players are settled at once
   adAudit(nk, ctx, 'race', { note: (race.st === 'void' ? 'cancel ' : 'result ' + race.order.join('-') + ' ') + race.name });
   return JSON.stringify({ race: race });
 }

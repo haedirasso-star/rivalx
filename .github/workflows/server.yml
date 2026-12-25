@@ -105,7 +105,7 @@ jobs:
         run: node test/steady.mjs
       - name: Free football predictions (daily points, prices, judging, no dinars)
         working-directory: server/modules
-        run: node test/predict.mjs && node test/races.mjs
+        run: node test/predict.mjs && node test/races.mjs && node test/calls.mjs
       - name: Integrity check (tampering with balances or the audit log is detected)
         working-directory: server/modules
         env:

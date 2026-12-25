@@ -76,7 +76,37 @@ function rpcPushRegister(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
       break;
     } catch (e) {}
   }
+  try {
+    // news of the arena, unless this player turned it off
+    var wants = nk.storageRead([{ collection: PUSH_COLLECTION, key: 'arena', userId: userId }]);
+    pushJoin(nk, [token], 'arena', !wants.length || wants[0].value['on'] !== false);
+  } catch (e) {
+    logger.warn('push topic: %s', String((e as any).message || e));
+  }
   return JSON.stringify({ ok: true, push: !!nk.localcacheGet('rx_fcm_sa', '') });
+}
+
+// Puts phones on a topic, or takes them off it.
+function pushJoin(nk: nkruntime.Nakama, tokens: string[], topic: string, on: boolean): void {
+  var saRaw = String(nk.localcacheGet('rx_fcm_sa', '') || '');
+  if (!saRaw || !tokens.length) return;
+  var res = nk.httpRequest('https://iid.googleapis.com/iid/v1:' + (on ? 'batchAdd' : 'batchRemove'), 'post', { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pushAccessToken(nk, JSON.parse(saRaw)), access_token_auth: 'true' }, JSON.stringify({ to: '/topics/' + topic, registration_tokens: tokens }), 5000);
+  if (res.code !== 200) throw new Error('topic ' + res.code + ' ' + res.body);
+}
+
+// One message to every phone on a topic.
+function pushTopic(nk: nkruntime.Nakama, topic: string, title: string, body: string, data: { [k: string]: string }): void {
+  var saRaw = String(nk.localcacheGet('rx_fcm_sa', '') || '');
+  if (!saRaw) return;
+  var sa = JSON.parse(saRaw);
+  var res = nk.httpRequest(
+    'https://fcm.googleapis.com/v1/projects/' + sa.project + '/messages:send',
+    'post',
+    { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pushAccessToken(nk, sa) },
+    JSON.stringify({ message: { topic: topic, notification: { title: title, body: body }, data: data, android: { priority: 'high', ttl: '900s', notification: { channel_id: 'rivalx', sound: 'default', tag: 'arena' } }, webpush: { headers: { TTL: '900', Urgency: 'high' } } } }),
+    5000
+  );
+  if (res.code !== 200) throw new Error('topic message ' + res.code + ' ' + res.body);
 }
 
 // Arabic text of the phone notification for each kind of in-app notification.
@@ -87,6 +117,8 @@ function pushText(subject: string, content: { [k: string]: any }): { title: stri
       return { title: 'دعوة لمباراة', body: (content.from || 'لاعب') + ' يدعوك لمباراة' + (content.stake ? ' بـ ' + Number(content.stake).toLocaleString('en-US') + ' د.ع' : ' مجانية') };
     case 'opponent_found':
       return { title: 'لقينا لك خصم!', body: (content.opponent || 'خصمك') + ' جاهز، ادخل للمباراة الآن' };
+    case 'call_taken':
+      return { title: 'قبلوا تحديك', body: content.from + ' قبل ' + Number(content.points).toLocaleString('en-US') + ' نقطة على ' + content.h };
     case 'coins':
       return { title: 'وصلك رصيد', body: 'وصلك ' + amount + (content.from ? ' من ' + content.from : '') };
     case 'order':

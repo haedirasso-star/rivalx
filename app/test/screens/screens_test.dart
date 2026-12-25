@@ -407,7 +407,7 @@ void main() {
     await run(t, 300);
     await t.timedDrag(racePage, const Offset(0, -220), const Duration(milliseconds: 700));
     await run(t, 300);
-    for (final n in [3, 1, 4]) {
+    for (final n in [3, 7, 4]) {
       await t.tap(find.byKey(ValueKey('rc_horse_$n')));
       await run(t, 80);
     }

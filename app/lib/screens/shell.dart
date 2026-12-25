@@ -5,14 +5,17 @@ import 'package:flutter/services.dart';
 
 import '../core/app_state.dart';
 import '../core/config.dart';
+import '../core/firebase.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../sports/sports_screen.dart';
 import '../widgets/active_game.dart';
+import '../widgets/arena_news.dart';
 import '../widgets/guest_gate.dart';
 import '../widgets/look.dart';
 import 'arena_screen.dart';
 import 'bets_screen.dart';
+import 'challenge_screen.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
 import 'wallet_screen.dart';
@@ -27,7 +30,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int _index = 0;
-  StreamSubscription? _notes, _down;
+  StreamSubscription? _notes, _down, _touched;
 
   @override
   void initState() {
@@ -40,6 +43,37 @@ class _ShellState extends State<Shell> {
       // the line stays open: after a drop it is opened again, slower and slower while offline
       _down = app.socketDown.listen((_) => _keepOpen());
       _keepOpen();
+      // a touched phone notification opens the arena
+      _touched = RxFirebase.opened.stream.listen((m) {
+        if (mounted && (m.data['kind'] == 'arena' || m.data['kind'] == 'call_taken')) go(m.data['kind'] == 'arena' ? 1 : 3);
+      });
+      if (Uri.base.queryParameters['open'] == 'arena') go(1);
+    });
+  }
+
+  /// Someone put up a horse call or a game: a bar on top, and a touch opens it.
+  Future<void> _arenaNews(Map<String, dynamic> c) async {
+    final app = AppScope.read(context);
+    if (c['by'] == app.userId || !app.arenaAlerts) return;
+    unawaited(Calls.instance.load(app).then((_) {}, onError: (_) {}));
+    ArenaNews.show(context, c, () async {
+      if (!mounted) return;
+      if (c['kind'] != 'race') {
+        unawaited(Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChallengeScreen(id: '${c['id']}'))));
+        return;
+      }
+      try {
+        await Calls.instance.load(app);
+      } catch (_) {}
+      if (!mounted) return;
+      final call = Calls.instance.open?.where((x) => x.id == c['id']).firstOrNull;
+      if (call == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.t('cl_gone'))));
+      } else if (app.isGuest) {
+        await askToSignIn(context);
+      } else {
+        await showTakeCall(context, call);
+      }
     });
   }
 
@@ -63,6 +97,17 @@ class _ShellState extends State<Shell> {
   void _note(Map<String, dynamic> n) {
     if (!mounted) return;
     final app = AppScope.read(context);
+    if (n['code'] == 130) {
+      _arenaNews((n['content'] as Map).cast<String, dynamic>());
+      return;
+    }
+    if (n['code'] == 131) {
+      final c = n['content'] as Map<String, dynamic>;
+      HapticFeedback.heavyImpact();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${c['from']} ${context.s.t('cl_they_took')} ${c['points']} · ${c['h']}')));
+      unawaited(Calls.instance.load(app).then((_) {}, onError: (_) {}));
+      return;
+    }
     if (n['code'] == 120) {
       // the opponent joined a challenge this player was waiting on
       HapticFeedback.heavyImpact();
@@ -88,6 +133,8 @@ class _ShellState extends State<Shell> {
   void dispose() {
     _notes?.cancel();
     _down?.cancel();
+    _touched?.cancel();
+    ArenaNews.hide();
     _pages.dispose();
     super.dispose();
   }

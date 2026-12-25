@@ -5,3 +5,5 @@ Future<String?> browserCaptcha(String siteKey, String lang) async => null;
 void browserSound(String asset, double volume) {}
 String browserFile(List<Uint8List> parts, String type) => '';
 void browserReady() {}
+Future<String?> browserPush(Map<String, String?> options, bool ask) async => null;
+String browserPushState() => 'none';

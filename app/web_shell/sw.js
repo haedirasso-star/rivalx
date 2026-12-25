@@ -10,3 +10,19 @@ self.addEventListener('fetch', (e) => {
   if (e.request.mode === 'navigate') e.respondWith(fetch(e.request).then(keep).catch(() => caches.match(e.request)));
   else e.respondWith(caches.open(V).then((k) => k.match(e.request)).then((had) => had || fetch(e.request).then(keep)));
 });
+
+// A notification for this browser: shown unless the app is open on screen (it has its own bar).
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data.json(); } catch (_) {}
+  const n = m.notification || {}, d = m.data || {};
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((open) => {
+    if (open.some((c) => c.visibilityState === 'visible')) return;
+    return self.registration.showNotification(n.title || 'RivalX', { body: n.body || '', icon: 'icons/Icon-192.png', badge: 'icons/Icon-192.png', dir: 'rtl', lang: 'ar', tag: d.kind || 'rivalx', renotify: true, data: d });
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const page = self.registration.scope + ((e.notification.data || {}).kind === 'arena' ? '?open=arena' : '');
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((open) => (open.length ? open[0].focus() : self.clients.openWindow(page))));
+});

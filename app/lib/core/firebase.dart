@@ -35,6 +35,10 @@ class RxFirebase {
     try {
       await Firebase.initializeApp(options: _options);
       FirebaseMessaging.onMessage.listen(foreground.add);
+      FirebaseMessaging.onMessageOpenedApp.listen(opened.add);
+      unawaited(FirebaseMessaging.instance.getInitialMessage().then((m) {
+        if (m != null) opened.add(m);
+      }));
       _ready = true;
     } catch (e) {
       debugPrint('firebase init: $e');
@@ -42,8 +46,15 @@ class RxFirebase {
     return _ready;
   }
 
+  /// A browser that can show notifications but was not asked yet.
+  static bool get canAsk => kIsWeb && browserPushState() == 'default';
+
+  /// The notification that opened the app, or was touched while it was away.
+  static final opened = StreamController<RemoteMessage>.broadcast();
+
   /// Asks to show notifications (Android 13+) and returns this phone's token.
-  static Future<String?> pushToken() async {
+  static Future<String?> pushToken({bool ask = false}) async {
+    if (kIsWeb) return browserPush(_options.asMap, ask);
     if (!await init()) return null;
     try {
       await FirebaseMessaging.instance.requestPermission();

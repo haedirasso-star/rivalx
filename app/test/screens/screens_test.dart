@@ -19,6 +19,7 @@ import 'package:rivalx/discs/discs_screen.dart';
 import 'package:rivalx/discs/table_view.dart';
 import 'package:rivalx/domino/controller.dart';
 import 'package:rivalx/domino/table_screen.dart';
+import 'package:rivalx/widgets/arena_news.dart';
 import 'package:rivalx/widgets/common.dart' show RxButton;
 import 'package:rivalx/widgets/match_end.dart';
 import 'package:rivalx/widgets/rematch.dart';
@@ -214,6 +215,20 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
           {'id': 'r2', 'name': 'Grand Prix de Pau', 'track': 'Pau', 'kind': 'jump', 'dist': 5300, 'ts': _now ~/ 1000 + 9000, 'st': 'open', 'places': 3, 'order': [], 'runners': _horses},
         ]
       };
+    case 'calls_home':
+      return {
+        'points': 1850,
+        'min': 10,
+        'calls': [
+          {'id': 'k1', 'name': 'Ali_Star', 'isMine': false, 'race': 'r1', 'rname': "Prix d'Amérique", 'track': 'Vincennes', 'ts': _now ~/ 1000 + 5400, 'n': 3, 'h': _horses[2]['h'], 'j': _horses[2]['j'], 'kind': 'top3', 'yes': true, 'price': 2, 'pts': 500, 'left': 300, 'cover': 300},
+          {'id': 'k2', 'name': 'haedir', 'isMine': true, 'race': 'r1', 'rname': "Prix d'Amérique", 'track': 'Vincennes', 'ts': _now ~/ 1000 + 5400, 'n': 1, 'h': _horses[0]['h'], 'j': _horses[0]['j'], 'kind': 'win', 'yes': false, 'price': 1.5, 'pts': 200, 'left': 200, 'cover': 100},
+        ],
+        'slips': [_slip],
+      };
+    case 'call_create':
+      return {'ok': true, 'points': 1350, 'slip': {..._slip, 'status': 'wait', 'points': 0, 'pays': 0, 'asked': 500, 'rivals': [], 'score': ''}};
+    case 'call_take':
+      return {'ok': true, 'points': 1700, 'slip': {..._slip, 'id': 's9', 'mine': false, 'yes': false, 'status': 'open', 'points': 150, 'pays': 285, 'rivals': ['Ali_Star'], 'score': ''}};
     case 'race_quote':
       return {'price': 38.4, 'pick': p!['pick']};
     case 'race_place':
@@ -288,6 +303,11 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
   }
   return {};
 }
+
+final _slip = <String, dynamic>{
+  'id': 's1', 'no': '98181559021', 'call': 'k0', 'mine': true, 'rname': 'Prix de Paris', 'track': 'Vincennes', 'ts': _now ~/ 1000 - 7200, 'n': 4, 'h': 'Dame Blanche', 'j': 'E. Raffin',
+  'kind': 'top3', 'yes': true, 'price': 2.0, 'asked': 500, 'points': 500, 'pays': 950, 'got': 950, 'rivals': ['Ali_Star', 'Noor'], 'status': 'won', 'score': '4 · 1 · 7', 'at': _now - 9000000,
+};
 
 Widget host(Widget child) => AppScope(
       state: AppState()..profile = Map<String, dynamic>.from(_profile),
@@ -427,6 +447,34 @@ void main() {
     await t.tap(find.byKey(const ValueKey('rc_go')));
     await run(t, 400);
     await shoot(t, 'race_pick');
+    await t.pumpWidget(const SizedBox());
+    await page(const Scaffold(body: ArenaScreen()), 'arena_calls');
+    await t.tap(find.byKey(const ValueKey('cl_part_k1')));
+    await run(t, 600);
+    await shoot(t, 'call_take');
+    await t.tap(find.byKey(const ValueKey('cl_take')));
+    await run(t, 900);
+    await shoot(t, 'slip_took');
+    await t.pumpWidget(const SizedBox());
+    await page(SlipScreen(slip: _slip), 'slip_won');
+    await page(SlipScreen(slip: const {'id': '2', 'h': 'إنتر', 'a': 'لاتسيو', 'market': 'total', 'pick': 'Over 2.5', 'points': 300, 'price': 1.849, 'pays': 554, 'status': 'won', 'score': '1 - 2', 'ts': 1797969600, 'at': 1797960000000}), 'slip_football');
+    await t.pumpWidget(const SizedBox());
+    await page(const NewCallScreen(), 'call_new');
+    await t.tap(find.byKey(const ValueKey('cl_horse_3')));
+    await run(t, 300);
+    await t.drag(find.byKey(const ValueKey('cl_page')), const Offset(0, -900));
+    await run(t, 600);
+    await shoot(t, 'call_new_price');
+    await t.tap(find.byKey(const ValueKey('cl_publish')));
+    await run(t, 900);
+    await shoot(t, 'slip_new');
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(host(Scaffold(body: Stack(children: [
+      const ArenaScreen(),
+      ArenaNewsBar(news: const {'kind': 'race', 'from': 'Ali_Star', 'h': 'Dame Blanche', 'n': 4, 'bet': 'top3', 'yes': true, 'price': 2.0}, onOpen: () {}, onClose: () {}),
+    ]))));
+    await run(t, 900);
+    await shoot(t, 'arena_news');
     await t.pumpWidget(const SizedBox());
     Match match() => Match({
           'id': 'x1',

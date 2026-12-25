@@ -808,6 +808,20 @@ class _RaceSheetState extends State<RaceSheet> {
                 ),
               ),
             ),
+            if (widget.market == 'race_win' || (widget.market == 'race_place' && widget.race.running >= 5)) ...[
+              const SizedBox(height: 9),
+              SolidButton(
+                key: const ValueKey('rc_to_arena'),
+                label: s.t('cl_to_arena'),
+                outlined: true,
+                fontSize: 15,
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  nav.push(MaterialPageRoute(builder: (_) => NewCallScreen(race: widget.race, horse: horses.first, win: widget.market == 'race_win')));
+                },
+              ),
+            ],
             const SizedBox(height: 10),
             Text(s.t('pd_note'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
           ]),

@@ -31,10 +31,19 @@ class ChannelVideo extends ChangeNotifier {
 
   bool get ready => on && (url.isNotEmpty || file != null);
 
-  VideoPlayerController player() {
+  /// A long video comes as three files side by side, …/1080.mp4, 720.mp4 and 480.mp4; the
+  /// dashboard holds the link of any one of them.
+  static final _files = RegExp(r'/(1080|720|480)\.mp4$');
+  List<int> get qualities => _files.hasMatch(url) ? const [1080, 720, 480] : const [];
+
+  /// The quality the player chose; 0 is automatic: the best, and one step down when it stops to load.
+  int quality = 0;
+
+  VideoPlayerController player({int q = 0}) {
     final options = VideoPlayerOptions(mixWithOthers: true);
     final f = file;
-    return f != null ? clipPlayer(f, options) : VideoPlayerController.networkUrl(Uri.parse(url), videoPlayerOptions: options);
+    if (f != null) return clipPlayer(f, options);
+    return VideoPlayerController.networkUrl(Uri.parse(q > 0 && qualities.isNotEmpty ? url.replaceFirst(_files, '/$q.mp4') : url), videoPlayerOptions: options);
   }
 
   /// Asks what the channel plays; brings the file when it is new.
@@ -99,7 +108,7 @@ class _ChannelPreviewState extends State<ChannelPreview> with WidgetsBindingObse
   }
 
   Future<void> _start() async {
-    final c = _c = ChannelVideo.instance.player();
+    final c = _c = ChannelVideo.instance.player(q: 480); // the small card needs no more
     try {
       await c.initialize();
       await c.setVolume(0);
@@ -158,8 +167,13 @@ class ChannelVideoPage extends StatefulWidget {
 }
 
 class _ChannelVideoPageState extends State<ChannelVideoPage> {
-  late final VideoPlayerController _c = ChannelVideo.instance.player();
-  bool _failed = false;
+  late int _q = _best;
+  late VideoPlayerController _c = ChannelVideo.instance.player(q: _q);
+  Timer? _watch;
+  int _waited = 0;
+  bool _failed = false, _changing = false;
+
+  int get _best => ChannelVideo.instance.quality > 0 ? ChannelVideo.instance.quality : (ChannelVideo.instance.qualities.firstOrNull ?? 0);
   bool _controls = true;
   Timer? _hide;
 
@@ -169,16 +183,81 @@ class _ChannelVideoPageState extends State<ChannelVideoPage> {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight, DeviceOrientation.portraitUp]);
     _open();
+    if (ChannelVideo.instance.qualities.isNotEmpty) _watch = Timer.periodic(const Duration(seconds: 1), (_) => _slow());
+  }
+
+  /// Automatic: four seconds of waiting take the next smaller file.
+  void _slow() {
+    if (ChannelVideo.instance.quality != 0 || _changing || _failed) return;
+    _waited = !_c.value.isInitialized || _c.value.isBuffering ? _waited + 1 : 0;
+    final all = ChannelVideo.instance.qualities, i = all.indexOf(_q);
+    if (_waited >= (_c.value.isInitialized ? 4 : 8) && i >= 0 && i < all.length - 1) _take(all[i + 1]);
+  }
+
+  /// The same moment of the video from another file; the old picture stays until it is ready.
+  Future<void> _take(int q) async {
+    if (q == _q || _changing) return;
+    _changing = true;
+    _waited = 0;
+    final old = _c, at = old.value.position, play = !old.value.isInitialized || old.value.isPlaying;
+    final next = ChannelVideo.instance.player(q: q);
+    try {
+      await next.initialize();
+      await next.setLooping(true);
+      if (at > Duration.zero) await next.seekTo(at);
+      if (!mounted) return unawaited(next.dispose());
+      setState(() {
+        _c = next;
+        _q = q;
+        _failed = false;
+      });
+      if (play) await next.play();
+      unawaited(old.dispose());
+    } catch (_) {
+      unawaited(next.dispose());
+    } finally {
+      _changing = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _choose() async {
+    final v = ChannelVideo.instance;
+    _hide?.cancel();
+    final got = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: RxDark.surface,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 10),
+          for (final q in [0, ...v.qualities])
+            ListTile(
+              key: ValueKey('ch_q_$q'),
+              onTap: () => Navigator.of(c).pop(q),
+              title: Text(q == 0 ? c.s.t('ch_auto') : '${q}p${q == 1080 ? '  Full HD' : (q == 720 ? '  HD' : '')}', style: RxTextDark.body(16, weight: FontWeight.w700)),
+              trailing: v.quality == q ? const Icon(Icons.check_rounded, color: RxDark.flare) : null,
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (!mounted) return;
+    _hideSoon();
+    if (got == null) return;
+    v.quality = got;
+    await _take(_best);
+    if (mounted) setState(() {});
   }
 
   Future<void> _open() async {
+    final c = _c;
     try {
       await _c.initialize();
       await _c.setLooping(true);
       await _c.play();
       _hideSoon();
     } catch (_) {
-      _failed = true;
+      _failed = _c == c; // not when another quality took over meanwhile
     }
     if (mounted) setState(() {});
   }
@@ -193,6 +272,7 @@ class _ChannelVideoPageState extends State<ChannelVideoPage> {
   @override
   void dispose() {
     _hide?.cancel();
+    _watch?.cancel();
     _c.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
@@ -250,6 +330,13 @@ class _ChannelVideoPageState extends State<ChannelVideoPage> {
                             child: VideoProgressIndicator(_c, allowScrubbing: true, colors: const VideoProgressColors(playedColor: RxDark.flare, bufferedColor: Color(0x55FFFFFF), backgroundColor: Color(0x33FFFFFF))),
                           ),
                         ),
+                        if (ChannelVideo.instance.qualities.isNotEmpty)
+                          TextButton.icon(
+                            key: const ValueKey('ch_quality'),
+                            onPressed: _choose,
+                            icon: const Icon(Icons.settings_rounded, color: Colors.white, size: 20),
+                            label: Text('${_q}p', style: RxTextDark.body(14, weight: FontWeight.w800)),
+                          ),
                       ]),
                   ]),
                 ),

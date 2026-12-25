@@ -1,0 +1,61 @@
+# The channel's long video in three qualities. Attach an MP4/MOV (up to 2 GB) to a release whose
+# tag starts with "channel" and publish it: this makes 1080p, 720p and 480p, puts them in the
+# Cloudflare R2 bucket and writes the link for the dashboard into the release.
+# Repository secrets: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, and
+# R2_PUBLIC_URL (the bucket's public address, such as https://cdn.example.com).
+name: Channel video (three qualities)
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release that holds the video
+        default: channel
+  push:
+    paths: [.github/workflows/channel-video.yml, tool/channel_video.sh]
+permissions:
+  contents: write
+jobs:
+  video:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'channel')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: The video
+        run: |
+          mkdir -p in
+          if [ "${{ github.event_name }}" = push ]; then
+            # a change to this file only tries the work on a made-up clip
+            ffmpeg -v error -f lavfi -i testsrc2=s=1920x1080:r=30:d=8 -f lavfi -i sine=d=8 -c:v libx264 -preset ultrafast -c:a aac in/test.mp4
+          else
+            gh release download "$TAG" --dir in --pattern '*.mp4' --pattern '*.MP4' --pattern '*.mov' --pattern '*.MOV'
+          fi
+          ls -la in
+      - name: Three qualities
+        run: bash tool/channel_video.sh "$(ls -S in/* | head -1)" out
+      - name: To the bucket
+        if: github.event_name != 'push'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          ACCOUNT: ${{ secrets.R2_ACCOUNT_ID }}
+          BUCKET: ${{ secrets.R2_BUCKET }}
+          PUBLIC: ${{ secrets.R2_PUBLIC_URL }}
+        run: |
+          for v in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY ACCOUNT BUCKET PUBLIC; do [ -n "${!v}" ] || { echo "::error::The R2 secrets are not all set in the repository"; exit 1; }; done
+          at="rivalx/channel/$(date -u +%Y%m%d%H%M)"
+          for q in 1080 720 480; do
+            aws s3 cp "out/$q.mp4" "s3://$BUCKET/$at/$q.mp4" --endpoint-url "https://$ACCOUNT.r2.cloudflarestorage.com" --content-type video/mp4 --cache-control 'public, max-age=31536000, immutable' --no-progress
+          done
+          link="${PUBLIC%/}/$at/1080.mp4"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -r 0-1 "$link")
+          [ "$code" = 206 ] || [ "$code" = 200 ] || { echo "::error::The video is in the bucket, but its public address answers $code: open the bucket to the public"; exit 1; }
+          gh release edit "$TAG" --notes "الفيديو جاهز بثلاث جودات. انسخ هذا الرابط إلى لوحة التحكم، فيديو قناة TOTV: $link"

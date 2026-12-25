@@ -1159,11 +1159,11 @@ RENDER.channel = async () => {
       <div class="card">
         <div class="row" style="justify-content:space-between"><b>${m.id ? 'فيديو مرفوع: ' + MB(m.size) : m.url ? 'فيديو من رابط' : 'لا يوجد فيديو'}</b>
           ${m.id || m.url ? `<span class="badge ${m.on ? 'ok' : ''}">${m.on ? 'ظاهر في التطبيق' : 'مخفي'}</span>` : ''}</div>
-        ${m.url ? `<div class="muted ltr" style="word-break:break-all;margin-top:6px">${esc(m.url)}</div>` : ''}
+        ${m.url ? `<div class="muted ltr" style="word-break:break-all;margin-top:6px">${esc(m.url)}</div>${/\/(1080|720|480)\.mp4$/.test(m.url) ? '<div class="muted">ثلاث جودات: 1080 و720 و480</div>' : ''}` : ''}
         <div class="field" style="margin-top:14px"><label>العنوان الظاهر على الفيديو (اختياري)</label><input id="cvT" maxlength="80" value="${esc(m.title || '')}"></div>
         <div class="field"><label>ارفع فيديو من جهازك: MP4 حتى 30 ميغابايت</label><input id="cvF" type="file" accept="video/mp4,video/quicktime,.mp4,.mov"></div>
         <video id="cvP" controls playsinline muted style="display:none;width:100%;max-height:320px;border-radius:12px;background:#000;margin-bottom:12px"></video>
-        <div class="field"><label>أو رابط فيديو مباشر (https وينتهي بـ mp4)، للفيديوهات الأكبر</label><input id="cvU" class="ltr" value="${esc(m.url || '')}" placeholder="https://.../video.mp4"></div>
+        <div class="field"><label>أو رابط فيديو مباشر (https وينتهي بـ mp4)، للفيديوهات الأكبر. إذا انتهى الرابط بـ 1080.mp4 يعرض التطبيق ثلاث جودات</label><input id="cvU" class="ltr" value="${esc(m.url || '')}" placeholder="https://.../video.mp4"></div>
         <div id="cvS" class="muted" style="min-height:22px;margin-bottom:8px"></div>
         <div class="row"><button class="btn" id="cvSave">حفظ وإظهار في التطبيق</button>
           ${m.id || m.url ? `<button class="btn ghost" id="cvTog">${m.on ? 'إخفاء' : 'إظهار'}</button><button class="btn ghost" id="cvDel">حذف</button>` : ''}</div>
@@ -1173,7 +1173,7 @@ RENDER.channel = async () => {
     file.onchange = () => {
       const f = file.files[0], v = $('#cvP'); v.style.display = 'none'; say('');
       if (!f) return;
-      if (f.size > CV_MAX) { file.value = ''; return toast('الفيديو ' + MB(f.size) + '، والحد 30 ميغابايت. قلّل الجودة أو ضع رابطاً', true); }
+      if (f.size > CV_MAX) { file.value = ''; return toast('الفيديو ' + MB(f.size) + '، والحد 30 ميغابايت. ضع رابطاً للفيديو الكبير', true); }
       v.src = URL.createObjectURL(f); v.style.display = 'block'; say('الحجم ' + MB(f.size));
       v.onerror = () => say('المتصفح لا يستطيع عرض هذا الملف. جرّب فيديو MP4 (H.264) حتى يعمل على كل الهواتف.');
     };

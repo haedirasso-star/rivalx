@@ -1182,7 +1182,7 @@ RENDER.channel = async () => {
         <div class="field" style="margin-top:14px"><label>العنوان الظاهر على الفيديو (اختياري)</label><input id="cvT" maxlength="80" value="${esc(m.title || '')}"></div>
         <div class="field"><label>ارفع فيديو من جهازك: ${big.ready ? 'MP4 أو MOV حتى 2 غيغابايت. الأكبر من 30 ميغابايت يُعرض بثلاث جودات' : 'MP4 حتى 30 ميغابايت'}</label><input id="cvF" type="file" accept="video/mp4,video/quicktime,.mp4,.mov"></div>
         <video id="cvP" controls playsinline muted style="display:none;width:100%;max-height:320px;border-radius:12px;background:#000;margin-bottom:12px"></video>
-        <div class="field"><label>أو رابط فيديو مباشر (https وينتهي بـ mp4)، للفيديوهات الأكبر. إذا انتهى الرابط بـ 1080.mp4 يعرض التطبيق ثلاث جودات</label><input id="cvU" class="ltr" value="${esc(m.url || '')}" placeholder="https://.../video.mp4"></div>
+        <div class="field"><label>أو رابط فيديو مباشر (https وينتهي بـ mp4)، للفيديوهات الأكبر</label><input id="cvU" class="ltr" value="${esc(m.url || '')}" placeholder="https://.../video.mp4"></div>
         <div id="cvS" class="muted" style="min-height:22px;margin-bottom:8px"></div>
         <div class="row"><button class="btn" id="cvSave">حفظ وإظهار في التطبيق</button>
           ${m.id || m.url ? `<button class="btn ghost" id="cvTog">${m.on ? 'إخفاء' : 'إظهار'}</button><button class="btn ghost" id="cvDel">حذف</button>` : ''}</div>

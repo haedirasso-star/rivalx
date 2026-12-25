@@ -539,6 +539,28 @@ class SlipScreen extends StatelessWidget {
 
   int _n(String k) => (slip[k] as num? ?? 0).toInt();
 
+  /// One line of the arrival: the place, the number, the horse and its jockey; mine stands out.
+  Widget _arrived(int i, Map<String, dynamic> x, bool mine) => Container(
+        margin: const EdgeInsets.only(top: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        decoration: BoxDecoration(color: mine ? _blue.withAlpha(38) : Colors.transparent, borderRadius: BorderRadius.circular(11)),
+        child: Row(children: [
+          SizedBox(width: 25, child: Text('${i + 1}', style: _m(15, color: i < 3 ? RxColors.gold : _muted))),
+          _Cloth((x['n'] as num).toInt(), size: 27),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: '${x['h']}', style: _b(14.5, weight: mine ? FontWeight.w800 : FontWeight.w600)),
+                if ('${x['j'] ?? ''}'.isNotEmpty) TextSpan(text: '  ${x['j']}', style: _b(12.5, color: _muted)),
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
@@ -572,6 +594,7 @@ class SlipScreen extends StatelessWidget {
             : '${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${slip['pick']}', s.isAr)}';
     final horses = call ? [_n('n')] : [if (race) for (final x in '${slip['pick']}'.split('-')) if (int.tryParse(x) != null) int.parse(x)];
     final parts = score.split(' - ');
+    final arr = [for (final x in (slip['arr'] as List? ?? const [])) (x as Map).cast<String, dynamic>()];
 
     return Scaffold(
       backgroundColor: _card,
@@ -611,7 +634,7 @@ class SlipScreen extends StatelessWidget {
                   height: 56,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(color: _tile, shape: BoxShape.circle),
-                  child: race ? Icon(Icons.flag_rounded, size: 28, color: _muted) : Icon(Icons.sports_soccer_rounded, size: 30, color: _muted),
+                  child: race ? HorseMark(size: 34, color: _muted) : Icon(Icons.sports_soccer_rounded, size: 30, color: _muted),
                 ),
                 PositionedDirectional(
                   end: 2,
@@ -644,7 +667,7 @@ class SlipScreen extends StatelessWidget {
             line(call && slip['mine'] == true ? 'sl_taken' : 'sl_points', fig(fmtIqd(points))),
             if (st == 'won') line('sl_got', fig(fmtIqd(pays), c: RxColors.win)) else if (st == 'back') line('sl_returned', fig(fmtIqd(call && points == 0 ? asked : points))) else if (st != 'lost' && pays > 0) line('sl_could', fig(fmtIqd(pays))),
             if (rivals.isNotEmpty) line('sl_rival', ConstrainedBox(constraints: const BoxConstraints(maxWidth: 200), child: Text(rivals.join('، '), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15.5, weight: FontWeight.w700)))),
-            line('sl_state', Text(s.t('pd_s_$st'), style: _b(16.5, color: color, weight: FontWeight.w800))),
+            line('sl_state', Text(s.t('sl_h_$st'), style: _b(16.5, color: color, weight: FontWeight.w800))),
           ]),
         ),
         Expanded(
@@ -657,8 +680,16 @@ class SlipScreen extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(race ? '${s.t('rc_title')}. ${call ? '${slip['rname']}${'${slip['track'] ?? ''}'.isEmpty ? '' : ', ${slip['track']}'}' : slip['a']}' : s.t('football'), style: _b(13.5, color: _muted)),
-                      Text(when(start), style: _b(13, color: _muted)),
+                      Row(children: [
+                        race ? HorseMark(size: 32, color: _muted) : Icon(Icons.sports_soccer_rounded, size: 30, color: _muted),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(race ? [s.t('rc_title'), if ('${slip['track'] ?? ''}'.isNotEmpty) '${slip['track']}', '${call ? slip['rname'] : slip['a']}'].join('. ') : s.t('football'), style: _b(13.5, color: _muted)),
+                            Text(when(start), style: _b(13, color: _muted)),
+                          ]),
+                        ),
+                      ]),
                       const SizedBox(height: 16),
                       if (race)
                         Row(children: [
@@ -680,7 +711,12 @@ class SlipScreen extends StatelessWidget {
                           ),
                           Expanded(child: Text('${slip['a']}', textAlign: TextAlign.center, style: _b(15.5, weight: FontWeight.w800))),
                         ]),
-                      if (race && score.isNotEmpty)
+                      if (arr.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        Text(s.t('sl_order'), style: _b(13.5, color: _muted)),
+                        const SizedBox(height: 4),
+                        for (final (i, x) in arr.indexed) _arrived(i, x, horses.contains((x['n'] as num).toInt())),
+                      ] else if (race && score.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 14),
                           child: Row(children: [
@@ -703,10 +739,20 @@ class SlipScreen extends StatelessWidget {
                       const SizedBox(height: 6),
                       Row(children: [
                         Expanded(child: Text(s.t('sl_state'), style: _b(14.5, color: _muted))),
-                        Text(s.t('pd_s_$st'), style: _b(14.5, color: color, weight: FontWeight.w800)),
+                        Text(s.t('sl_c_$st'), style: _b(14.5, color: color, weight: FontWeight.w800)),
                       ]),
                     ]),
                   ),
+                  if (race && _n('rno') > 0) ...[
+                    Divider(height: 1, color: _line),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 13),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(s.t('sl_more'), style: _b(14.5, color: _blue, weight: FontWeight.w600)),
+                        Text('${s.t('sl_race_no')} ${_n('rno')}', style: _b(15, weight: FontWeight.w600)),
+                      ]),
+                    ),
+                  ],
                 ]),
               ),
               const SizedBox(height: 14),
@@ -717,4 +763,53 @@ class SlipScreen extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// A horse's head, drawn for the receipts.
+class HorseMark extends StatelessWidget {
+  const HorseMark({super.key, required this.size, required this.color});
+  final double size;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: _HorsePainter(color, _card));
+}
+
+class _HorsePainter extends CustomPainter {
+  const _HorsePainter(this.color, this.gap);
+  final Color color, gap;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 48);
+    final p = Paint()
+      ..color = color
+      ..isAntiAlias = true;
+    canvas.drawPath(
+      Path()
+        ..moveTo(24, 4)
+        ..lineTo(27, 10)
+        ..cubicTo(36, 13, 41, 23, 41, 44)
+        ..lineTo(18, 44)
+        ..cubicTo(18, 37, 22, 34, 24, 29)
+        ..cubicTo(20, 30, 17, 30, 14, 33)
+        ..cubicTo(12, 36, 8, 36, 7, 32)
+        ..cubicTo(6, 29, 9, 26, 11, 22)
+        ..cubicTo(13, 16, 16, 12, 21, 10)
+        ..close(),
+      p,
+    );
+    // the mane and the eye
+    canvas.drawPath(
+      Path()
+        ..moveTo(30, 15)
+        ..cubicTo(35, 21, 36, 30, 35.5, 44),
+      Paint()
+        ..color = gap
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8,
+    );
+    canvas.drawCircle(const Offset(19.5, 19), 1.7, Paint()..color = gap);
+  }
+
+  @override
+  bool shouldRepaint(_HorsePainter o) => o.color != color || o.gap != gap;
 }

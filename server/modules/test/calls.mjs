@@ -18,7 +18,7 @@ ws.onmessage = (m) => { for (const n of JSON.parse(m.data).notifications?.notifi
 await new Promise((r) => { ws.onopen = r; });
 
 const start = now() + 14;
-const race = (await rpc(T, 'admin_race_save', { name: 'Prix Appel', track: 'Vincennes', ts: start, runners })).race;
+const race = (await rpc(T, 'admin_race_save', { name: 'Prix Appel', no: 8, track: 'Vincennes', ts: start, runners })).race;
 const make = (who, o) => rpc(who, 'call_create', { race: race.id, horse: 1, kind: 'top3', yes: true, price: 2, points: 500, ...o });
 await bad(A, 'call_create', { race: race.id, horse: 1, kind: 'top3', price: 1, points: 100 }, /price/);
 await bad(A, 'call_create', { race: race.id, horse: 88, kind: 'win', price: 2, points: 100 }, /no such/);
@@ -64,6 +64,7 @@ assert.strictEqual(await pts(C), 1000 - (winner === C ? 300 : 0) - 40 + 112);
 const slips = (await rpc(A, 'calls_home')).slips;
 assert.deepStrictEqual(slips.map((s) => [s.n, s.status, s.got]), [[3, 'back', 0], [2, 'lost', 0], [1, 'won', 950]]);
 assert.strictEqual(slips[2].score, '2 · 5 · 1');
+assert.deepStrictEqual([slips[2].rno, slips[2].arr.length, slips[2].arr[1]], [8, 5, { n: 5, h: 'Horse 5', j: 'J5' }], 'the whole arrival is on the receipt');
 assert((await rpc(B, 'calls_home')).slips.every((s) => s.status === 'lost' && s.no.startsWith(slips[2].no)));
 ok('settled from the order of arrival, once, with a receipt for everyone');
 

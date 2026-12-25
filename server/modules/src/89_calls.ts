@@ -20,6 +20,7 @@ interface Call {
   name: string;
   race: string;
   rname: string;
+  rno: number;
   track: string;
   ts: number;
   n: number;
@@ -42,6 +43,7 @@ interface Slip {
   call: string;
   mine: boolean; // I made the call
   rname: string;
+  rno: number;
   track: string;
   ts: number;
   n: number;
@@ -57,6 +59,7 @@ interface Slip {
   rivals: string[];
   status: string; // wait | open | won | lost | back
   score: string;
+  arr: Arrived[];
   at: number;
 }
 
@@ -84,15 +87,16 @@ function clAll(nk: nkruntime.Nakama): Call[] {
 }
 
 // The receipts that follow from a call as it stands. verdict: '' while the race is not judged.
-function clSlips(c: Call, verdict: string, order: string): { u: string; slip: Slip }[] {
-  var out: { u: string; slip: Slip }[] = [];
+function clSlips(c: Call, verdict: string, race: Race | null): { u: string; slip: Slip }[] {
+  var out: { u: string; slip: Slip }[] = [], arr = rcArrival(race);
+  var order = arr.slice(0, 3).map(function (x) { return x.n; }).join(' · ');
   var make = function (id: string, no: string, u: string, mine: boolean, asked: number, points: number, pays: number, rivals: string[], at: number): void {
     var yes = mine ? c.yes : !c.yes;
     var right = verdict === '' || verdict === 'back' ? null : (verdict === 'won') === yes;
     var closed = c.st === 'done';
     var status = points === 0 ? (closed ? 'back' : 'wait') : verdict === '' ? 'open' : right === null ? 'back' : right ? 'won' : 'lost';
     var got = status === 'won' ? pays : status === 'back' ? points : 0;
-    out.push({ u: u, slip: { id: id, no: no, call: c.id, mine: mine, rname: c.rname, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, yes: yes, price: c.price, asked: asked, points: points, pays: pays, got: got, rivals: rivals, status: status, score: order, at: at } });
+    out.push({ u: u, slip: { id: id, no: no, call: c.id, mine: mine, rname: c.rname, rno: c.rno || 0, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, yes: yes, price: c.price, asked: asked, points: points, pays: pays, got: got, rivals: rivals, status: status, score: order, arr: arr, at: at } });
   };
   var held = 0, back = 0, names: string[] = [];
   for (var i = 0; i < c.takes.length; i++) {
@@ -109,18 +113,18 @@ function clSlips(c: Call, verdict: string, order: string): { u: string; slip: Sl
 
 // Changes one call: the call, everybody's points and their receipts in one write, or nothing.
 // Another player may get there first, then it is read and tried again.
-function clChange(nk: nkruntime.Nakama, id: string, change: (c: Call) => { add: { [u: string]: number }; verdict: string; order: string } | null): Call {
+function clChange(nk: nkruntime.Nakama, id: string, change: (c: Call) => { add: { [u: string]: number }; verdict: string; race: Race | null } | null): Call {
   for (var turn = 0; turn < 6; turn++) {
     var got = clRead(nk, id);
     if (!got) throw rxError(ERR.NOT_FOUND, 'call not found');
     var c = got.call;
     var r = change(c);
     if (!r) return c;
-    if (clCommit(nk, c, got.version, r.add, r.verdict, r.order)) return c;
+    if (clCommit(nk, c, got.version, r.add, r.verdict, r.race)) return c;
   }
   throw rxError(ERR.ABORTED, 'try again');
 }
-function clCommit(nk: nkruntime.Nakama, c: Call, version: string, add: { [u: string]: number }, verdict: string, order: string): boolean {
+function clCommit(nk: nkruntime.Nakama, c: Call, version: string, add: { [u: string]: number }, verdict: string, race: Race | null): boolean {
   var writes: nkruntime.StorageWriteRequest[] = [{ collection: CL.LIST, key: c.id, userId: RX.SYSTEM_USER, value: c as any, version: version, permissionRead: 0, permissionWrite: 0 }];
   for (var u in add) {
     if (!add[u]) continue;
@@ -128,7 +132,7 @@ function clCommit(nk: nkruntime.Nakama, c: Call, version: string, add: { [u: str
     if (p.points + add[u] < 0) throw rxError(ERR.FAILED_PRECONDITION, 'not enough points');
     writes.push(prPointsWrite(u, p.points + add[u], p.day, p.version));
   }
-  var slips = clSlips(c, verdict, order);
+  var slips = clSlips(c, verdict, race);
   for (var i = 0; i < slips.length; i++) writes.push({ collection: CL.SLIPS, key: slips[i].slip.id, userId: slips[i].u, value: slips[i].slip as any, permissionRead: 1, permissionWrite: 0 });
   try {
     nk.storageWrite(writes);
@@ -182,7 +186,7 @@ function clSweep(nk: nkruntime.Nakama, logger: nkruntime.Logger): Call[] {
           else if ((verdict === 'won') === x.yes) up(x.by, t.held + t.put - clFee(t.put));
           else up(t.u, t.put + t.held - clFee(t.held));
         }
-        return { add: add, verdict: verdict, order: race && race.st === 'done' ? race.order.slice(0, 3).join(' · ') : '' };
+        return { add: add, verdict: verdict, race: race };
       });
       if (c.st !== 'done') open.push(c);
     } catch (e) {
@@ -228,14 +232,14 @@ function rpcCallCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
   var open = clAll(nk).filter(function (c) { return c.by === me && c.st !== 'done'; }).length;
   if (open >= CL.MAX_OPEN) throw rxError(ERR.FAILED_PRECONDITION, 'too many open calls');
   var c: Call = {
-    id: nk.uuidv4(), no: clNo(nk), by: me, name: rxUsername(nk, me), race: race.id, rname: race.name, track: race.track, ts: race.ts,
+    id: nk.uuidv4(), no: clNo(nk), by: me, name: rxUsername(nk, me), race: race.id, rname: race.name, rno: rcNo(race), track: race.track, ts: race.ts,
     n: horse.n, h: horse.h, j: horse.j, kind: kind, yes: q.yes !== false, price: price, pts: points, left: points, cover: cover, takes: [], st: 'open', at: Date.now(),
   };
   var add: { [u: string]: number } = {};
   add[me] = -points;
-  if (!clCommit(nk, c, '*', add, '', '')) throw rxError(ERR.ABORTED, 'try again');
+  if (!clCommit(nk, c, '*', add, '', null)) throw rxError(ERR.ABORTED, 'try again');
   arAnnounce(nk, logger, me, { kind: 'race', id: c.id, from: c.name, h: c.h, n: c.n, bet: c.kind, yes: c.yes, price: c.price, points: c.cover });
-  return JSON.stringify({ ok: true, call: clView(c, me), points: prPoints(nk, me).points, slip: clSlips(c, '', '')[0].slip });
+  return JSON.stringify({ ok: true, call: clView(c, me), points: prPoints(nk, me).points, slip: clSlips(c, '', null)[0].slip });
 }
 
 function rpcCallTake(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
@@ -262,12 +266,12 @@ function rpcCallTake(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrun
     x.cover -= put;
     var add: { [u: string]: number } = {};
     add[me] = -put;
-    return { add: add, verdict: '', order: '' };
+    return { add: add, verdict: '', race: null };
   });
   try {
     rxNotify(nk, c.by, 'call_taken', { id: c.id, from: name, points: put, left: c.cover, h: c.h }, CL.NOTE + 1, me, true);
   } catch (e) {}
-  var slip = clSlips(c, '', '').filter(function (s) { return s.slip.id === takeId; })[0].slip;
+  var slip = clSlips(c, '', null).filter(function (s) { return s.slip.id === takeId; })[0].slip;
   return JSON.stringify({ ok: true, call: clView(c, me), points: prPoints(nk, me).points, slip: slip });
 }
 
@@ -282,7 +286,7 @@ function rpcCallCancel(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
     x.left = 0;
     x.cover = 0;
     if (!x.takes.length) x.st = 'done';
-    return { add: add, verdict: '', order: '' };
+    return { add: add, verdict: '', race: null };
   });
   return JSON.stringify({ ok: true, points: prPoints(nk, me).points });
 }

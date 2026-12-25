@@ -226,9 +226,9 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
         'slips': [_slip],
       };
     case 'call_create':
-      return {'ok': true, 'points': 1350, 'slip': {..._slip, 'status': 'wait', 'points': 0, 'pays': 0, 'asked': 500, 'rivals': [], 'score': ''}};
+      return {'ok': true, 'points': 1350, 'slip': {..._slip, 'status': 'wait', 'points': 0, 'pays': 0, 'asked': 500, 'rivals': [], 'score': '', 'arr': []}};
     case 'call_take':
-      return {'ok': true, 'points': 1700, 'slip': {..._slip, 'id': 's9', 'mine': false, 'yes': false, 'status': 'open', 'points': 150, 'pays': 285, 'rivals': ['Ali_Star'], 'score': ''}};
+      return {'ok': true, 'points': 1700, 'slip': {..._slip, 'id': 's9', 'mine': false, 'yes': false, 'status': 'open', 'points': 150, 'pays': 285, 'rivals': ['Ali_Star'], 'score': '', 'arr': []}};
     case 'race_quote':
       return {'price': 38.4, 'pick': p!['pick']};
     case 'race_place':
@@ -306,7 +306,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
 
 final _slip = <String, dynamic>{
   'id': 's1', 'no': '98181559021', 'call': 'k0', 'mine': true, 'rname': 'Prix de Paris', 'track': 'Vincennes', 'ts': _now ~/ 1000 - 7200, 'n': 4, 'h': 'Dame Blanche', 'j': 'E. Raffin',
-  'kind': 'top3', 'yes': true, 'price': 2.0, 'asked': 500, 'points': 500, 'pays': 950, 'got': 950, 'rivals': ['Ali_Star', 'Noor'], 'status': 'won', 'score': '4 · 1 · 7', 'at': _now - 9000000,
+  'kind': 'top3', 'yes': true, 'price': 2.0, 'asked': 500, 'points': 500, 'pays': 950, 'got': 950, 'rivals': ['Ali_Star', 'Noor'], 'status': 'won', 'score': '4 · 1 · 7', 'rno': 8, 'arr': [for (final n in [4, 1, 7, 3, 2, 5, 8]) {'n': n, 'h': _horses.firstWhere((h) => h['n'] == n)['h'], 'j': _horses.firstWhere((h) => h['n'] == n)['j']}], 'at': _now - 9000000,
 };
 
 Widget host(Widget child) => AppScope(
@@ -457,6 +457,7 @@ void main() {
     await shoot(t, 'slip_took');
     await t.pumpWidget(const SizedBox());
     await page(SlipScreen(slip: _slip), 'slip_won');
+    await page(SlipScreen(slip: {'id': '9', 'h': 'Dame Blanche', 'a': 'Prix de Paris', 'track': 'Vincennes', 'j': 'E. Raffin', 'rno': 8, 'market': 'race_win', 'pick': '4', 'points': 184, 'price': 1.5, 'pays': 276, 'status': 'won', 'score': '4 · 1 · 7', 'arr': _slip['arr'], 'ts': _now ~/ 1000 - 7200, 'at': _now - 7260000}), 'slip_race');
     await page(SlipScreen(slip: const {'id': '2', 'h': 'إنتر', 'a': 'لاتسيو', 'market': 'total', 'pick': 'Over 2.5', 'points': 300, 'price': 1.849, 'pays': 554, 'status': 'won', 'score': '1 - 2', 'ts': 1797969600, 'at': 1797960000000}), 'slip_football');
     await t.pumpWidget(const SizedBox());
     await page(const NewCallScreen(), 'call_new');

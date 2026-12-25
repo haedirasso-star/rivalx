@@ -1215,10 +1215,11 @@ RENDER.races = async (edit) => {
   const ST = { open: 'قادم', done: 'انتهى', void: 'ملغى' };
   const line = (r) => [r.n, r.h, r.j || '-', r.p || '-', r.f || '-'].join(' , ') + (r.out ? ' , خارج' : '');
   const now = Date.now() / 1000;
-  $('#main').innerHTML = `<h1>سباق الخيل</h1><p class="sub">أضف السباق من البرنامج الرسمي، وبعد انتهائه اكتب أرقام أول 5 بالترتيب فتُحسب نقاط اللاعبين وحدها. التوقعات بنقاط مجانية فقط.</p>
+  $('#main').innerHTML = `<h1>سباق الخيل</h1><p class="sub">أضف السباق من البرنامج الرسمي، وبعد انتهائه اكتب أرقام الخيول بترتيب الوصول (أول 5 على الأقل، والأفضل كلها لأنها تظهر في وصل اللاعب) فتُحسب النقاط وحدها. التوقعات بنقاط مجانية فقط.</p>
     <div class="card"><b>${cur ? 'تعديل السباق' : 'سباق جديد'}</b>
       <div class="grid g2" style="margin-top:12px">
         <div class="field"><label>اسم السباق</label><input id="rcN" maxlength="60" placeholder="Prix d'Amérique" value="${esc(cur?.name || '')}"></div>
+        <div class="field"><label>رقم السباق في البرنامج</label><input id="rcC" type="number" min="1" max="99" class="ltr" placeholder="8" value="${cur?.no || (/r\d+c(\d+)$/.exec(cur?.id || '') || [])[1] || ''}"></div>
         <div class="field"><label>الميدان</label><input id="rcT" maxlength="40" placeholder="Vincennes" value="${esc(cur?.track || '')}"></div>
         <div class="field"><label>وقت البداية (بتوقيت جهازك)</label><input id="rcW" type="datetime-local" class="ltr" value="${cur ? local(cur.ts) : ''}"></div>
         <div class="field"><label>المسافة بالمتر</label><input id="rcD" type="number" class="ltr" value="${cur?.dist || ''}"></div>
@@ -1235,7 +1236,7 @@ RENDER.races = async (edit) => {
     ${!races.length ? '<div class="card empty">لا سباقات بعد</div>' : races.map((r) => `<div class="card" style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><b>${esc(r.name)}</b><span class="badge ${r.st === 'open' ? 'ok' : ''}">${r.st === 'open' && r.ts < now ? 'بانتظار النتيجة' : ST[r.st]}</span></div>
       <div class="muted">${esc(r.track)} · ${when(r.ts)} · ${r.runners.filter((x) => !x.out).length} خيول</div>
       ${r.st === 'done' ? `<div style="margin-top:6px">الوصول: <b class="ltr">${r.order.join(' - ')}</b></div>` : ''}
-      ${r.st === 'open' ? `<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">${r.ts > now ? `<button class="btn sec" data-edit="${esc(r.id)}">تعديل</button>` : `<input class="ltr" style="width:150px" placeholder="3 7 1 5 2" data-order="${esc(r.id)}"><button class="btn" data-res="${esc(r.id)}">تسجيل الوصول</button>`}
+      ${r.st === 'open' ? `<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">${r.ts > now ? `<button class="btn sec" data-edit="${esc(r.id)}">تعديل</button>` : `<input class="ltr" style="width:230px" placeholder="3 7 1 5 2 4 6" data-order="${esc(r.id)}"><button class="btn" data-res="${esc(r.id)}">تسجيل الوصول</button>`}
         <button class="btn ghost" data-void="${esc(r.id)}">إلغاء السباق</button></div>` : ''}</div>`).join('')}`;
   const run = (fn) => async () => { try { await fn(); } catch (e) { toast(e.message, true); } };
   $('#rcSave').onclick = run(async () => {
@@ -1246,7 +1247,7 @@ RENDER.races = async (edit) => {
       return { n: Number(f[0]), h: f[1] || '', j: f[2] && f[2] !== '-' ? f[2] : '', p: Number(f[3]) || 0, f: f[4] && f[4] !== '-' ? f[4] : '', out };
     });
     const ts = Math.floor(new Date($('#rcW').value).getTime() / 1000) || 0;
-    await call('admin_race_save', { ...(cur ? { id: cur.id } : {}), name: $('#rcN').value, track: $('#rcT').value, kind: $('#rcK').value, surf: $('#rcS').value, rope: $('#rcO').value, purse: Number($('#rcP').value) || 0, dist: Number($('#rcD').value) || 0, ts, runners });
+    await call('admin_race_save', { ...(cur ? { id: cur.id } : {}), name: $('#rcN').value, no: Number($('#rcC').value) || 0, track: $('#rcT').value, kind: $('#rcK').value, surf: $('#rcS').value, rope: $('#rcO').value, purse: Number($('#rcP').value) || 0, dist: Number($('#rcD').value) || 0, ts, runners });
     toast('حُفظ وصار ظاهراً في التطبيق'); RENDER.races();
   });
   if ($('#rcNew')) $('#rcNew').onclick = () => RENDER.races();

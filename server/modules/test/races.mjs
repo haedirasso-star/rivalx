@@ -55,6 +55,8 @@ await Promise.all([rpc(A, 'pred_home'), rpc(A, 'pred_home')]);
 const home = await rpc(A, 'pred_home');
 assert.strictEqual(home.points, 700 + 810 + 150, 'paid exactly once');
 assert.deepStrictEqual(home.items.map((x) => x.status).sort(), ['back', 'lost', 'won', 'won']);
+const paid = home.items.find((x) => x.status === 'won' && x.pick === '2');
+assert.deepStrictEqual([paid.j, paid.track, paid.arr.map((x) => x.h)], ['J2', 'Vincennes', ['Horse 2', 'Horse 1', 'Horse 5']]);
 ok('judged from the order of arrival, once, and the result is final');
 
 // the combined bets, judged from the first five

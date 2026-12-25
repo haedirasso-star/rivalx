@@ -7435,15 +7435,16 @@ function clAll(nk) {
     return out;
 }
 // The receipts that follow from a call as it stands. verdict: '' while the race is not judged.
-function clSlips(c, verdict, order) {
-    var out = [];
+function clSlips(c, verdict, race) {
+    var out = [], arr = rcArrival(race);
+    var order = arr.slice(0, 3).map(function (x) { return x.n; }).join(' · ');
     var make = function (id, no, u, mine, asked, points, pays, rivals, at) {
         var yes = mine ? c.yes : !c.yes;
         var right = verdict === '' || verdict === 'back' ? null : (verdict === 'won') === yes;
         var closed = c.st === 'done';
         var status = points === 0 ? (closed ? 'back' : 'wait') : verdict === '' ? 'open' : right === null ? 'back' : right ? 'won' : 'lost';
         var got = status === 'won' ? pays : status === 'back' ? points : 0;
-        out.push({ u: u, slip: { id: id, no: no, call: c.id, mine: mine, rname: c.rname, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, yes: yes, price: c.price, asked: asked, points: points, pays: pays, got: got, rivals: rivals, status: status, score: order, at: at } });
+        out.push({ u: u, slip: { id: id, no: no, call: c.id, mine: mine, rname: c.rname, rno: c.rno || 0, track: c.track, ts: c.ts, n: c.n, h: c.h, j: c.j, kind: c.kind, yes: yes, price: c.price, asked: asked, points: points, pays: pays, got: got, rivals: rivals, status: status, score: order, arr: arr, at: at } });
     };
     var held = 0, back = 0, names = [];
     for (var i = 0; i < c.takes.length; i++) {
@@ -7469,12 +7470,12 @@ function clChange(nk, id, change) {
         var r = change(c);
         if (!r)
             return c;
-        if (clCommit(nk, c, got.version, r.add, r.verdict, r.order))
+        if (clCommit(nk, c, got.version, r.add, r.verdict, r.race))
             return c;
     }
     throw rxError(ERR.ABORTED, 'try again');
 }
-function clCommit(nk, c, version, add, verdict, order) {
+function clCommit(nk, c, version, add, verdict, race) {
     var writes = [{ collection: CL.LIST, key: c.id, userId: RX.SYSTEM_USER, value: c, version: version, permissionRead: 0, permissionWrite: 0 }];
     for (var u in add) {
         if (!add[u])
@@ -7484,7 +7485,7 @@ function clCommit(nk, c, version, add, verdict, order) {
             throw rxError(ERR.FAILED_PRECONDITION, 'not enough points');
         writes.push(prPointsWrite(u, p.points + add[u], p.day, p.version));
     }
-    var slips = clSlips(c, verdict, order);
+    var slips = clSlips(c, verdict, race);
     for (var i = 0; i < slips.length; i++)
         writes.push({ collection: CL.SLIPS, key: slips[i].slip.id, userId: slips[i].u, value: slips[i].slip, permissionRead: 1, permissionWrite: 0 });
     try {
@@ -7551,7 +7552,7 @@ function clSweep(nk, logger) {
                         else
                             up(t.u, t.put + t.held - clFee(t.held));
                     }
-                return { add: add, verdict: verdict, order: race && race.st === 'done' ? race.order.slice(0, 3).join(' · ') : '' };
+                return { add: add, verdict: verdict, race: race };
             });
             if (c.st !== 'done')
                 open.push(c);
@@ -7609,15 +7610,15 @@ function rpcCallCreate(ctx, logger, nk, payload) {
     if (open >= CL.MAX_OPEN)
         throw rxError(ERR.FAILED_PRECONDITION, 'too many open calls');
     var c = {
-        id: nk.uuidv4(), no: clNo(nk), by: me, name: rxUsername(nk, me), race: race.id, rname: race.name, track: race.track, ts: race.ts,
+        id: nk.uuidv4(), no: clNo(nk), by: me, name: rxUsername(nk, me), race: race.id, rname: race.name, rno: rcNo(race), track: race.track, ts: race.ts,
         n: horse.n, h: horse.h, j: horse.j, kind: kind, yes: q.yes !== false, price: price, pts: points, left: points, cover: cover, takes: [], st: 'open', at: Date.now(),
     };
     var add = {};
     add[me] = -points;
-    if (!clCommit(nk, c, '*', add, '', ''))
+    if (!clCommit(nk, c, '*', add, '', null))
         throw rxError(ERR.ABORTED, 'try again');
     arAnnounce(nk, logger, me, { kind: 'race', id: c.id, from: c.name, h: c.h, n: c.n, bet: c.kind, yes: c.yes, price: c.price, points: c.cover });
-    return JSON.stringify({ ok: true, call: clView(c, me), points: prPoints(nk, me).points, slip: clSlips(c, '', '')[0].slip });
+    return JSON.stringify({ ok: true, call: clView(c, me), points: prPoints(nk, me).points, slip: clSlips(c, '', null)[0].slip });
 }
 function rpcCallTake(ctx, logger, nk, payload) {
     var me = rxRequireUser(ctx);
@@ -7651,13 +7652,13 @@ function rpcCallTake(ctx, logger, nk, payload) {
         x.cover -= put;
         var add = {};
         add[me] = -put;
-        return { add: add, verdict: '', order: '' };
+        return { add: add, verdict: '', race: null };
     });
     try {
         rxNotify(nk, c.by, 'call_taken', { id: c.id, from: name, points: put, left: c.cover, h: c.h }, CL.NOTE + 1, me, true);
     }
     catch (e) { }
-    var slip = clSlips(c, '', '').filter(function (s) { return s.slip.id === takeId; })[0].slip;
+    var slip = clSlips(c, '', null).filter(function (s) { return s.slip.id === takeId; })[0].slip;
     return JSON.stringify({ ok: true, call: clView(c, me), points: prPoints(nk, me).points, slip: slip });
 }
 // The caller takes back what nobody took; what is already taken stands.
@@ -7674,7 +7675,7 @@ function rpcCallCancel(ctx, logger, nk, payload) {
         x.cover = 0;
         if (!x.takes.length)
             x.st = 'done';
-        return { add: add, verdict: '', order: '' };
+        return { add: add, verdict: '', race: null };
     });
     return JSON.stringify({ ok: true, points: prPoints(nk, me).points });
 }
@@ -8262,8 +8263,14 @@ function prCatchUp(ctx, logger, nk, userId) {
         p.status = out;
         if (r && r.h >= 0)
             p.score = r.h + ' - ' + r.a;
-        if (race && race.st === 'done')
+        if (race && race.st === 'done') {
             p.score = race.order.slice(0, 3).join(' · ');
+            p.arr = rcArrival(race);
+            if (!p.rno)
+                p.rno = rcNo(race); // made before the receipts had it
+            if (!p.track)
+                p.track = race.track;
+        }
         var pts = prPoints(nk, userId);
         var gain = out === 'won' ? p.pays : out === 'back' ? p.points : 0;
         try {
@@ -8369,6 +8376,15 @@ function rpcPredPlace(ctx, logger, nk, payload) {
 // programme, and the finishing order after it is run. Points only: the same free points as
 // football, never bought, sent or turned into dinars; no wallet is touched here.
 var RC = { LIST: 'races', KEEP_DAYS: 14 };
+function rcNo(race) {
+    var m = /^fr-\d+-r\d+c(\d+)$/.exec(race.id);
+    return race.no || (m ? Number(m[1]) : 0);
+}
+function rcArrival(race) {
+    if (!race || race.st !== 'done')
+        return [];
+    return race.order.map(function (n) { var r = rcRunner(race, n); return { n: n, h: r ? r.h : '', j: r ? r.j : '' }; });
+}
 function rcRead(nk, id) {
     if (!/^[a-z0-9-]{8,40}$/.test(id))
         return null;
@@ -8620,7 +8636,7 @@ function rcJudge(race, market, pick, ts) {
 function rcPublic(race) {
     var price = rcPrices(race);
     return {
-        id: race.id, name: race.name, track: race.track, kind: race.kind, dist: race.dist, ts: race.ts, st: race.st, order: race.order, places: rcPlaces(race),
+        id: race.id, no: rcNo(race), name: race.name, track: race.track, kind: race.kind, dist: race.dist, ts: race.ts, st: race.st, order: race.order, places: rcPlaces(race),
         surf: race.surf || '', rope: race.rope || '', purse: race.purse || 0, markets: race.st === 'open' ? rcOpenMarkets(race) : [],
         runners: race.runners.map(function (r) { var x = price[r.n]; return { n: r.n, h: r.h, j: r.j, f: r.f || '', out: !!r.out, win: x ? x.win : 0, place: x ? x.place : 0 }; }),
     };
@@ -8670,6 +8686,7 @@ function rpcRacePlace(ctx, logger, nk, payload) {
     var p = {
         id: nk.uuidv4(), match: race.id, ts: race.ts, lg: 'race', h: names, a: race.name,
         market: q.market === 'race_place' ? 'race_place' + rcPlaces(race) : q.market, pick: q.pick, points: points, price: q.price, pays: Math.floor(points * q.price + 1e-6), status: 'open', at: Date.now(),
+        rno: rcNo(race), track: race.track, j: RC_MARKETS[q.market].k === 1 ? rcRunner(race, Number(q.pick)).j : '',
     };
     try {
         nk.storageWrite([
@@ -8723,7 +8740,7 @@ function rpcAdminRaceSave(ctx, logger, nk, payload) {
                 runners.push({ n: was.n, h: was.h, j: was.j, p: was.p, f: was.f, out: true });
         }
     runners.sort(function (a, b) { return a.n - b.n; });
-    var race = { id: had ? had.race.id : nk.uuidv4(), name: name, track: text(q.track, 40), kind: ['trot', 'mount', 'jump'].indexOf(q.kind) >= 0 ? q.kind : 'flat', surf: ['grass', 'sand', 'fiber', 'cinder'].indexOf(q.surf) >= 0 ? q.surf : '', rope: q.rope === 'left' || q.rope === 'right' ? q.rope : '', purse: Math.max(0, Math.min(99999999, Math.floor(Number(q.purse) || 0))), dist: Math.max(0, Math.min(10000, Math.floor(Number(q.dist) || 0))), ts: ts, runners: runners, st: 'open', order: [] };
+    var race = { id: had ? had.race.id : nk.uuidv4(), name: name, track: text(q.track, 40), kind: ['trot', 'mount', 'jump'].indexOf(q.kind) >= 0 ? q.kind : 'flat', surf: ['grass', 'sand', 'fiber', 'cinder'].indexOf(q.surf) >= 0 ? q.surf : '', rope: q.rope === 'left' || q.rope === 'right' ? q.rope : '', purse: Math.max(0, Math.min(99999999, Math.floor(Number(q.purse) || 0))), dist: Math.max(0, Math.min(10000, Math.floor(Number(q.dist) || 0))), ts: ts, runners: runners, st: 'open', order: [], no: Math.max(0, Math.min(99, Math.floor(Number(q.no) || (had ? rcNo(had.race) : 0)))) };
     if (rcRunning(race) < 2 || runners.length > 40)
         throw rxError(ERR.INVALID, 'race needs two runners');
     rcWrite(nk, race, had ? had.version : '*');

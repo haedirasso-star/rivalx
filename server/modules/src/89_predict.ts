@@ -31,6 +31,10 @@ interface Prediction {
   pays: number;
   status: string; // open | won | lost | back
   score?: string;
+  rno?: number; // a race: its number, course, the horse's jockey and the arrival
+  track?: string;
+  j?: string;
+  arr?: Arrived[];
   at: number;
 }
 
@@ -146,7 +150,12 @@ function prCatchUp(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunti
     if (!out) continue;
     p.status = out;
     if (r && r.h >= 0) p.score = r.h + ' - ' + r.a;
-    if (race && race.st === 'done') p.score = race.order.slice(0, 3).join(' · ');
+    if (race && race.st === 'done') {
+      p.score = race.order.slice(0, 3).join(' · ');
+      p.arr = rcArrival(race);
+      if (!p.rno) p.rno = rcNo(race); // made before the receipts had it
+      if (!p.track) p.track = race.track;
+    }
     var pts = prPoints(nk, userId);
     var gain = out === 'won' ? p.pays : out === 'back' ? p.points : 0;
     try {

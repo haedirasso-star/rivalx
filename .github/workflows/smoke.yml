@@ -45,7 +45,12 @@ jobs:
           s, r = req('/v2/account/authenticate/email?create=false', {'email': f'smoke{tag}@rivalx.test', 'password': 'x', 'vars': {'reset': 'request'}}, basic); print('password reset', s, 'code hidden' if 'reset_code_sent:' not in str(r) else 'CODE SHOWN'); assert 'reset_code_sent:' not in str(r), 'reset code in the reply'
           s, r = req('/v2/rpc/pred_home?unwrap', {}, bearer); print('free points', s, str(r)[:120]); assert s == 200 and r['points'] == 1000, r
           s, l = req('/v2/rpc/pred_quote?unwrap', {'match': '1', 'market': '1x2', 'pick': 'Home'}, bearer); print('football feed', s, l); assert l.get('message') == 'match not found', l
-          with urllib.request.urlopen(urllib.request.Request('https://cdn.totv.app/matches.json', headers={'User-Agent': 'Mozilla/5.0'}), timeout=30) as f: ms = json.load(f)['matches']
+          ms = []
+          for feed in ['https://cdn.totv.app', 'https://haedirasso-star.github.io/totv-sports']:
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(feed + '/matches.json', headers={'User-Agent': 'Mozilla/5.0'}), timeout=30) as f: ms = json.load(f)['matches']
+                  print('feed read from', feed, len(ms)); break
+              except Exception as e: print('feed closed', feed, e)
           up = [m for m in ms if m['st'] == 'NS' and m['ts'] > time.time() + 300]
           if up:
               s, r = req('/v2/rpc/pred_quote?unwrap', {'match': str(up[0]['id']), 'market': '1x2', 'pick': 'Home'}, bearer); print('real match price', s, r); assert s == 200 and r['price'] > 1, r
@@ -57,6 +62,7 @@ jobs:
           print('ALL GOOD')
           PY
       - name: Can a browser get notifications from this Firebase project?
+        if: always()
         run: |
           python3 - <<'PY'
           import json, os, base64, urllib.request, urllib.error

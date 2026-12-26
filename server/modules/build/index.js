@@ -8022,6 +8022,269 @@ function rpcArenaAlerts(ctx, logger, nk, payload) {
     catch (e) { }
     return JSON.stringify({ ok: true, on: on });
 }
+// Coupons: several football matches in one prediction, with the same free points.
+//   - 2 to 10 choices, one per match, every match before its kick-off,
+//   - a choice at 1.099 or less is a single: it never enters a coupon,
+//   - every price is the server's own at that moment; another one needs a new yes,
+//   - what a coupon could cost is reserved in full with it, in one write: it counts in the budget
+//     and in the cap of each of its matches,
+//   - the phone names each coupon once (rid): sent twice, it is still one coupon,
+//   - one wrong choice loses it; a match that was not played leaves it, at the price of the rest.
+var CP = { MARKET: 'combo', LEAST: 2, MOST: 10, SINGLE: 1.099, TOP: 1000, BOOK: 'coupon_books' };
+// The price of all together, cut (never rounded up) to three digits.
+function cpPrice(legs) {
+    var v = 1;
+    for (var i = 0; i < legs.length; i++)
+        v *= legs[i].price;
+    return Math.floor(v * 1000 + 1e-6) / 1000;
+}
+function cpPays(points, price) {
+    return Math.floor(points * price + 1e-6);
+}
+// '' while it is not decided.
+function cpJudge(legs, points) {
+    var good = [], known = 0;
+    for (var i = 0; i < legs.length; i++) {
+        if (legs[i].st === 'lost')
+            return { out: 'lost', price: 0, pays: 0 };
+        if (legs[i].st)
+            known++;
+        if (legs[i].st === 'won')
+            good.push(legs[i]);
+    }
+    if (known < legs.length)
+        return { out: '', price: 0, pays: 0 };
+    if (!good.length)
+        return { out: 'back', price: 1, pays: points };
+    var price = cpPrice(good);
+    return { out: 'won', price: price, pays: cpPays(points, price) };
+}
+// Fills in the choices that can be judged now. true when one of them was.
+function cpLook(legs, result, over) {
+    var now = Date.now(), some = false;
+    for (var i = 0; i < legs.length; i++) {
+        var l = legs[i];
+        if (l.st || now < l.ts * 1000 + over)
+            continue;
+        var r = result(l.match);
+        var st = r ? omJudge(l.market, l.pick, r) : r === null && now > l.ts * 1000 + 3 * 86400000 ? 'back' : '';
+        if (!st)
+            continue;
+        l.st = st;
+        if (r && r.h >= 0)
+            l.score = r.h + ' - ' + r.a;
+        some = true;
+    }
+    return some;
+}
+// The choices as the phone sent them; throws on anything a real phone would not send.
+function cpRead(q) {
+    var list = q.legs, out = [], seen = {};
+    if (!list || typeof list.length !== 'number' || list.length < 1 || list.length > CP.MOST)
+        throw rxError(ERR.INVALID, 'a coupon has 2 to ' + CP.MOST + ' matches');
+    for (var i = 0; i < list.length; i++) {
+        var l = list[i] || {}, id = String(l.match || '');
+        if (!/^\d{1,12}$/.test(id))
+            throw rxError(ERR.INVALID, 'match not found');
+        if (seen['m' + id])
+            throw rxError(ERR.INVALID, 'one choice for each match');
+        seen['m' + id] = true;
+        out.push({ match: id, market: String(l.market || ''), pick: String(l.pick || ''), price: Number(l.price) });
+    }
+    return out;
+}
+// Every choice at its price now, or why it cannot be taken: started | none | stale | single.
+function cpNow(ctx, nk, asked) {
+    var all = prMatches(ctx, nk), legs = [], view = [], good = true;
+    for (var i = 0; i < asked.length; i++) {
+        var q = asked[i], m = null, price = 0, why = '';
+        for (var j = 0; j < all.length; j++)
+            if (all[j].id === q.match)
+                m = all[j];
+        if (!m || m.st !== 'NS' || m.ts * 1000 <= Date.now())
+            why = 'started';
+        else
+            try {
+                price = prPriceNow(ctx, nk, m, q.market, q.pick);
+                if (price <= CP.SINGLE)
+                    why = 'single';
+            }
+            catch (e) {
+                why = String(e.message || e).indexOf('not fresh') !== -1 ? 'stale' : 'none';
+            }
+        view.push({ match: q.match, price: price, why: why });
+        if (why)
+            good = false;
+        else
+            legs.push({ match: m.id, ts: m.ts, lg: m.lg, h: m.h.n, a: m.a.n, market: q.market, pick: q.pick, price: price });
+    }
+    return { legs: legs, view: view, good: good };
+}
+// {legs: [{match, market, pick}]}: what the coupon is worth now.
+function rpcCouponQuote(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx);
+    var now = cpNow(ctx, nk, cpRead(rxParse(payload)));
+    var c = prCatchUp(ctx, logger, nk, userId);
+    return JSON.stringify({ legs: now.view, price: now.good ? cpPrice(now.legs) : 0, points: c.points, min: PR.MIN, most: CP.MOST, closed: !lmOpen(nk)['football'] });
+}
+// {rid, points, legs: [{match, market, pick, price}], accept: 'up' takes a better price unasked}
+function rpcCouponPlace(ctx, logger, nk, payload) {
+    var userId = rxRequireUser(ctx), q = rxParse(payload), id = prRid(q, true);
+    var again = prAgain(nk, userId, id);
+    if (again)
+        return again;
+    var points = Number(q.points);
+    if (!(points >= PR.MIN) || points !== Math.floor(points))
+        throw rxError(ERR.INVALID, 'the least is 10 points');
+    lmRequireOpen(nk, 'football');
+    var asked = cpRead(q);
+    if (asked.length < CP.LEAST)
+        throw rxError(ERR.INVALID, 'a coupon has 2 to ' + CP.MOST + ' matches');
+    var now = cpNow(ctx, nk, asked);
+    if (!now.good)
+        return JSON.stringify({ refused: true, legs: now.view });
+    for (var i = 0; i < asked.length; i++) {
+        var d = now.legs[i].price - asked[i].price;
+        if (!(Math.abs(d) <= 0.0001) && !(q.accept === 'up' && d > 0))
+            return JSON.stringify({ changed: true, legs: now.view, price: cpPrice(now.legs) });
+    }
+    var price = cpPrice(now.legs);
+    if (price > CP.TOP)
+        throw rxError(ERR.FAILED_PRECONDITION, 'the coupon price is over ' + CP.TOP);
+    var c = prCatchUp(ctx, logger, nk, userId);
+    if (c.list.filter(function (x) { return x.status === 'open'; }).length >= PR.MAX_OPEN)
+        throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
+    var first = Math.min.apply(null, now.legs.map(function (l) { return l.ts; }));
+    var p = { id: id, match: '', ts: first, lg: '', h: 'قسيمة', a: now.legs.length + ' مباريات', market: CP.MARKET, pick: '', points: points, price: price, pays: cpPays(points, price), status: 'open', at: Date.now(), legs: now.legs };
+    return lmPlace(ctx, nk, userId, p, 'football');
+}
+// ---------------------------------------------------------------- the reserve
+// Puts w points (or takes them back, sign -1) on every match and choice of a coupon.
+function cpWeigh(st, legs, w, sign) {
+    for (var i = 0; i < legs.length; i++) {
+        var l = legs[i], on = st.on[l.match] || (st.on[l.match] = { w: 0, k: {} }), key = l.market + '|' + l.pick;
+        on.w += sign * w;
+        on.k[key] = (on.k[key] || 0) + sign * w;
+        if (on.k[key] <= 0)
+            delete on.k[key];
+        if (on.w <= 0)
+            delete st.on[l.match];
+    }
+}
+// The writes that reserve the whole cost of a coupon, for the same storageWrite as itself.
+function cpReserve(ctx, nk, p, last) {
+    var set = lmSettings(nk).all['football'];
+    if (!set.on)
+        throw rxError(ERR.FAILED_PRECONDITION, 'predictions are closed for now');
+    var cur = lmState(nk, 'football'), legs = p.legs, room = set.budget + cur.st.net - lmHeldSum(cur.st, '');
+    for (var i = 0; i < legs.length; i++) {
+        var id = legs[i].match;
+        room = Math.min(room, set.cap - (cur.st.held[id] ? cur.st.held[id].w : 0) - (cur.st.on[id] ? cur.st.on[id].w : 0));
+    }
+    var w = p.pays - p.points;
+    if (w > room) {
+        if (!last && lmSettle(ctx, nk, 'football', 2))
+            return cpReserve(ctx, nk, p, true);
+        var lo = 0, hi = p.points;
+        while (hi - lo > 1) {
+            var mid = Math.floor((lo + hi) / 2);
+            if (cpPays(mid, p.price) - mid <= room)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        throw rxError(ERR.FAILED_PRECONDITION, 'over the limit, at most ' + (lo >= PR.MIN ? lo : 0));
+    }
+    cur.st.cw += w;
+    cur.st.cn += 1;
+    cur.st.cp += p.points;
+    cpWeigh(cur.st, legs, w, 1);
+    return [
+        { collection: CP.BOOK, key: p.id, userId: RX.SYSTEM_USER, value: { legs: legs, points: p.points, w: w }, version: '*', permissionRead: 0, permissionWrite: 0 },
+        lmStateWrite('football', cur.st, cur.version),
+    ];
+}
+// Frees what decided coupons reserved and counts what they cost, whether or not their players
+// ever come back. The state and the marks go in one write: nothing is counted twice.
+function cpSettle(ctx, nk, ask) {
+    var over = prOver(ctx), seen = {}, cursor = undefined, rows = [];
+    var result = function (m) {
+        if (!(m in seen)) {
+            if (ask-- <= 0)
+                return undefined;
+            seen[m] = prResult(ctx, nk, m);
+        }
+        return seen[m];
+    };
+    for (var page = 0; page < 20; page++) {
+        var got = nk.storageList(RX.SYSTEM_USER, CP.BOOK, 100, cursor);
+        rows = rows.concat(got.objects || []);
+        cursor = got.cursor;
+        if (!cursor)
+            break;
+    }
+    var cur = lmState(nk, 'football'), writes = [], gone = [];
+    for (var i = 0; i < rows.length && writes.length < 60; i++) {
+        var v = JSON.parse(JSON.stringify(rows[i].value)), legs = v.legs;
+        if (v.done) {
+            gone.push(rows[i].key);
+            continue;
+        }
+        cpLook(legs, result, over);
+        var j = cpJudge(legs, v.points);
+        if (!j.out)
+            continue;
+        cur.st.net += j.out === 'won' ? v.points - j.pays : j.out === 'lost' ? v.points : 0;
+        cur.st.cw = Math.max(0, cur.st.cw - v.w);
+        cur.st.cn = Math.max(0, cur.st.cn - 1);
+        cur.st.cp = Math.max(0, cur.st.cp - v.points);
+        cpWeigh(cur.st, legs, v.w, -1);
+        writes.push({ collection: CP.BOOK, key: rows[i].key, userId: RX.SYSTEM_USER, value: { done: true }, version: rows[i].version, permissionRead: 0, permissionWrite: 0 });
+        gone.push(rows[i].key);
+    }
+    try {
+        if (writes.length)
+            nk.storageWrite(writes.concat([lmStateWrite('football', cur.st, cur.version)]));
+    }
+    catch (e) {
+        return false; // someone else changed it: the next look settles them
+    }
+    try {
+        if (gone.length)
+            nk.storageDelete(gone.map(function (k) { return { collection: CP.BOOK, key: k, userId: RX.SYSTEM_USER }; }));
+    }
+    catch (e) { }
+    return writes.length > 0;
+}
+// ---------------------------------------------------------------- the price where many go
+// What each choice of these matches could cost by itself, singles and coupons together.
+function lmLoads(nk, ids) {
+    var set = lmSettings(nk), out = { cap: set.auto ? set.all['football'].cap : 0, of: {} };
+    if (!out.cap || !ids.length)
+        return out;
+    var st = lmState(nk, 'football').st, want = ids.filter(function (id) { return !!st.held[id] || !!st.on[id]; });
+    if (!want.length)
+        return out;
+    want.forEach(function (id) {
+        out.of[id] = {};
+        if (st.on[id])
+            for (var k in st.on[id].k)
+                out.of[id][k] = st.on[id].k[k];
+    });
+    nk.storageRead(want.map(function (id) { return { collection: LM.BOOK, key: 'football_' + id, userId: RX.SYSTEM_USER }; })).forEach(function (r) {
+        var id = r.key.substr(9), b = r.value.b;
+        for (var k in b)
+            out.of[id][k] = (out.of[id][k] || 0) + b[k].p - b[k].s;
+    });
+    return out;
+}
+// Untouched until a choice holds 30% of the cap; then down step by step, 10% at the most.
+function lmShade(price, load, cap) {
+    if (!(price > 1) || !(cap > 0) || !(load > cap * 0.3))
+        return price;
+    var step = Math.ceil(Math.min(1, (load / cap - 0.3) / 0.7) * 5) / 5; // five steps, so it does not move with every player
+    return Math.max(1.01, Math.floor(price * (1 - 0.1 * step) * 1000 + 1e-6) / 1000);
+}
 // The prize budget of the free football predictions, and the switches of both sports.
 // Points only, like everything in 89_predict: no wallet and no dinar is touched.
 //   - a switch per sport: it takes predictions or it does not,
@@ -8038,17 +8301,20 @@ function lmSettings(nk) {
         var x = v[LM.SPORTS[i]] || {};
         all[LM.SPORTS[i]] = { on: x.on !== false, budget: x.budget >= 0 ? Number(x.budget) : LM.BUDGET, cap: x.cap >= 0 ? Number(x.cap) : LM.CAP };
     }
-    return { all: all, exact: v.exact !== false, version: r.length ? r[0].version : '*' };
+    return { all: all, exact: v.exact !== false, auto: v.auto !== false, version: r.length ? r[0].version : '*' };
 }
 function lmState(nk, sport) {
     var r = nk.storageRead([{ collection: LM.SET, key: 'state_' + sport, userId: RX.SYSTEM_USER }]);
-    return r.length ? { st: { held: r[0].value.held || {}, net: Number(r[0].value.net) || 0 }, version: r[0].version } : { st: { held: {}, net: 0 }, version: '*' };
+    // a plain copy: what is added to an object read from the server is stored as a copy of its own,
+    // so a later change to it would be lost
+    var v = r.length ? JSON.parse(JSON.stringify(r[0].value)) : {};
+    return { st: { held: v.held || {}, net: Number(v.net) || 0, cw: Number(v.cw) || 0, cn: Number(v.cn) || 0, cp: Number(v.cp) || 0, on: v.on || {} }, version: r.length ? r[0].version : '*' };
 }
 function lmStateWrite(sport, st, version) {
     return { collection: LM.SET, key: 'state_' + sport, userId: RX.SYSTEM_USER, value: st, version: version, permissionRead: 0, permissionWrite: 0 };
 }
 function lmHeldSum(st, but) {
-    var sum = 0;
+    var sum = st.cw;
     for (var id in st.held)
         if (id !== but)
             sum += st.held[id].w;
@@ -8130,7 +8396,7 @@ function lmReserve(ctx, nk, sport, ev, market, pick, points, price) {
         book[id] = { s: (old ? old.s : 0) + n, p: (old ? old.p : 0) + Math.floor(n * price + 1e-6) };
         return lmWorstMatch(book);
     };
-    var room = Math.min(set.cap, set.budget + cur.st.net - lmHeldSum(cur.st, ev.id));
+    var room = Math.min(set.cap - (cur.st.on[ev.id] ? cur.st.on[ev.id].w : 0), set.budget + cur.st.net - lmHeldSum(cur.st, ev.id));
     var worst = cost(points);
     // one that costs nothing more is always welcome: it only makes the worst result better
     if (worst > room && !(cur.st.held[ev.id] && worst <= cur.st.held[ev.id].w)) {
@@ -8166,7 +8432,7 @@ function lmPlace(ctx, nk, userId, p, sport) {
         if (cur.points < p.points)
             throw rxError(ERR.FAILED_PRECONDITION, 'not enough points');
         var ev = { id: p.match, ts: p.ts, name: p.h + ' - ' + p.a };
-        var hold = lmReserve(ctx, nk, sport, ev, p.market, p.pick, p.points, p.price);
+        var hold = p.legs ? cpReserve(ctx, nk, p) : lmReserve(ctx, nk, sport, ev, p.market, p.pick, p.points, p.price);
         try {
             nk.storageWrite([
                 { collection: PR.LIST, key: p.id, userId: userId, value: p, version: '*', permissionRead: 1, permissionWrite: 0 },
@@ -8181,14 +8447,17 @@ function lmPlace(ctx, nk, userId, p, sport) {
 // Gives back what finished matches reserved and counts what they really cost, with the
 // same judges as the players' predictions. At most [ask] match pages are asked for.
 function lmSettle(ctx, nk, sport, ask) {
+    var some = sport === 'football' && cpSettle(ctx, nk, ask * 2);
+    return lmSettleMatches(ctx, nk, sport, ask) || some;
+}
+function lmSettleMatches(ctx, nk, sport, ask) {
     var cur = lmState(nk, sport), now = Date.now(), done = [];
-    var over = ctx.env && ctx.env['RIVALX_DEV'] === '1' && ctx.env['RIVALX_FEED_BASE'] ? 0 : 100 * 60000;
+    var over = prOver(ctx);
     for (var id in cur.st.held) {
         var h = cur.st.held[id];
         if (now < h.ts * 1000 + over || ask-- <= 0)
             continue;
-        var page = prFeed(ctx, nk, 'm/' + id + '.json', 120, function (d) { return { r: omResult(d) }; });
-        var r = page ? page.r : null;
+        var r = prResult(ctx, nk, id);
         if (!r && now < h.ts * 1000 + 3 * 86400000)
             continue;
         var had = nk.storageRead([{ collection: LM.BOOK, key: sport + '_' + id, userId: RX.SYSTEM_USER }]);
@@ -8221,9 +8490,9 @@ function lmView(ctx, nk) {
     var all = lmSettings(nk).all, out = {};
     var set = all['football'], st = lmState(nk, 'football').st, held = lmHeldSum(st, ''), list = [];
     for (var id in st.held)
-        list.push({ id: id, name: st.held[id].name, ts: st.held[id].ts, worst: st.held[id].w, n: st.held[id].n, put: st.held[id].put });
+        list.push({ id: id, name: st.held[id].name, ts: st.held[id].ts, worst: st.held[id].w + (st.on[id] ? st.on[id].w : 0), n: st.held[id].n, put: st.held[id].put });
     list.sort(function (a, b) { return b.worst - a.worst; });
-    out['football'] = { on: set.on, budget: set.budget, cap: set.cap, net: st.net, held: held, free: Math.max(0, set.budget + st.net - held), count: list.length, events: list.slice(0, 30) };
+    out['football'] = { on: set.on, budget: set.budget, cap: set.cap, net: st.net, held: held, free: Math.max(0, set.budget + st.net - held), count: list.length, coupons: { n: st.cn, put: st.cp, worst: st.cw }, events: list.slice(0, 30) };
     // the arena of the races: calls that wait for a player, and points standing between players
     var calls = clAll(nk), waiting = 0, matched = 0;
     for (var i = 0; i < calls.length; i++) {
@@ -8236,7 +8505,7 @@ function lmView(ctx, nk) {
     }
     out['race'] = { on: all['race'].on, waiting: waiting, matched: matched };
     var left = nk.storageRead([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER }]);
-    var odds = { on: roOn(ctx), exact: lmSettings(nk).exact, left: left.length ? Number(left[0].value['left']) : null, at: left.length ? Number(left[0].value['at']) : 0 };
+    var odds = { on: roOn(ctx), exact: lmSettings(nk).exact, auto: lmSettings(nk).auto, left: left.length ? Number(left[0].value['left']) : null, at: left.length ? Number(left[0].value['at']) : 0 };
     return JSON.stringify({ sports: out, odds: odds, canEdit: rxHasRole(ctx, nk, String(ctx.userId), 'owner') });
 }
 function rpcAdminLimits(ctx, logger, nk, payload) {
@@ -8252,10 +8521,12 @@ function rpcAdminLimitsSet(ctx, logger, nk, payload) {
         throw rxError(ERR.INVALID, 'no such sport');
     if (q.exact !== undefined && (typeof q.exact !== 'boolean' || sport !== 'football'))
         throw rxError(ERR.INVALID, 'exact is true or false, for football');
+    if (q.auto !== undefined && (typeof q.auto !== 'boolean' || sport !== 'football'))
+        throw rxError(ERR.INVALID, 'auto is true or false, for football');
     var money = q.budget !== undefined || q.cap !== undefined;
     if ((money || q.reset) && sport === 'race')
         throw rxError(ERR.INVALID, 'the races have no budget');
-    if (money || q.reset || q.exact !== undefined)
+    if (money || q.reset || q.exact !== undefined || q.auto !== undefined)
         rxRequireRole(ctx, nk, 'owner');
     var cur = lmSettings(nk), s = cur.all[sport], notes = [];
     if (q.on !== undefined) {
@@ -8265,6 +8536,9 @@ function rpcAdminLimitsSet(ctx, logger, nk, payload) {
         notes.push(q.on ? 'open' : 'closed');
     }
     var exact = q.exact === undefined ? cur.exact : q.exact;
+    var auto = q.auto === undefined ? cur.auto : q.auto;
+    if (q.auto !== undefined)
+        notes.push(auto ? 'prices go down where many go' : 'prices stay');
     if (q.exact !== undefined)
         notes.push(exact ? 'bookmaker prices only' : 'own prices too');
     if (money) {
@@ -8279,8 +8553,8 @@ function rpcAdminLimitsSet(ctx, logger, nk, payload) {
         notes.push('budget ' + budget + ', cap ' + cap);
     }
     try {
-        if (q.on !== undefined || money || q.exact !== undefined)
-            nk.storageWrite([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER, value: { football: cur.all['football'], race: cur.all['race'], exact: exact }, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
+        if (q.on !== undefined || money || q.exact !== undefined || q.auto !== undefined)
+            nk.storageWrite([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER, value: { football: cur.all['football'], race: cur.all['race'], exact: exact, auto: auto }, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
         if (q.reset) {
             var st = lmState(nk, sport);
             notes.push('results reset from ' + st.st.net);
@@ -8750,8 +9024,9 @@ function prFeed(ctx, nk, path, keepSec, trim, as) {
                 nk.storageWrite([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER, value: { at: Date.now(), d: d }, permissionRead: 0, permissionWrite: 0 }]);
                 return d;
             }
+            // a result read once stays known after its page is taken down: a lost prediction cannot wait it out
             if (res.code === 404 && bases.length === 1)
-                return null;
+                return had.length ? had[0].value['d'] : null;
         }
         catch (e) { }
     }
@@ -8787,7 +9062,39 @@ function prMatch(ctx, nk, id) {
             return list[i];
     throw rxError(ERR.NOT_FOUND, 'match not found');
 }
+// The phone's own name for one press: the same press sent twice is one prediction.
+function prRid(q, must) {
+    var rid = String(q.rid || '');
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(rid))
+        return rid;
+    if (must || rid)
+        throw rxError(ERR.INVALID, 'bad request number');
+    return '';
+}
+function prAgain(nk, userId, id) {
+    var had = nk.storageRead([{ collection: PR.LIST, key: id, userId: userId }]);
+    return had.length ? JSON.stringify({ ok: true, again: true, points: prPoints(nk, userId).points, item: had[0].value }) : '';
+}
+// A match is looked up once it can be over (a development server may look at once).
+function prOver(ctx) {
+    return ctx.env && ctx.env['RIVALX_DEV'] === '1' && ctx.env['RIVALX_FEED_BASE'] ? 0 : 100 * 60000;
+}
+function prResult(ctx, nk, match) {
+    var page = prFeed(ctx, nk, 'm/' + match + '.json', 120, function (d) { return { r: omResult(d) }; });
+    return page ? page.r : null;
+}
+// The price a player gets: ours, a little lower where too many went the same way.
 function prPriceNow(ctx, nk, m, market, pick) {
+    // names every object has ("constructor") are not markets, whatever a changed app sends
+    if (!/^[a-z0-9_]{2,20}$/.test(market) || pick.length > 40 || ({}[market]) !== undefined || ({}[pick]) !== undefined)
+        throw rxError(ERR.INVALID, 'no such pick');
+    var price = prPriceBase(ctx, nk, m, market, pick);
+    if (typeof price !== 'number' || !isFinite(price) || price <= 1)
+        throw rxError(ERR.INVALID, 'no such pick');
+    var l = lmLoads(nk, [m.id]);
+    return l.of[m.id] ? lmShade(price, l.of[m.id][market + '|' + pick] || 0, l.cap) : price;
+}
+function prPriceBase(ctx, nk, m, market, pick) {
     if (!/^\w+$/.test(m.lg))
         throw rxError(ERR.INVALID, 'bad league');
     if (roExactOn(ctx, nk))
@@ -8815,10 +9122,17 @@ function prPriceNow(ctx, nk, m, market, pick) {
 function prCatchUp(ctx, logger, nk, userId) {
     var objs = nk.storageList(userId, PR.LIST, 100).objects || [];
     var now = Date.now();
-    // a match is looked up once it can be over (a development server may look at once)
-    var over = ctx.env && ctx.env['RIVALX_DEV'] === '1' && ctx.env['RIVALX_FEED_BASE'] ? 0 : 100 * 60000;
+    var over = prOver(ctx);
     var asked = {};
     var fetched = 0;
+    var result = function (match) {
+        if (!(match in asked)) {
+            if (fetched++ >= 8)
+                return undefined; // the rest next time
+            asked[match] = prResult(ctx, nk, match);
+        }
+        return asked[match];
+    };
     var races = {};
     for (var i = 0; i < objs.length; i++) {
         var p = objs[i].value;
@@ -8831,15 +9145,25 @@ function prCatchUp(ctx, logger, nk, userId) {
                 races[p.match] = found ? found.race : null;
             }
         }
-        else if (!(p.match in asked)) {
-            if (fetched++ >= 8)
-                continue; // the rest next time
-            asked[p.match] = prFeed(ctx, nk, 'm/' + p.match + '.json', 120, function (d) { return { r: omResult(d) }; });
-            asked[p.match] = asked[p.match] ? asked[p.match].r : null;
-        }
         var race = isRace ? races[p.match] : null;
-        var r = isRace ? null : asked[p.match];
-        var out = isRace ? rcJudge(race, p.market, p.pick, p.ts) : r ? omJudge(p.market, p.pick, r) : now > p.ts * 1000 + 3 * 86400000 ? 'back' : '';
+        var r = isRace || p.legs ? null : result(p.match);
+        if (r === undefined)
+            continue;
+        var slip = p.legs ? cpLook(p.legs, result, over) : false;
+        var sum = p.legs ? cpJudge(p.legs, p.points) : null;
+        if (sum && !sum.out && slip) {
+            // some of its matches are over: shown so, nothing is paid yet
+            try {
+                nk.storageWrite([{ collection: PR.LIST, key: objs[i].key, userId: userId, value: p, version: objs[i].version, permissionRead: 1, permissionWrite: 0 }]);
+            }
+            catch (e) { }
+            continue;
+        }
+        if (sum && sum.out === 'won') {
+            p.price = sum.price; // without the matches that were not played
+            p.pays = sum.pays;
+        }
+        var out = sum ? sum.out : isRace ? rcJudge(race, p.market, p.pick, p.ts) : r ? omJudge(p.market, p.pick, r) : now > p.ts * 1000 + 3 * 86400000 ? 'back' : '';
         if (!out)
             continue;
         p.status = out;
@@ -8904,6 +9228,12 @@ function prCatchUp(ctx, logger, nk, userId) {
 function rpcPredHome(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
     var c = prCatchUp(ctx, logger, nk, userId);
+    try {
+        lmSettle(ctx, nk, 'football', 2); // any visit reads the results, so they are known in time
+    }
+    catch (e) {
+        logger.warn('settle: %s', String(e));
+    }
     var top = [];
     try {
         var res = nk.leaderboardRecordsList(PR.BOARD, [userId], 10);
@@ -8912,7 +9242,7 @@ function rpcPredHome(ctx, logger, nk, payload) {
             top.push({ rank: Number(recs[i].rank), username: recs[i].username, points: Number(recs[i].score), hits: Number(recs[i].subscore), me: recs[i].ownerId === userId });
     }
     catch (e) { }
-    return JSON.stringify({ points: c.points, gave: c.gave, daily: PR.DAILY, min: PR.MIN, open: lmOpen(nk), items: c.list.slice(0, 60), top: top });
+    return JSON.stringify({ points: c.points, gave: c.gave, daily: PR.DAILY, min: PR.MIN, single: CP.SINGLE, most: CP.MOST, open: lmOpen(nk), items: c.list.slice(0, 60), top: top });
 }
 function rpcPredQuote(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
@@ -8924,6 +9254,9 @@ function rpcPredQuote(ctx, logger, nk, payload) {
 function rpcPredPlace(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
     var req = rxParse(payload);
+    var rid = prRid(req, false), again = rid ? prAgain(nk, userId, rid) : '';
+    if (again)
+        return again;
     var points = Number(req.points);
     if (!(points >= PR.MIN) || points !== Math.floor(points))
         throw rxError(ERR.INVALID, 'the least is 10 points');
@@ -8934,13 +9267,13 @@ function rpcPredPlace(ctx, logger, nk, payload) {
     var market = String(req.market || ''), pick = String(req.pick || '');
     var price = prPriceNow(ctx, nk, m, market, pick);
     // the player agreed to a price: a different one needs a new yes
-    if (Math.abs(price - Number(req.price)) > 0.0001)
+    if (!(Math.abs(price - Number(req.price)) <= 0.0001))
         return JSON.stringify({ changed: true, price: price });
     var c = prCatchUp(ctx, logger, nk, userId);
     var open = c.list.filter(function (x) { return x.status === 'open'; }).length;
     if (open >= PR.MAX_OPEN)
         throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
-    var p = { id: nk.uuidv4(), match: m.id, ts: m.ts, lg: m.lg, h: m.h.n, a: m.a.n, market: market, pick: pick, points: points, price: price, pays: Math.floor(points * price + 1e-6), status: 'open', at: Date.now() };
+    var p = { id: rid || nk.uuidv4(), match: m.id, ts: m.ts, lg: m.lg, h: m.h.n, a: m.a.n, market: market, pick: pick, points: points, price: price, pays: Math.floor(points * price + 1e-6), status: 'open', at: Date.now() };
     return lmPlace(ctx, nk, userId, p, 'football');
 }
 // Horse races for the free predictions. The staff enter a race and its runners from the public
@@ -9839,6 +10172,20 @@ function roRead(events) {
     }
     return out;
 }
+function roQuota(v) {
+    var day = Math.floor(Date.now() / 86400000), q = { left: 500, day: day, start: 500 };
+    if (!v || new Date(Number(v.at)).getUTCMonth() !== new Date().getUTCMonth())
+        return q;
+    q.left = Number(v.left);
+    q.start = Number(v.day) === day ? Number(v.start) : q.left;
+    return q;
+}
+function roMayPress(q) {
+    if (q.left >= RO.RICH)
+        return true;
+    var d = new Date(), end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+    return q.left >= RO.COST && q.start - q.left < Math.max(10, (3 * q.start) / Math.ceil((end - d.getTime()) / 86400000));
+}
 // Seconds between two questions about one league, so the credits last until the month ends.
 function roEvery(left, leagues, now) {
     var d = new Date(now);
@@ -9860,21 +10207,21 @@ function roLeague(ctx, nk, lg, leagues, press) {
         { collection: PR.FEED_CACHE, key: 'ro_' + lg, userId: RX.SYSTEM_USER },
         { collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER },
     ]);
-    var had = null, version = '*', left = 500;
+    var had = null, version = '*', quota = roQuota(null);
     for (var i = 0; i < read.length; i++) {
         if (read[i].key === 'ro_quota') {
-            if (new Date(Number(read[i].value['at'])).getUTCMonth() === new Date(now).getUTCMonth())
-                left = Number(read[i].value['left']);
+            quota = roQuota(read[i].value);
         }
         else {
             had = read[i].value;
             version = read[i].version;
         }
     }
+    var left = quota.left;
     // prices nobody could renew for half a day are not real any more
     var old = had && now - Number(had.got) < 12 * 3600000 ? { got: Number(had.got), d: had.d } : none;
     // a player at a price gets a new one after a minute, whatever the plan's pace is
-    var due = !had || now >= Number(had.next) || (press && now - Number(had.got) >= RO.RENEW * 1000 && now - Number(had.tried || 0) >= 20000 && left >= RO.COST);
+    var due = !had || now >= Number(had.next) || (press && now - Number(had.got) >= RO.RENEW * 1000 && now - Number(had.tried || 0) >= 20000 && roMayPress(quota));
     if (!due)
         return old;
     function keep(next, got, d, v) {
@@ -9900,7 +10247,7 @@ function roLeague(ctx, nk, lg, leagues, press) {
             var r = Number(typeof hs[k] === 'string' ? hs[k] : hs[k][0]);
             if (!isNaN(r)) {
                 left = r;
-                nk.storageWrite([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER, value: { left: left, at: now }, permissionRead: 0, permissionWrite: 0 }]);
+                nk.storageWrite([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER, value: { left: left, at: now, day: quota.day, start: Math.max(quota.start, left) }, permissionRead: 0, permissionWrite: 0 }]);
             }
         }
         if (res.code === 200) {
@@ -9991,6 +10338,24 @@ function roExact(ctx, nk, m, market, pick) {
         throw rxError(ERR.FAILED_PRECONDITION, 'the price is not fresh');
     return more.x[market][pick];
 }
+function roRich(nk) {
+    var r = nk.storageRead([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER }]);
+    return roQuota(r.length ? r[0].value : null).left >= RO.RICH;
+}
+// The shown prices go down where many went, exactly as the ones that are taken.
+function roShadeAll(nk, list, fitted) {
+    var l = lmLoads(nk, list.map(function (i) { return i.id; }));
+    list.forEach(function (it) {
+        for (var key in l.of[it.id] || {}) {
+            var cut = key.indexOf('|'), market = key.substr(0, cut), pick = key.substr(cut + 1);
+            var was = (it.x[market] && it.x[market][pick]) || (fitted ? omPrice(omChance(market, pick, it.s[0], it.s[1])) : 0);
+            if (!was || lmShade(was, l.of[it.id][key], l.cap) === was)
+                continue;
+            it.x[market] = it.x[market] || {};
+            it.x[market][pick] = lmShade(was, l.of[it.id][key], l.cap);
+        }
+    });
+}
 // {match}: every price of one match, while its page is open. Only what can be played now.
 function rpcOddsMatch(ctx, logger, nk, payload) {
     rxRequireUser(ctx);
@@ -9999,19 +10364,23 @@ function rpcOddsMatch(ctx, logger, nk, payload) {
     var m = prMatch(ctx, nk, String(rxParse(payload).match || '')), exact = roExactOn(ctx, nk), now = Date.now();
     if (m.st !== 'NS' || m.ts * 1000 <= now || !RO.SPORTS[m.lg])
         return JSON.stringify({ on: true, exact: exact, at: 0, x: {} });
-    var l = roLeague(ctx, nk, m.lg, 1, exact), r = roFind(l.d, m), x = {};
+    // with few credits an open page only shows the last prices; a press on one renews it
+    var rich = roRich(nk);
+    var l = roLeague(ctx, nk, m.lg, 1, exact && rich), r = roFind(l.d, m), x = {};
     if (r) {
         var more = roMore(ctx, nk, m.lg, r.id, r.h, r.a), k;
         if (now - more.got <= RO.FRESH * 1000)
             for (k in more.x)
                 x[k] = more.x[k];
-        if (!exact || now - l.got <= RO.FRESH * 1000)
+        if (!exact || !rich || now - l.got <= RO.FRESH * 1000)
             for (k in r.x) {
                 x[k] = x[k] || {};
                 for (var p in r.x[k])
                     x[k][p] = r.x[k][p];
             }
     }
+    if (r)
+        roShadeAll(nk, [{ id: m.id, s: r.s, x: x }], !exact);
     return JSON.stringify({ on: true, exact: exact, at: l.got, s: r ? r.s : null, x: x });
 }
 // Every coming match that has real prices, for the football pages.
@@ -10036,7 +10405,12 @@ function rpcOddsLive(ctx, logger, nk, payload) {
                 items[list[j].id] = { s: r.s, x: r.x };
         }
     }
-    return JSON.stringify({ on: roOn(ctx), exact: roExactOn(ctx, nk), at: at, items: items });
+    var exact = roExactOn(ctx, nk), shown = [];
+    for (var id in items)
+        shown.push({ id: id, s: items[id].s, x: items[id].x });
+    if (shown.length)
+        roShadeAll(nk, shown, !exact);
+    return JSON.stringify({ on: roOn(ctx), exact: exact, at: at, items: items });
 }
 // Customer support: a player asks to be called back (phone number and the problem in a few
 // words); the team sees the requests in the dashboard and marks them done.
@@ -12145,6 +12519,8 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('odds_match', rpcOddsMatch);
     initializer.registerRpc('feed_get', rpcFeedGet);
     initializer.registerRpc('pred_place', rpcPredPlace);
+    initializer.registerRpc('coupon_quote', rpcCouponQuote);
+    initializer.registerRpc('coupon_place', rpcCouponPlace);
     initializer.registerRpc('races_home', rpcRacesHome);
     initializer.registerRpc('race_place', rpcRacePlace);
     initializer.registerRpc('race_quote', rpcRaceQuote);

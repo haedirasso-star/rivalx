@@ -33,6 +33,7 @@ class _PredictSheetState extends State<PredictSheet> {
   bool _changed = false; // the price moved since it was shown: ask again
   bool _open = true;
   String? _error;
+  final _rid = Coupon.newRid(); // sent twice, it is still one prediction
   late double _price = double.parse(widget.pick.text);
 
   Points get _pts => Points.instance;
@@ -82,6 +83,32 @@ class _PredictSheetState extends State<PredictSheet> {
     });
   }
 
+  bool get _single => _price <= Coupon.single;
+  bool get _inCoupon => Coupon.instance.has(widget.m.id, widget.market.id, widget.pick.en);
+
+  Future<void> _toCoupon() async {
+    if (_inCoupon) {
+      Coupon.instance.remove(widget.m.id);
+      return Navigator.of(context).pop();
+    }
+    final nav = Navigator.of(context);
+    if (await addToCoupon(context, CouponLeg.of(widget.m, widget.market, widget.pick, _price)) && mounted) nav.pop();
+  }
+
+  /// Puts this choice with others; a price of 1.099 or less only stands by itself.
+  Widget _couponButton(Strings s) => ListenableBuilder(
+        listenable: Coupon.instance,
+        builder: (context, _) => _single
+            ? Text(s.t('cp_single_only'), key: const ValueKey('cp_single'), textAlign: TextAlign.center, style: _b(13.5, color: _muted, weight: FontWeight.w600))
+            : OutlinedButton.icon(
+                key: const ValueKey('cp_add'),
+                onPressed: _busy || !_open ? null : _toCoupon,
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), foregroundColor: _blue, side: const BorderSide(color: _blue, width: 1.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                icon: Icon(_inCoupon ? Icons.remove_circle_outline_rounded : Icons.confirmation_number_outlined, size: 21),
+                label: Text(s.t(_inCoupon ? 'cp_take_out' : 'cp_add'), style: _b(16, color: _blue, weight: FontWeight.w700)),
+              ),
+      );
+
   Future<void> _go() async {
     final s = context.s;
     final app = AppScope.read(context);
@@ -99,7 +126,7 @@ class _PredictSheetState extends State<PredictSheet> {
       _error = null;
     });
     try {
-      final r = await app.rpc('pred_place', {..._what, 'points': _n, 'price': _price});
+      final r = await app.rpc('pred_place', {..._what, 'rid': _rid, 'points': _n, 'price': _price});
       if (!mounted) return;
       if (r['changed'] == true) {
         unawaited(HapticFeedback.mediumImpact());
@@ -310,6 +337,8 @@ class _PredictSheetState extends State<PredictSheet> {
           ),
         ),
       ),
+      const SizedBox(height: 10),
+      _couponButton(s),
       const SizedBox(height: 12),
       Row(children: [
         for (final (i, v) in [100, 500, 1000].indexed) ...[
@@ -430,6 +459,7 @@ class PredictionRow extends StatelessWidget {
     final call = p['call'] != null;
     final market = '${p['market']}';
     final race = call || market.startsWith('race_');
+    final legs = p['legs'] as List?;
     final asked = (p['asked'] as num? ?? 0).toInt();
     final at = DateTime.fromMillisecondsSinceEpoch((p['ts'] as num? ?? 0).toInt() * 1000);
     final score = '${p['score'] ?? ''}'.split(' - ');
@@ -443,9 +473,9 @@ class PredictionRow extends StatelessWidget {
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(race ? ('${p['h']}'.isEmpty ? s.t('rc_${p['pick']}') : '${p['h']}') : score.length == 2 ? '${p['h']} ${score[0]} : ${score[1]} ${p['a']}' : '${p['h']} × ${p['a']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15, weight: FontWeight.w800)),
+            Text(legs != null ? '${s.t('cp_title')} · ${legs.length}' : race ? ('${p['h']}'.isEmpty ? s.t('rc_${p['pick']}') : '${p['h']}') : score.length == 2 ? '${p['h']} ${score[0]} : ${score[1]} ${p['a']}' : '${p['h']} × ${p['a']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15, weight: FontWeight.w800)),
             const SizedBox(height: 2),
-            Text(call ? '${p['rname']}: ${callSays(s, '${p['kind']}', p['yes'] == true)}' : race ? '${p['a']}: ${RaceBet.label(s, market)}' : '${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${p['pick']}', s.isAr)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(13.5)),
+            Text(legs != null ? [for (final l in legs) '${(l as Map)['h']} × ${l['a']}'].join('، ') : call ? '${p['rname']}: ${callSays(s, '${p['kind']}', p['yes'] == true)}' : race ? '${p['a']}: ${RaceBet.label(s, market)}' : '${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${p['pick']}', s.isAr)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(13.5)),
             const SizedBox(height: 2),
             Text('${at.day}/${at.month}  ${_hhmm(at)}  ·  ${MatchOdds.exact((p['price'] as num? ?? 0).toDouble())}', style: _b(12.5, color: _muted)),
           ]),

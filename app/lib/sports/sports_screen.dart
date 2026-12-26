@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -20,6 +22,7 @@ import 'points.dart';
 import 'sports_data.dart';
 
 part 'calls.dart';
+part 'coupon.dart';
 part 'predict.dart';
 part 'races.dart';
 
@@ -72,9 +75,14 @@ class OddTile extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => showPick(context, m, market, pick),
-            child: Container(
-              height: 46,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: ListenableBuilder(
+              listenable: Coupon.instance,
+              builder: (context, child) => Container(
+                height: 46,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: Coupon.instance.has(m.id, market.id, pick.en) ? BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: _blue, width: 1.8)) : null,
+                child: child,
+              ),
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 FittedBox(fit: BoxFit.scaleDown, child: Text(pick.label(context.s.isAr), maxLines: 1, style: _b(12.5, color: _muted).copyWith(height: 1.3))),
                 Text(pick.text, style: _m(14).copyWith(height: 1.25)),
@@ -320,7 +328,8 @@ class _FootballBodyState extends State<FootballBody> {
     }
     final order = groups.keys.toList()..sort((a, b) => ((_league(a)['order'] ?? 999) as num).compareTo((_league(b)['order'] ?? 999) as num));
 
-    return RefreshIndicator(
+    return Stack(children: [
+      RefreshIndicator(
         color: _blue,
         backgroundColor: _card,
         onRefresh: () => _load(force: true),
@@ -385,7 +394,9 @@ class _FootballBodyState extends State<FootballBody> {
             const SizedBox(height: RxSpace.m),
           ],
         ]),
-    );
+      ),
+      Positioned(left: 0, right: 0, bottom: 14 + MediaQuery.paddingOf(context).bottom, child: const Center(child: CouponButton())),
+    ]);
   }
 
   void _open(Match m) {
@@ -706,6 +717,8 @@ class _MatchCenterState extends State<MatchCenter> {
 
     return Scaffold(
       backgroundColor: _bg,
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: const CouponButton(),
       body: CustomScrollView(slivers: [
         SliverAppBar(
           pinned: true,
@@ -745,7 +758,7 @@ class _MatchCenterState extends State<MatchCenter> {
             ),
           ),
         ),
-        SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(bottom: 60), child: body())),
+        SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(bottom: 96), child: body())),
       ]),
     );
   }

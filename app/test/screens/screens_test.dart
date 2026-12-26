@@ -63,6 +63,14 @@ Future<void> loadFonts() async {
 }
 
 // sample answers in place of the server
+final _couponSlip = {
+  'id': 'c1', 'h': 'قسيمة', 'a': '3 مباريات', 'market': 'combo', 'pick': '', 'points': 500, 'price': 12.541, 'pays': 6270, 'status': 'open', 'ts': 1798288200, 'at': 1798270000000,
+  'legs': [
+    {'match': 'x1', 'ts': 1798288200, 'h': 'أستون فيلا', 'a': 'ليدز يونايتد', 'market': '1x2', 'pick': 'Away', 'price': 3.47, 'st': 'won', 'score': '1 - 2'},
+    {'match': 'x2', 'ts': 1798297200, 'h': 'توتنهام', 'a': 'بورنموث', 'market': 'total', 'pick': 'Over 2.5', 'price': 2.1, 'st': 'back'},
+    {'match': 'x3', 'ts': 1798297200, 'h': 'إيبسويتش', 'a': 'برينتفورد', 'market': '1x2', 'pick': 'Away', 'price': 1.72},
+  ],
+};
 final _now = DateTime.now().millisecondsSinceEpoch;
 final _profile = {'userId': '7f3c9a10-2b44-4d1e-9a51-0c6e1f2a7b88', 'username': 'Haedir', 'coins': 2480, 'avatar': '', 'email': 'h@rivalx.app', 'emailVerified': true, 'phone': '+9647700000000', 'walletId': '482913675', 'trust': 92, 'ratings': {'tawla': {'games': 18, 'wins': 12}, 'domino': {'games': 9, 'wins': 5}}};
 var _fakeCreator = false;
@@ -237,6 +245,12 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
       return {'price': 38.4, 'pick': p!['pick']};
     case 'call_refuse':
       return {'ok': true};
+    case 'coupon_quote':
+      return {'points': 1850, 'min': 10, 'price': 0, 'legs': [for (final l in p!['legs'] as List) {'match': l['match'], 'price': l['price'], 'why': ''}]};
+    case 'coupon_place':
+      final legs = p!['legs'] as List;
+      if (legs.last['price'] == 1.735) return {'changed': true, 'legs': [for (final l in legs) {'match': l['match'], 'price': l['match'] == 'x3' ? 1.72 : l['price'], 'why': ''}]};
+      return {'ok': true, 'points': 1350, 'item': _couponSlip};
     case 'pred_quote':
       return {'price': 1.593, 'open': true, 'points': 1850, 'min': 10};
     case 'pred_place':
@@ -250,6 +264,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
         'daily': 1000,
         'min': 10,
         'items': [
+          _couponSlip,
           {'id': '1', 'h': 'أستون فيلا', 'a': 'ليدز يونايتد', 'market': '1x2', 'pick': 'Home', 'points': 200, 'price': 1.72, 'pays': 344, 'status': 'open', 'ts': 1798288200},
           {'id': '9', 'h': 'Dame Blanche', 'a': 'Prix de Paris', 'lg': 'race', 'market': 'race_win', 'pick': '4', 'points': 100, 'price': 5.5, 'pays': 550, 'status': 'won', 'score': '4 · 1 · 7', 'ts': 1798200000},
           {'id': '2', 'h': 'إنتر', 'a': 'لاتسيو', 'market': 'total', 'pick': 'Over 2.5', 'points': 300, 'price': 1.849, 'pays': 554, 'status': 'won', 'score': '1 - 2', 'ts': 1797969600},
@@ -521,6 +536,48 @@ void main() {
     await t.tap(find.byKey(const ValueKey('pd_go')));
     await run(t, 900);
     expect(find.byKey(const ValueKey('pd_go')), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    // the coupon: add from a match, replace its choice, a changed price asks, then the receipt
+    Coupon.instance
+      ..clear()
+      ..put(CouponLeg(match: 'x2', ts: 1798297200, h: 'توتنهام', a: 'بورنموث', hl: '', al: '', market: 'total', pick: 'Over 2.5', price: 2.1));
+    await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'match_coupon_before');
+    await t.tap(find.text('فوز 1').first);
+    await run(t, 600);
+    await t.ensureVisible(find.byKey(const ValueKey('cp_add')));
+    await run(t, 200);
+    await shoot(t, 'coupon_add');
+    await t.tap(find.byKey(const ValueKey('cp_add')));
+    await run(t, 900);
+    expect(Coupon.instance.legs.length, 2);
+    await shoot(t, 'coupon_added');
+    await run(t, 4000);
+    await t.tap(find.text('فوز 2').first);
+    await run(t, 600);
+    await t.ensureVisible(find.byKey(const ValueKey('cp_add')));
+    await run(t, 200);
+    await t.tap(find.byKey(const ValueKey('cp_add')));
+    await run(t, 600);
+    await shoot(t, 'coupon_replace');
+    await t.tap(find.byKey(const ValueKey('cp_replace')));
+    await run(t, 900);
+    expect(Coupon.instance.legs.length, 2);
+    expect(Coupon.instance.of('x1')!.pick, 'Away');
+    await t.pumpWidget(const SizedBox());
+    Coupon.instance.put(CouponLeg(match: 'x3', ts: 1798297200, h: 'إيبسويتش', a: 'برينتفورد', hl: '', al: '', market: '1x2', pick: 'Away', price: 1.735));
+    await page(const CouponPage(), 'coupon');
+    await t.tap(find.byKey(const ValueKey('cp_go')));
+    await run(t, 600);
+    expect(find.text('1.72'), findsWidgets);
+    await shoot(t, 'coupon_changed');
+    final rid = Coupon.instance.rid;
+    expect(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$').hasMatch(rid), true);
+    await t.tap(find.byKey(const ValueKey('cp_go')));
+    await run(t, 900);
+    expect(Coupon.instance.legs, isEmpty);
+    await shoot(t, 'coupon_slip');
+    await t.pumpWidget(const SizedBox());
+    await page(const CouponPage(), 'coupon_empty');
     await t.pumpWidget(const SizedBox());
     realOdds = true;
     await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'match_real');

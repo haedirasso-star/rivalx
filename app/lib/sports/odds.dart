@@ -106,7 +106,7 @@ class MatchOdds {
   static String fmt(double v) => v >= 10 ? v.toStringAsFixed(1) : v.toStringAsFixed(v >= 3 ? 2 : 3);
 
   /// A price that is already final (the server's or the bookmaker's): not one digit is lost.
-  static String exact(double v) => double.parse(fmt(v)) == v ? fmt(v) : '$v';
+  static String exact(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v'; // no zeros the bookmaker does not show
 
   static List<Market> buildMarkets(double lh, double la) {
     // every score by halves, with its chance

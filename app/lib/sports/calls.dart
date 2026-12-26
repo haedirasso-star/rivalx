@@ -661,6 +661,7 @@ class SlipScreen extends StatelessWidget {
     final call = slip['call'] != null;
     final market = '${slip['market'] ?? ''}';
     final race = call || market.startsWith('race_');
+    final legs = [for (final x in (slip['legs'] as List? ?? const [])) (x as Map).cast<String, dynamic>()];
     final st = '${slip['status']}';
     final color = switch (st) { 'won' => RxColors.win, 'lost' => _live, 'back' => _muted, _ => _blue };
     final points = _n('points'), pays = _n('pays'), asked = _n('asked');
@@ -746,7 +747,7 @@ class SlipScreen extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(when(made), style: _b(13, color: _muted)),
-                Text(s.t(call ? (slip['mine'] == true ? 'sl_call_mine' : 'sl_call_took') : (horses.length > 1 ? 'sl_combo' : 'sl_single')), style: _disp(20)),
+                Text(s.t(call ? (slip['mine'] == true ? 'sl_call_mine' : 'sl_call_took') : (legs.isNotEmpty ? 'cp_type' : horses.length > 1 ? 'sl_combo' : 'sl_single')), style: _disp(20)),
                 Directionality(textDirection: TextDirection.ltr, child: Text('No. $no', style: _m(13, color: _text))),
               ]),
             ),
@@ -756,7 +757,7 @@ class SlipScreen extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
           child: Column(children: [
-            line('sl_price', fig(_rp((slip['price'] as num? ?? 0).toDouble()))),
+            line('sl_price', fig(legs.isNotEmpty ? MatchOdds.exact((slip['price'] as num? ?? 0).toDouble()) : _rp((slip['price'] as num? ?? 0).toDouble()))),
             if (call && slip['mine'] == true) line('sl_put', fig(fmtIqd(asked))),
             line(call && slip['mine'] == true ? 'sl_taken' : 'sl_points', fig(fmtIqd(points))),
             if (st == 'won') line('sl_got', fig(fmtIqd(pays), c: RxColors.win)) else if (st == 'back') line('sl_returned', fig(fmtIqd(call && points == 0 ? asked : points))) else if (st != 'lost' && pays > 0) line('sl_could', fig(fmtIqd(pays))),
@@ -768,7 +769,7 @@ class SlipScreen extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(color: _bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(22))),
             child: ListView(padding: const EdgeInsets.all(12), children: [
-              Container(
+              if (legs.isNotEmpty) _SlipLegs(legs) else Container(
                 decoration: BoxDecoration(color: _card, borderRadius: BorderRadius.circular(18)),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Padding(

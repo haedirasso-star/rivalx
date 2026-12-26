@@ -576,4 +576,49 @@ test('no football result ever costs more than the reserve', () => {
   }
 });
 
+console.log('Coupons');
+const leg = (price, st, x) => ({ match: '1', ts: 0, market: '1x2', pick: 'Home', price, st, ...x });
+test('a coupon multiplies its prices, one wrong choice loses it, an unplayed match leaves it', () => {
+  assert.strictEqual(S.cpPrice([leg(3.47), leg(1.173), leg(1.246)]), 5.071);
+  assert.strictEqual(S.cpPays(500, 5.071), 2535);
+  assert.strictEqual(S.cpJudge([leg(2, 'won'), leg(3)], 100).out, '');
+  assert.strictEqual(S.cpJudge([leg(2), leg(3, 'lost')], 100).out, 'lost');
+  const j = S.cpJudge([leg(2, 'won'), leg(3, 'back'), leg(1.5, 'won')], 100);
+  assert.deepStrictEqual([j.out, j.price, j.pays], ['won', 3, 300]);
+  const b = S.cpJudge([leg(2, 'back'), leg(3, 'back')], 100);
+  assert.deepStrictEqual([b.out, b.pays], ['back', 100]);
+});
+test('a coupon takes one choice a match, ten at the most', () => {
+  const l = (n) => ({ match: String(n), market: '1x2', pick: 'Home', price: 2 });
+  const no = (legs) => { let bad = false; try { S.cpRead({ legs }); } catch (e) { bad = true; } assert(bad, JSON.stringify(legs)); };
+  assert.strictEqual(S.cpRead({ legs: [l(1), l(2)] }).length, 2);
+  for (const legs of [undefined, 'x', 5, {}, [], [l(1), l(1)], [l(1), { ...l(1), market: 'dc' }], [l('a')], [null], Array.from({ length: 11 }, (_, i) => l(i + 1))]) no(legs);
+});
+test('what a coupon weighs on its matches goes away with it', () => {
+  const st = { held: {}, net: 0, cw: 0, cn: 0, cp: 0, on: {} };
+  const legs = [leg(2, undefined, { match: '1' }), leg(3, undefined, { match: '2' })];
+  S.cpWeigh(st, legs, 500, 1); S.cpWeigh(st, legs, 200, 1);
+  assert.deepStrictEqual([st.on['1'].w, st.on['2'].k['1x2|Home']], [700, 700]);
+  S.cpWeigh(st, legs, 500, -1); S.cpWeigh(st, legs, 200, -1);
+  assert.strictEqual(Object.keys(st.on).length, 0);
+});
+test('a price goes down only where many went, never up, and never under 1.01', () => {
+  assert.strictEqual(S.lmShade(2.22, 0, 1000), 2.22);
+  assert.strictEqual(S.lmShade(2.22, 300, 1000), 2.22);
+  assert.strictEqual(S.lmShade(2.22, 5000, 0), 2.22);
+  let last = 2.22;
+  for (let w = 300; w <= 1500; w += 50) { const v = S.lmShade(2.22, w, 1000); assert(v <= last && v >= 1.99); last = v; }
+  assert.strictEqual(last, 1.998);
+  assert.strictEqual(S.lmShade(1.05, 1000, 1000), 1.01);
+});
+test('pressing prices cannot use up a small plan in one day', () => {
+  const day = Math.floor(Date.now() / 86400000);
+  assert.strictEqual(S.roMayPress({ left: 20000, day, start: 20000 }), true);
+  assert.strictEqual(S.roMayPress({ left: 1, day, start: 500 }), false);
+  assert.strictEqual(S.roMayPress({ left: 498, day, start: 500 }), true);
+  let left = 500; while (S.roMayPress({ left, day, start: 500 })) left -= 2;
+  const d = new Date(), days = Math.ceil((Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - d) / 86400000);
+  assert(left >= 0 && (days < 4 || left >= 500 - 1500 / days - 2), String(left));
+});
+
 console.log('\n' + passed + ' tests passed');

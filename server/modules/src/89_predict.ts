@@ -35,6 +35,7 @@ interface Prediction {
   track?: string;
   j?: string;
   arr?: Arrived[];
+  legs?: CpLeg[]; // a coupon: its matches
   at: number;
 }
 
@@ -67,7 +68,8 @@ function prFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, path: string, keep
         nk.storageWrite([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER, value: { at: Date.now(), d: d }, permissionRead: 0, permissionWrite: 0 }]);
         return d;
       }
-      if (res.code === 404 && bases.length === 1) return null;
+      // a result read once stays known after its page is taken down: a lost prediction cannot wait it out
+      if (res.code === 404 && bases.length === 1) return had.length ? had[0].value['d'] : null;
     } catch (e) {}
   }
   return had.length ? had[0].value['d'] : null;
@@ -101,7 +103,36 @@ function prMatch(ctx: nkruntime.Context, nk: nkruntime.Nakama, id: string): any 
   throw rxError(ERR.NOT_FOUND, 'match not found');
 }
 
+// The phone's own name for one press: the same press sent twice is one prediction.
+function prRid(q: any, must: boolean): string {
+  var rid = String(q.rid || '');
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(rid)) return rid;
+  if (must || rid) throw rxError(ERR.INVALID, 'bad request number');
+  return '';
+}
+function prAgain(nk: nkruntime.Nakama, userId: string, id: string): string {
+  var had = nk.storageRead([{ collection: PR.LIST, key: id, userId: userId }]);
+  return had.length ? JSON.stringify({ ok: true, again: true, points: prPoints(nk, userId).points, item: had[0].value }) : '';
+}
+// A match is looked up once it can be over (a development server may look at once).
+function prOver(ctx: nkruntime.Context): number {
+  return ctx.env && ctx.env['RIVALX_DEV'] === '1' && ctx.env['RIVALX_FEED_BASE'] ? 0 : 100 * 60000;
+}
+function prResult(ctx: nkruntime.Context, nk: nkruntime.Nakama, match: string): OmResult | null {
+  var page = prFeed(ctx, nk, 'm/' + match + '.json', 120, function (d) { return { r: omResult(d) }; });
+  return page ? page.r : null;
+}
+
+// The price a player gets: ours, a little lower where too many went the same way.
 function prPriceNow(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any, market: string, pick: string): number {
+  // names every object has ("constructor") are not markets, whatever a changed app sends
+  if (!/^[a-z0-9_]{2,20}$/.test(market) || pick.length > 40 || (({} as any)[market]) !== undefined || (({} as any)[pick]) !== undefined) throw rxError(ERR.INVALID, 'no such pick');
+  var price = prPriceBase(ctx, nk, m, market, pick);
+  if (typeof price !== 'number' || !isFinite(price) || price <= 1) throw rxError(ERR.INVALID, 'no such pick');
+  var l = lmLoads(nk, [m.id]);
+  return l.of[m.id] ? lmShade(price, l.of[m.id][market + '|' + pick] || 0, l.cap) : price;
+}
+function prPriceBase(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any, market: string, pick: string): number {
   if (!/^\w+$/.test(m.lg)) throw rxError(ERR.INVALID, 'bad league');
   if (roExactOn(ctx, nk)) return roExact(ctx, nk, m, market, pick);
   var real = roOn(ctx) ? roMatch(ctx, nk, m, roLeagues(prMatches(ctx, nk)).length) : null;
@@ -126,10 +157,16 @@ function prPriceNow(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any, market
 function prCatchUp(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, userId: string): { list: Prediction[]; points: number; gave: number } {
   var objs = nk.storageList(userId, PR.LIST, 100).objects || [];
   var now = Date.now();
-  // a match is looked up once it can be over (a development server may look at once)
-  var over = ctx.env && ctx.env['RIVALX_DEV'] === '1' && ctx.env['RIVALX_FEED_BASE'] ? 0 : 100 * 60000;
+  var over = prOver(ctx);
   var asked: { [id: string]: OmResult | null } = {};
   var fetched = 0;
+  var result = function (match: string): OmResult | null | undefined {
+    if (!(match in asked)) {
+      if (fetched++ >= 8) return undefined; // the rest next time
+      asked[match] = prResult(ctx, nk, match);
+    }
+    return asked[match];
+  };
   var races: { [id: string]: Race | null } = {};
   for (var i = 0; i < objs.length; i++) {
     var p = objs[i].value as any as Prediction;
@@ -140,14 +177,24 @@ function prCatchUp(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunti
         var found = rcRead(nk, p.match);
         races[p.match] = found ? found.race : null;
       }
-    } else if (!(p.match in asked)) {
-      if (fetched++ >= 8) continue; // the rest next time
-      asked[p.match] = prFeed(ctx, nk, 'm/' + p.match + '.json', 120, function (d) { return { r: omResult(d) }; });
-      asked[p.match] = asked[p.match] ? (asked[p.match] as any).r : null;
     }
     var race = isRace ? races[p.match] : null;
-    var r = isRace ? null : asked[p.match];
-    var out = isRace ? rcJudge(race, p.market, p.pick, p.ts) : r ? omJudge(p.market, p.pick, r) : now > p.ts * 1000 + 3 * 86400000 ? 'back' : '';
+    var r = isRace || p.legs ? null : result(p.match);
+    if (r === undefined) continue;
+    var slip = p.legs ? cpLook(p.legs, result, over) : false;
+    var sum = p.legs ? cpJudge(p.legs, p.points) : null;
+    if (sum && !sum.out && slip) {
+      // some of its matches are over: shown so, nothing is paid yet
+      try {
+        nk.storageWrite([{ collection: PR.LIST, key: objs[i].key, userId: userId, value: p as any, version: objs[i].version, permissionRead: 1, permissionWrite: 0 }]);
+      } catch (e) {}
+      continue;
+    }
+    if (sum && sum.out === 'won') {
+      p.price = sum.price; // without the matches that were not played
+      p.pays = sum.pays;
+    }
+    var out = sum ? sum.out : isRace ? rcJudge(race, p.market, p.pick, p.ts) : r ? omJudge(p.market, p.pick, r) : now > p.ts * 1000 + 3 * 86400000 ? 'back' : '';
     if (!out) continue;
     p.status = out;
     if (r && r.h >= 0) p.score = r.h + ' - ' + r.a;
@@ -204,13 +251,18 @@ function prCatchUp(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunti
 function rpcPredHome(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
   var c = prCatchUp(ctx, logger, nk, userId);
+  try {
+    lmSettle(ctx, nk, 'football', 2); // any visit reads the results, so they are known in time
+  } catch (e) {
+    logger.warn('settle: %s', String(e));
+  }
   var top: any[] = [];
   try {
     var res = nk.leaderboardRecordsList(PR.BOARD, [userId], 10);
     var recs = (res && res.records) || [];
     for (var i = 0; i < recs.length; i++) top.push({ rank: Number(recs[i].rank), username: recs[i].username, points: Number(recs[i].score), hits: Number(recs[i].subscore), me: recs[i].ownerId === userId });
   } catch (e) {}
-  return JSON.stringify({ points: c.points, gave: c.gave, daily: PR.DAILY, min: PR.MIN, open: lmOpen(nk), items: c.list.slice(0, 60), top: top });
+  return JSON.stringify({ points: c.points, gave: c.gave, daily: PR.DAILY, min: PR.MIN, single: CP.SINGLE, most: CP.MOST, open: lmOpen(nk), items: c.list.slice(0, 60), top: top });
 }
 
 function rpcPredQuote(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
@@ -224,6 +276,8 @@ function rpcPredQuote(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
 function rpcPredPlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
   var req = rxParse(payload);
+  var rid = prRid(req, false), again = rid ? prAgain(nk, userId, rid) : '';
+  if (again) return again;
   var points = Number(req.points);
   if (!(points >= PR.MIN) || points !== Math.floor(points)) throw rxError(ERR.INVALID, 'the least is 10 points');
   lmRequireOpen(nk, 'football');
@@ -232,10 +286,10 @@ function rpcPredPlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
   var market = String(req.market || ''), pick = String(req.pick || '');
   var price = prPriceNow(ctx, nk, m, market, pick);
   // the player agreed to a price: a different one needs a new yes
-  if (Math.abs(price - Number(req.price)) > 0.0001) return JSON.stringify({ changed: true, price: price });
+  if (!(Math.abs(price - Number(req.price)) <= 0.0001)) return JSON.stringify({ changed: true, price: price });
   var c = prCatchUp(ctx, logger, nk, userId);
   var open = c.list.filter(function (x) { return x.status === 'open'; }).length;
   if (open >= PR.MAX_OPEN) throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
-  var p: Prediction = { id: nk.uuidv4(), match: m.id, ts: m.ts, lg: m.lg, h: m.h.n, a: m.a.n, market: market, pick: pick, points: points, price: price, pays: Math.floor(points * price + 1e-6), status: 'open', at: Date.now() };
+  var p: Prediction = { id: rid || nk.uuidv4(), match: m.id, ts: m.ts, lg: m.lg, h: m.h.n, a: m.a.n, market: market, pick: pick, points: points, price: price, pays: Math.floor(points * price + 1e-6), status: 'open', at: Date.now() };
   return lmPlace(ctx, nk, userId, p, 'football');
 }

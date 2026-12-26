@@ -111,6 +111,8 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('odds_match', rpcOddsMatch);
   initializer.registerRpc('feed_get', rpcFeedGet);
   initializer.registerRpc('pred_place', rpcPredPlace);
+  initializer.registerRpc('coupon_quote', rpcCouponQuote);
+  initializer.registerRpc('coupon_place', rpcCouponPlace);
   initializer.registerRpc('races_home', rpcRacesHome);
   initializer.registerRpc('race_place', rpcRacePlace);
   initializer.registerRpc('race_quote', rpcRaceQuote);

@@ -197,6 +197,23 @@ function roRead(events: any[]): RealOdds[] {
   return out;
 }
 
+// What is left of the month and how much today took. A player's press may ask for a new price:
+// with few credits a day takes three times its even part at the most, so nobody can use the
+// month up in one evening by pressing.
+interface RoQuota { left: number; day: number; start: number }
+function roQuota(v: any): RoQuota {
+  var day = Math.floor(Date.now() / 86400000), q: RoQuota = { left: 500, day: day, start: 500 };
+  if (!v || new Date(Number(v.at)).getUTCMonth() !== new Date().getUTCMonth()) return q;
+  q.left = Number(v.left);
+  q.start = Number(v.day) === day ? Number(v.start) : q.left;
+  return q;
+}
+function roMayPress(q: RoQuota): boolean {
+  if (q.left >= RO.RICH) return true;
+  var d = new Date(), end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+  return q.left >= RO.COST && q.start - q.left < Math.max(10, (3 * q.start) / Math.ceil((end - d.getTime()) / 86400000));
+}
+
 // Seconds between two questions about one league, so the credits last until the month ends.
 function roEvery(left: number, leagues: number, now: number): number {
   var d = new Date(now);
@@ -218,19 +235,20 @@ function roLeague(ctx: nkruntime.Context, nk: nkruntime.Nakama, lg: string, leag
     { collection: PR.FEED_CACHE, key: 'ro_' + lg, userId: RX.SYSTEM_USER },
     { collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER },
   ]);
-  var had: any = null, version = '*', left = 500;
+  var had: any = null, version = '*', quota = roQuota(null);
   for (var i = 0; i < read.length; i++) {
     if (read[i].key === 'ro_quota') {
-      if (new Date(Number(read[i].value['at'])).getUTCMonth() === new Date(now).getUTCMonth()) left = Number(read[i].value['left']);
+      quota = roQuota(read[i].value);
     } else {
       had = read[i].value;
       version = read[i].version;
     }
   }
+  var left = quota.left;
   // prices nobody could renew for half a day are not real any more
   var old = had && now - Number(had.got) < 12 * 3600000 ? { got: Number(had.got), d: had.d as RealOdds[] } : none;
   // a player at a price gets a new one after a minute, whatever the plan's pace is
-  var due = !had || now >= Number(had.next) || (press && now - Number(had.got) >= RO.RENEW * 1000 && now - Number(had.tried || 0) >= 20000 && left >= RO.COST);
+  var due = !had || now >= Number(had.next) || (press && now - Number(had.got) >= RO.RENEW * 1000 && now - Number(had.tried || 0) >= 20000 && roMayPress(quota));
   if (!due) return old;
   function keep(next: number, got: number, d: RealOdds[], v?: string): void {
     var w: any = { collection: PR.FEED_CACHE, key: 'ro_' + lg, userId: RX.SYSTEM_USER, value: { next: next, got: got, d: d, tried: now }, permissionRead: 0, permissionWrite: 0 };
@@ -252,7 +270,7 @@ function roLeague(ctx: nkruntime.Context, nk: nkruntime.Nakama, lg: string, leag
       var r = Number(typeof hs[k] === 'string' ? hs[k] : hs[k][0]);
       if (!isNaN(r)) {
         left = r;
-        nk.storageWrite([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER, value: { left: left, at: now }, permissionRead: 0, permissionWrite: 0 }]);
+        nk.storageWrite([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER, value: { left: left, at: now, day: quota.day, start: Math.max(quota.start, left) }, permissionRead: 0, permissionWrite: 0 }]);
       }
     }
     if (res.code === 200) {
@@ -332,18 +350,40 @@ function roExact(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any, market: s
   return more.x[market][pick];
 }
 
+function roRich(nk: nkruntime.Nakama): boolean {
+  var r = nk.storageRead([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER }]);
+  return roQuota(r.length ? r[0].value : null).left >= RO.RICH;
+}
+
+// The shown prices go down where many went, exactly as the ones that are taken.
+function roShadeAll(nk: nkruntime.Nakama, list: { id: string; s: number[]; x: { [market: string]: { [pick: string]: number } } }[], fitted: boolean): void {
+  var l = lmLoads(nk, list.map(function (i) { return i.id; }));
+  list.forEach(function (it) {
+    for (var key in l.of[it.id] || {}) {
+      var cut = key.indexOf('|'), market = key.substr(0, cut), pick = key.substr(cut + 1);
+      var was = (it.x[market] && it.x[market][pick]) || (fitted ? omPrice(omChance(market, pick, it.s[0], it.s[1])) : 0);
+      if (!was || lmShade(was, l.of[it.id][key], l.cap) === was) continue;
+      it.x[market] = it.x[market] || {};
+      it.x[market][pick] = lmShade(was, l.of[it.id][key], l.cap);
+    }
+  });
+}
+
 // {match}: every price of one match, while its page is open. Only what can be played now.
 function rpcOddsMatch(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   rxRequireUser(ctx);
   if (!roOn(ctx)) return JSON.stringify({ on: false, exact: false, at: 0, x: {} });
   var m = prMatch(ctx, nk, String(rxParse(payload).match || '')), exact = roExactOn(ctx, nk), now = Date.now();
   if (m.st !== 'NS' || m.ts * 1000 <= now || !RO.SPORTS[m.lg]) return JSON.stringify({ on: true, exact: exact, at: 0, x: {} });
-  var l = roLeague(ctx, nk, m.lg, 1, exact), r = roFind(l.d, m), x: { [market: string]: { [pick: string]: number } } = {};
+  // with few credits an open page only shows the last prices; a press on one renews it
+  var rich = roRich(nk);
+  var l = roLeague(ctx, nk, m.lg, 1, exact && rich), r = roFind(l.d, m), x: { [market: string]: { [pick: string]: number } } = {};
   if (r) {
     var more = roMore(ctx, nk, m.lg, r.id, r.h, r.a), k: string;
     if (now - more.got <= RO.FRESH * 1000) for (k in more.x) x[k] = more.x[k];
-    if (!exact || now - l.got <= RO.FRESH * 1000) for (k in r.x) { x[k] = x[k] || {}; for (var p in r.x[k]) x[k][p] = r.x[k][p]; }
+    if (!exact || !rich || now - l.got <= RO.FRESH * 1000) for (k in r.x) { x[k] = x[k] || {}; for (var p in r.x[k]) x[k][p] = r.x[k][p]; }
   }
+  if (r) roShadeAll(nk, [{ id: m.id, s: r.s, x: x }], !exact);
   return JSON.stringify({ on: true, exact: exact, at: l.got, s: r ? r.s : null, x: x });
 }
 
@@ -367,5 +407,8 @@ function rpcOddsLive(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrun
       if (r) items[list[j].id] = { s: r.s, x: r.x };
     }
   }
-  return JSON.stringify({ on: roOn(ctx), exact: roExactOn(ctx, nk), at: at, items: items });
+  var exact = roExactOn(ctx, nk), shown: { id: string; s: number[]; x: any }[] = [];
+  for (var id in items) shown.push({ id: id, s: items[id].s, x: items[id].x });
+  if (shown.length) roShadeAll(nk, shown, !exact);
+  return JSON.stringify({ on: roOn(ctx), exact: exact, at: at, items: items });
 }

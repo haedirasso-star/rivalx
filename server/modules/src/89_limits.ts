@@ -11,28 +11,33 @@ var LM = { SET: 'limits', BOOK: 'limit_books', SPORTS: ['football', 'race'], BUD
 
 interface LmSet { on: boolean; budget: number; cap: number }
 interface LmHeld { w: number; ts: number; name: string; n: number; put: number } // worst cost, start, name, predictions, points put
-interface LmState { held: { [ev: string]: LmHeld }; net: number } // net: points kept (+) or paid out (-) so far
+// net: points kept (+) or paid out (-) so far. The coupons (89_coupons) are held apart: cw, cn, cp are
+// their whole cost, count and points; on, what they could cost on each match and choice.
+interface LmState { held: { [ev: string]: LmHeld }; net: number; cw: number; cn: number; cp: number; on: { [match: string]: { w: number; k: { [key: string]: number } } } }
 interface LmPos { s: number; p: number } // points put, points paid when right
 interface LmBook { [marketPick: string]: LmPos }
 
-function lmSettings(nk: nkruntime.Nakama): { all: { [sport: string]: LmSet }; exact: boolean; version: string } {
+function lmSettings(nk: nkruntime.Nakama): { all: { [sport: string]: LmSet }; exact: boolean; auto: boolean; version: string } {
   var r = nk.storageRead([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER }]);
   var v: any = r.length ? r[0].value : {}, all: { [sport: string]: LmSet } = {};
   for (var i = 0; i < LM.SPORTS.length; i++) {
     var x = v[LM.SPORTS[i]] || {};
     all[LM.SPORTS[i]] = { on: x.on !== false, budget: x.budget >= 0 ? Number(x.budget) : LM.BUDGET, cap: x.cap >= 0 ? Number(x.cap) : LM.CAP };
   }
-  return { all: all, exact: v.exact !== false, version: r.length ? r[0].version : '*' };
+  return { all: all, exact: v.exact !== false, auto: v.auto !== false, version: r.length ? r[0].version : '*' };
 }
 function lmState(nk: nkruntime.Nakama, sport: string): { st: LmState; version: string } {
   var r = nk.storageRead([{ collection: LM.SET, key: 'state_' + sport, userId: RX.SYSTEM_USER }]);
-  return r.length ? { st: { held: (r[0].value as any).held || {}, net: Number((r[0].value as any).net) || 0 }, version: r[0].version } : { st: { held: {}, net: 0 }, version: '*' };
+  // a plain copy: what is added to an object read from the server is stored as a copy of its own,
+  // so a later change to it would be lost
+  var v: any = r.length ? JSON.parse(JSON.stringify(r[0].value)) : {};
+  return { st: { held: v.held || {}, net: Number(v.net) || 0, cw: Number(v.cw) || 0, cn: Number(v.cn) || 0, cp: Number(v.cp) || 0, on: v.on || {} }, version: r.length ? r[0].version : '*' };
 }
 function lmStateWrite(sport: string, st: LmState, version: string): nkruntime.StorageWriteRequest {
   return { collection: LM.SET, key: 'state_' + sport, userId: RX.SYSTEM_USER, value: st as any, version: version, permissionRead: 0, permissionWrite: 0 };
 }
 function lmHeldSum(st: LmState, but: string): number {
-  var sum = 0;
+  var sum = st.cw;
   for (var id in st.held) if (id !== but) sum += st.held[id].w;
   return sum;
 }
@@ -105,7 +110,7 @@ function lmReserve(ctx: nkruntime.Context, nk: nkruntime.Nakama, sport: string, 
     book[id] = { s: (old ? old.s : 0) + n, p: (old ? old.p : 0) + Math.floor(n * price + 1e-6) };
     return lmWorstMatch(book);
   };
-  var room = Math.min(set.cap, set.budget + cur.st.net - lmHeldSum(cur.st, ev.id));
+  var room = Math.min(set.cap - (cur.st.on[ev.id] ? cur.st.on[ev.id].w : 0), set.budget + cur.st.net - lmHeldSum(cur.st, ev.id));
   var worst = cost(points);
   // one that costs nothing more is always welcome: it only makes the worst result better
   if (worst > room && !(cur.st.held[ev.id] && worst <= cur.st.held[ev.id].w)) {
@@ -133,7 +138,7 @@ function lmPlace(ctx: nkruntime.Context, nk: nkruntime.Nakama, userId: string, p
     seen = cur.version;
     if (cur.points < p.points) throw rxError(ERR.FAILED_PRECONDITION, 'not enough points');
     var ev = { id: p.match, ts: p.ts, name: p.h + ' - ' + p.a };
-    var hold = lmReserve(ctx, nk, sport, ev, p.market, p.pick, p.points, p.price);
+    var hold = p.legs ? cpReserve(ctx, nk, p) : lmReserve(ctx, nk, sport, ev, p.market, p.pick, p.points, p.price);
     try {
       nk.storageWrite([
         { collection: PR.LIST, key: p.id, userId: userId, value: p as any, version: '*', permissionRead: 1, permissionWrite: 0 },
@@ -148,13 +153,16 @@ function lmPlace(ctx: nkruntime.Context, nk: nkruntime.Nakama, userId: string, p
 // Gives back what finished matches reserved and counts what they really cost, with the
 // same judges as the players' predictions. At most [ask] match pages are asked for.
 function lmSettle(ctx: nkruntime.Context, nk: nkruntime.Nakama, sport: string, ask: number): boolean {
+  var some = sport === 'football' && cpSettle(ctx, nk, ask * 2);
+  return lmSettleMatches(ctx, nk, sport, ask) || some;
+}
+function lmSettleMatches(ctx: nkruntime.Context, nk: nkruntime.Nakama, sport: string, ask: number): boolean {
   var cur = lmState(nk, sport), now = Date.now(), done: string[] = [];
-  var over = ctx.env && ctx.env['RIVALX_DEV'] === '1' && ctx.env['RIVALX_FEED_BASE'] ? 0 : 100 * 60000;
+  var over = prOver(ctx);
   for (var id in cur.st.held) {
     var h = cur.st.held[id];
     if (now < h.ts * 1000 + over || ask-- <= 0) continue;
-    var page = prFeed(ctx, nk, 'm/' + id + '.json', 120, function (d) { return { r: omResult(d) }; });
-    var r: OmResult | null = page ? page.r : null;
+    var r = prResult(ctx, nk, id);
     if (!r && now < h.ts * 1000 + 3 * 86400000) continue;
     var had = nk.storageRead([{ collection: LM.BOOK, key: sport + '_' + id, userId: RX.SYSTEM_USER }]);
     var book: LmBook = had.length ? ((had[0].value as any).b as LmBook) : {}, net = 0;
@@ -184,9 +192,9 @@ function lmSettle(ctx: nkruntime.Context, nk: nkruntime.Nakama, sport: string, a
 function lmView(ctx: nkruntime.Context, nk: nkruntime.Nakama): string {
   var all = lmSettings(nk).all, out: { [sport: string]: any } = {};
   var set = all['football'], st = lmState(nk, 'football').st, held = lmHeldSum(st, ''), list: any[] = [];
-  for (var id in st.held) list.push({ id: id, name: st.held[id].name, ts: st.held[id].ts, worst: st.held[id].w, n: st.held[id].n, put: st.held[id].put });
+  for (var id in st.held) list.push({ id: id, name: st.held[id].name, ts: st.held[id].ts, worst: st.held[id].w + (st.on[id] ? st.on[id].w : 0), n: st.held[id].n, put: st.held[id].put });
   list.sort(function (a, b) { return b.worst - a.worst; });
-  out['football'] = { on: set.on, budget: set.budget, cap: set.cap, net: st.net, held: held, free: Math.max(0, set.budget + st.net - held), count: list.length, events: list.slice(0, 30) };
+  out['football'] = { on: set.on, budget: set.budget, cap: set.cap, net: st.net, held: held, free: Math.max(0, set.budget + st.net - held), count: list.length, coupons: { n: st.cn, put: st.cp, worst: st.cw }, events: list.slice(0, 30) };
   // the arena of the races: calls that wait for a player, and points standing between players
   var calls = clAll(nk), waiting = 0, matched = 0;
   for (var i = 0; i < calls.length; i++) {
@@ -196,7 +204,7 @@ function lmView(ctx: nkruntime.Context, nk: nkruntime.Nakama): string {
   }
   out['race'] = { on: all['race'].on, waiting: waiting, matched: matched };
   var left = nk.storageRead([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER }]);
-  var odds = { on: roOn(ctx), exact: lmSettings(nk).exact, left: left.length ? Number(left[0].value['left']) : null, at: left.length ? Number(left[0].value['at']) : 0 };
+  var odds = { on: roOn(ctx), exact: lmSettings(nk).exact, auto: lmSettings(nk).auto, left: left.length ? Number(left[0].value['left']) : null, at: left.length ? Number(left[0].value['at']) : 0 };
   return JSON.stringify({ sports: out, odds: odds, canEdit: rxHasRole(ctx, nk, String(ctx.userId), 'owner') });
 }
 
@@ -212,9 +220,10 @@ function rpcAdminLimitsSet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   var q = rxParse(payload), sport = String(q.sport || '');
   if (rxIndexOf(LM.SPORTS, sport) === -1) throw rxError(ERR.INVALID, 'no such sport');
   if (q.exact !== undefined && (typeof q.exact !== 'boolean' || sport !== 'football')) throw rxError(ERR.INVALID, 'exact is true or false, for football');
+  if (q.auto !== undefined && (typeof q.auto !== 'boolean' || sport !== 'football')) throw rxError(ERR.INVALID, 'auto is true or false, for football');
   var money = q.budget !== undefined || q.cap !== undefined;
   if ((money || q.reset) && sport === 'race') throw rxError(ERR.INVALID, 'the races have no budget');
-  if (money || q.reset || q.exact !== undefined) rxRequireRole(ctx, nk, 'owner');
+  if (money || q.reset || q.exact !== undefined || q.auto !== undefined) rxRequireRole(ctx, nk, 'owner');
   var cur = lmSettings(nk), s = cur.all[sport], notes: string[] = [];
   if (q.on !== undefined) {
     if (typeof q.on !== 'boolean') throw rxError(ERR.INVALID, 'on is true or false');
@@ -222,6 +231,8 @@ function rpcAdminLimitsSet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
     notes.push(q.on ? 'open' : 'closed');
   }
   var exact = q.exact === undefined ? cur.exact : q.exact;
+  var auto = q.auto === undefined ? cur.auto : q.auto;
+  if (q.auto !== undefined) notes.push(auto ? 'prices go down where many go' : 'prices stay');
   if (q.exact !== undefined) notes.push(exact ? 'bookmaker prices only' : 'own prices too');
   if (money) {
     var budget = q.budget === undefined ? s.budget : q.budget, cap = q.cap === undefined ? s.cap : q.cap;
@@ -233,7 +244,7 @@ function rpcAdminLimitsSet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
     notes.push('budget ' + budget + ', cap ' + cap);
   }
   try {
-    if (q.on !== undefined || money || q.exact !== undefined) nk.storageWrite([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER, value: { football: cur.all['football'], race: cur.all['race'], exact: exact }, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
+    if (q.on !== undefined || money || q.exact !== undefined || q.auto !== undefined) nk.storageWrite([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER, value: { football: cur.all['football'], race: cur.all['race'], exact: exact, auto: auto }, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
     if (q.reset) {
       var st = lmState(nk, sport);
       notes.push('results reset from ' + st.st.net);

@@ -8038,7 +8038,7 @@ function lmSettings(nk) {
         var x = v[LM.SPORTS[i]] || {};
         all[LM.SPORTS[i]] = { on: x.on !== false, budget: x.budget >= 0 ? Number(x.budget) : LM.BUDGET, cap: x.cap >= 0 ? Number(x.cap) : LM.CAP };
     }
-    return { all: all, version: r.length ? r[0].version : '*' };
+    return { all: all, exact: v.exact !== false, version: r.length ? r[0].version : '*' };
 }
 function lmState(nk, sport) {
     var r = nk.storageRead([{ collection: LM.SET, key: 'state_' + sport, userId: RX.SYSTEM_USER }]);
@@ -8235,7 +8235,9 @@ function lmView(ctx, nk) {
             matched += calls[i].takes[j].held + calls[i].takes[j].put;
     }
     out['race'] = { on: all['race'].on, waiting: waiting, matched: matched };
-    return JSON.stringify({ sports: out, canEdit: rxHasRole(ctx, nk, String(ctx.userId), 'owner') });
+    var left = nk.storageRead([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER }]);
+    var odds = { on: roOn(ctx), exact: lmSettings(nk).exact, left: left.length ? Number(left[0].value['left']) : null, at: left.length ? Number(left[0].value['at']) : 0 };
+    return JSON.stringify({ sports: out, odds: odds, canEdit: rxHasRole(ctx, nk, String(ctx.userId), 'owner') });
 }
 function rpcAdminLimits(ctx, logger, nk, payload) {
     rxRequireRole(ctx, nk, 'content');
@@ -8248,10 +8250,12 @@ function rpcAdminLimitsSet(ctx, logger, nk, payload) {
     var q = rxParse(payload), sport = String(q.sport || '');
     if (rxIndexOf(LM.SPORTS, sport) === -1)
         throw rxError(ERR.INVALID, 'no such sport');
+    if (q.exact !== undefined && (typeof q.exact !== 'boolean' || sport !== 'football'))
+        throw rxError(ERR.INVALID, 'exact is true or false, for football');
     var money = q.budget !== undefined || q.cap !== undefined;
     if ((money || q.reset) && sport === 'race')
         throw rxError(ERR.INVALID, 'the races have no budget');
-    if (money || q.reset)
+    if (money || q.reset || q.exact !== undefined)
         rxRequireRole(ctx, nk, 'owner');
     var cur = lmSettings(nk), s = cur.all[sport], notes = [];
     if (q.on !== undefined) {
@@ -8260,6 +8264,9 @@ function rpcAdminLimitsSet(ctx, logger, nk, payload) {
         s.on = q.on;
         notes.push(q.on ? 'open' : 'closed');
     }
+    var exact = q.exact === undefined ? cur.exact : q.exact;
+    if (q.exact !== undefined)
+        notes.push(exact ? 'bookmaker prices only' : 'own prices too');
     if (money) {
         var budget = q.budget === undefined ? s.budget : q.budget, cap = q.cap === undefined ? s.cap : q.cap;
         var whole = function (v) { return typeof v === 'number' && v >= 0 && v <= LM.MOST && v === Math.floor(v); };
@@ -8272,8 +8279,8 @@ function rpcAdminLimitsSet(ctx, logger, nk, payload) {
         notes.push('budget ' + budget + ', cap ' + cap);
     }
     try {
-        if (q.on !== undefined || money)
-            nk.storageWrite([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER, value: cur.all, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
+        if (q.on !== undefined || money || q.exact !== undefined)
+            nk.storageWrite([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER, value: { football: cur.all['football'], race: cur.all['race'], exact: exact }, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
         if (q.reset) {
             var st = lmState(nk, sport);
             notes.push('results reset from ' + st.st.net);
@@ -8783,6 +8790,8 @@ function prMatch(ctx, nk, id) {
 function prPriceNow(ctx, nk, m, market, pick) {
     if (!/^\w+$/.test(m.lg))
         throw rxError(ERR.INVALID, 'bad league');
+    if (roExactOn(ctx, nk))
+        return roExact(ctx, nk, m, market, pick);
     var real = roOn(ctx) ? roMatch(ctx, nk, m, roLeagues(prMatches(ctx, nk)).length) : null;
     if (real) {
         var exact = real.x[market] && real.x[market][pick];
@@ -9610,12 +9619,19 @@ function rcSeed(nk) {
 // (a licensed data service), never from the bookmaker's pages. Off until ODDS_API_KEY is set.
 //   - match result and the main goals line are shown exactly as 1xBet has them,
 //   - the other markets come from the same model as before, fitted to those two,
+//   - with "exact" on (the dashboard's switch, on by default) only 1xBet's own numbers are used:
+//     a market it does not give is closed, and so is one whose price could not be renewed,
 //   - the service renews its prices every 60 seconds; how often we ask follows what is left of
 //     the plan's monthly credits, so the key never runs dry before the month ends.
 var RO = {
     BASE: 'https://api.the-odds-api.com/v4',
     BOOK: 'onexbet',
     COST: 2, // two markets, one group of bookmakers
+    RENEW: 60, // seconds: a player who opens or presses a price gets one no older than this...
+    FRESH: 120, // ...and nothing is accepted on a price older than this
+    GONE: 300, // a market the service has not seen at the bookmaker for this long is suspended
+    RICH: 1000, // credits left before the other markets of a match are asked for
+    MORE: 'alternate_totals,btts,draw_no_bet,double_chance,h2h_3_way_h1,h2h_3_way_h2,alternate_totals_h1,alternate_totals_h2,alternate_team_totals,alternate_spreads',
     SPORTS: {
         '2': 'soccer_uefa_champs_league', '3': 'soccer_uefa_europa_league', '848': 'soccer_uefa_europa_conference_league',
         '5': 'soccer_uefa_nations_league', '15': 'soccer_fifa_club_world_cup', '39': 'soccer_epl', '45': 'soccer_fa_cup', '48': 'soccer_england_efl_cup',
@@ -9717,6 +9733,70 @@ function roFit(res, line, over) {
     }
     return [Math.round(lh * 1000) / 1000, Math.round(la * 1000) / 1000];
 }
+// Puts one market of the service under the names the app has for it. What has no exact twin
+// among our markets is left out.
+function roPut(x, mk, home, away) {
+    var key = String(mk.key);
+    function set(market, pick, v) {
+        if (!omPicks(market).some(function (p) { return p.k === pick; }))
+            return;
+        if (!x[market])
+            x[market] = {};
+        x[market][pick] = v;
+    }
+    (mk.outcomes || []).forEach(function (o) {
+        var v = Number(o.price), name = String(o.name || ''), low = name.toLowerCase(), l = Number(o.point);
+        if (!(v > 1))
+            return;
+        var side = name === home ? 'Home' : name === away ? 'Away' : low === 'draw' ? 'Draw' : '';
+        var line = (low === 'over' ? 'Over ' : low === 'under' ? 'Under ' : '') + l;
+        if (key === 'h2h') {
+            if (side)
+                set('1x2', side, v);
+        }
+        else if (key === 'h2h_3_way_h1') {
+            if (side)
+                set('h1_1x2', side, v);
+        }
+        else if (key === 'h2h_3_way_h2') {
+            if (side)
+                set('h2_1x2', side, v);
+        }
+        else if (key === 'draw_no_bet') {
+            if (side)
+                set('dnb', side, v);
+        }
+        else if (key === 'btts')
+            set('btts', low === 'yes' ? 'Yes' : low === 'no' ? 'No' : '', v);
+        else if (key === 'double_chance') {
+            var h = low.indexOf(home.toLowerCase()) !== -1 || /\bhome\b/.test(low) || low === '1x' || low === '12';
+            var a = low.indexOf(away.toLowerCase()) !== -1 || /\baway\b/.test(low) || low === 'x2' || low === '12';
+            var d = /\bdraw\b/.test(low) || low === '1x' || low === 'x2';
+            if ((h ? 1 : 0) + (a ? 1 : 0) + (d ? 1 : 0) === 2)
+                set('dc', !a ? '1X' : !h ? 'X2' : '12', v);
+        }
+        else if (key === 'alternate_spreads') {
+            if (side && side !== 'Draw')
+                set('hcp', (side === 'Home' ? '1' : '2') + ' (' + (l > 0 ? '+' : '') + l + ')', v);
+        }
+        else if (key === 'totals' || key === 'alternate_totals')
+            set(l % 1 === 0 ? 'atotal' : 'total', line, v);
+        else if (key === 'alternate_totals_h1')
+            set('h1_total', line, v);
+        else if (key === 'alternate_totals_h2')
+            set('h2_total', line, v);
+        else if (key === 'alternate_team_totals') {
+            var n = String(o.description || '') === home ? '1' : String(o.description || '') === away ? '2' : '';
+            if (n)
+                set((l % 1 === 0 ? 'atotal' : 'total') + n, line, v);
+        }
+    });
+}
+// The bookmaker still offers it, as far as the service says.
+function roAlive(mk) {
+    var seen = typeof mk.last_update === 'number' ? mk.last_update : mk.last_update ? Math.floor(Date.parse(mk.last_update) / 1000) : 0;
+    return !seen || Date.now() / 1000 - seen < RO.GONE;
+}
 // The service's answer for one league, made small.
 function roRead(events) {
     var out = [];
@@ -9727,7 +9807,8 @@ function roRead(events) {
             continue;
         var p = {};
         var over = 0, under = 0, line = 0;
-        (books[0].markets || []).forEach(function (mk) {
+        var alive = (books[0].markets || []).filter(roAlive);
+        alive.forEach(function (mk) {
             (mk.outcomes || []).forEach(function (o) {
                 var v = Number(o.price);
                 if (!(v > 1))
@@ -9747,13 +9828,10 @@ function roRead(events) {
             continue;
         var sum = 1 / p['Home'] + 1 / p['Draw'] + 1 / p['Away'];
         var goals = line > 0 && over > 1 && under > 1;
-        var x = { '1x2': { Home: p['Home'], Draw: p['Draw'], Away: p['Away'] } };
-        if (goals && line % 1 === 0.5) {
-            x['total'] = {};
-            x['total']['Over ' + line] = over;
-            x['total']['Under ' + line] = under;
-        }
+        var x = {};
+        alive.forEach(function (mk) { roPut(x, mk, String(ev.home_team), String(ev.away_team)); });
         out.push({
+            id: String(ev.id || ''),
             t: typeof ev.commence_time === 'number' ? ev.commence_time : Math.floor(Date.parse(ev.commence_time) / 1000),
             h: String(ev.home_team), a: String(ev.away_team), x: x,
             s: roFit([1 / p['Home'] / sum, 1 / p['Draw'] / sum, 1 / p['Away'] / sum], goals ? line : 0, goals ? 1 / over / (1 / over + 1 / under) : 0),
@@ -9772,7 +9850,7 @@ function roEvery(left, leagues, now) {
 function roOn(ctx) {
     return !!(ctx.env && ctx.env['ODDS_API_KEY']);
 }
-function roLeague(ctx, nk, lg, leagues) {
+function roLeague(ctx, nk, lg, leagues, press) {
     var none = { got: 0, d: [] };
     var sport = RO.SPORTS[lg];
     if (!roOn(ctx) || !sport)
@@ -9795,10 +9873,12 @@ function roLeague(ctx, nk, lg, leagues) {
     }
     // prices nobody could renew for half a day are not real any more
     var old = had && now - Number(had.got) < 12 * 3600000 ? { got: Number(had.got), d: had.d } : none;
-    if (had && now < Number(had.next))
+    // a player at a price gets a new one after a minute, whatever the plan's pace is
+    var due = !had || now >= Number(had.next) || (press && now - Number(had.got) >= RO.RENEW * 1000 && now - Number(had.tried || 0) >= 20000 && left >= RO.COST);
+    if (!due)
         return old;
     function keep(next, got, d, v) {
-        var w = { collection: PR.FEED_CACHE, key: 'ro_' + lg, userId: RX.SYSTEM_USER, value: { next: next, got: got, d: d }, permissionRead: 0, permissionWrite: 0 };
+        var w = { collection: PR.FEED_CACHE, key: 'ro_' + lg, userId: RX.SYSTEM_USER, value: { next: next, got: got, d: d, tried: now }, permissionRead: 0, permissionWrite: 0 };
         if (v)
             w.version = v;
         nk.storageWrite([w]);
@@ -9843,6 +9923,97 @@ function roLeagues(list) {
 function roMatch(ctx, nk, m, leagues) {
     return roOn(ctx) ? roFind(roLeague(ctx, nk, m.lg, leagues).d, m) : null;
 }
+// The other markets of one match, asked for when a player opens it.
+function roMore(ctx, nk, lg, id, home, away) {
+    var now = Date.now(), key = 'rm_' + id, had = null, version = '*', left = 0;
+    if (!/^\w+$/.test(id))
+        return { got: 0, x: {} };
+    var read = nk.storageRead([
+        { collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER },
+        { collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER },
+    ]);
+    for (var i = 0; i < read.length; i++) {
+        if (read[i].key === 'ro_quota')
+            left = Number(read[i].value['left']);
+        else {
+            had = read[i].value;
+            version = read[i].version;
+        }
+    }
+    var old = had ? { got: Number(had.got), x: had.x } : { got: 0, x: {} };
+    if (left < RO.RICH || (had && (now - old.got < RO.RENEW * 1000 || now - Number(had.tried) < 20000)))
+        return old;
+    function keep(got, x, v) {
+        var w = { collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER, value: { got: got, x: x, tried: now }, permissionRead: 0, permissionWrite: 0 };
+        if (v)
+            w.version = v;
+        nk.storageWrite([w]);
+    }
+    try {
+        keep(old.got, old.x, version); // one player's visit asks; the others use what is here
+    }
+    catch (e) {
+        return old;
+    }
+    var env = ctx.env, base = env['RIVALX_DEV'] === '1' && env['RIVALX_ODDS_BASE'] ? env['RIVALX_ODDS_BASE'] : RO.BASE;
+    try {
+        var res = nk.httpRequest(base + '/sports/' + RO.SPORTS[lg] + '/events/' + id + '/odds?bookmakers=' + RO.BOOK + '&markets=' + RO.MORE + '&oddsFormat=decimal&dateFormat=unix', 'get', { 'x-api-key': env['ODDS_API_KEY'] }, '', 7000);
+        if (res.code !== 200)
+            return old;
+        var x = {};
+        (JSON.parse(res.body).bookmakers || []).forEach(function (b) {
+            if (b.key === RO.BOOK)
+                (b.markets || []).filter(roAlive).forEach(function (mk) { roPut(x, mk, home, away); });
+        });
+        keep(now, x);
+        return { got: now, x: x };
+    }
+    catch (e) { }
+    return old;
+}
+function roExactOn(ctx, nk) {
+    return roOn(ctx) && lmSettings(nk).exact;
+}
+// 1xBet's own price of a choice, no older than two minutes, digit for digit; else nothing is taken.
+function roExact(ctx, nk, m, market, pick) {
+    var l = roLeague(ctx, nk, m.lg, 1, true), r = roFind(l.d, m), now = Date.now();
+    if (!r)
+        throw rxError(ERR.FAILED_PRECONDITION, 'no price from the bookmaker');
+    if (r.x[market] && r.x[market][pick]) {
+        if (now - l.got > RO.FRESH * 1000)
+            throw rxError(ERR.FAILED_PRECONDITION, 'the price is not fresh');
+        return r.x[market][pick];
+    }
+    var more = roMore(ctx, nk, m.lg, r.id, r.h, r.a);
+    if (!more.x[market] || !more.x[market][pick])
+        throw rxError(ERR.FAILED_PRECONDITION, 'no price from the bookmaker');
+    if (now - more.got > RO.FRESH * 1000)
+        throw rxError(ERR.FAILED_PRECONDITION, 'the price is not fresh');
+    return more.x[market][pick];
+}
+// {match}: every price of one match, while its page is open. Only what can be played now.
+function rpcOddsMatch(ctx, logger, nk, payload) {
+    rxRequireUser(ctx);
+    if (!roOn(ctx))
+        return JSON.stringify({ on: false, exact: false, at: 0, x: {} });
+    var m = prMatch(ctx, nk, String(rxParse(payload).match || '')), exact = roExactOn(ctx, nk), now = Date.now();
+    if (m.st !== 'NS' || m.ts * 1000 <= now || !RO.SPORTS[m.lg])
+        return JSON.stringify({ on: true, exact: exact, at: 0, x: {} });
+    var l = roLeague(ctx, nk, m.lg, 1, exact), r = roFind(l.d, m), x = {};
+    if (r) {
+        var more = roMore(ctx, nk, m.lg, r.id, r.h, r.a), k;
+        if (now - more.got <= RO.FRESH * 1000)
+            for (k in more.x)
+                x[k] = more.x[k];
+        if (!exact || now - l.got <= RO.FRESH * 1000)
+            for (k in r.x) {
+                x[k] = x[k] || {};
+                for (var p in r.x[k])
+                    x[k][p] = r.x[k][p];
+            }
+    }
+    return JSON.stringify({ on: true, exact: exact, at: l.got, s: r ? r.s : null, x: x });
+}
 // Every coming match that has real prices, for the football pages.
 function rpcOddsLive(ctx, logger, nk, payload) {
     rxRequireUser(ctx);
@@ -9865,7 +10036,7 @@ function rpcOddsLive(ctx, logger, nk, payload) {
                 items[list[j].id] = { s: r.s, x: r.x };
         }
     }
-    return JSON.stringify({ on: roOn(ctx), at: at, items: items });
+    return JSON.stringify({ on: roOn(ctx), exact: roExactOn(ctx, nk), at: at, items: items });
 }
 // Customer support: a player asks to be called back (phone number and the problem in a few
 // words); the team sees the requests in the dashboard and marks them done.
@@ -11971,6 +12142,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('pred_home', rpcPredHome);
     initializer.registerRpc('pred_quote', rpcPredQuote);
     initializer.registerRpc('odds_live', rpcOddsLive);
+    initializer.registerRpc('odds_match', rpcOddsMatch);
     initializer.registerRpc('feed_get', rpcFeedGet);
     initializer.registerRpc('pred_place', rpcPredPlace);
     initializer.registerRpc('races_home', rpcRacesHome);

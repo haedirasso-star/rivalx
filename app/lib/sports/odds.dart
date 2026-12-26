@@ -76,6 +76,16 @@ class MatchOdds {
 
   static MatchOdds of(Match m, Map<String, dynamic>? std) {
     final real = LiveOdds.instance.strength(m.id);
+    if (LiveOdds.instance.exact) {
+      final (lh, la) = real ?? (1.4, 1.2); // only names the outcomes; every price is the bookmaker's
+      return MatchOdds._([
+        for (final k in buildMarkets(lh, la))
+          Market(k.id, k.group, k.cols, [
+            for (final p in k.picks)
+              if (LiveOdds.instance.price(m.id, k.id, p.en) case final v?) Pick(p.ar, p.en, p.chance, v),
+          ]),
+      ]);
+    }
     if (real != null) {
       return MatchOdds._([
         for (final k in buildMarkets(real.$1, real.$2))

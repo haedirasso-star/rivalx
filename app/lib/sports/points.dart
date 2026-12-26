@@ -48,6 +48,8 @@ class Points extends ChangeNotifier {
       setOpen(sport, false);
       return s.t('pd_closed');
     }
+    if (why.contains('not fresh')) return s.t('pd_stale');
+    if (why.contains('no price from')) return s.t('odds_none');
     final m = RegExp(r'over the limit, at most (\d+)').firstMatch(why);
     if (m == null) return null;
     final most = int.parse(m[1]!);

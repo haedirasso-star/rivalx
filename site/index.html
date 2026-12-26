@@ -1258,7 +1258,7 @@ RENDER.channel = async () => {
 const STAKES = [1000, 2000, 3000, 5000, 10000, 20000, 25000, 50000, 100000];
 // The prize budget of the free predictions: a switch, a budget and a cap for each sport
 RENDER.limits = async (data) => {
-  const { sports, canEdit } = data || await call('admin_limits');
+  const { sports, odds, canEdit } = data || await call('admin_limits');
   const NAME = { football: ['⚽', 'كرة القدم', 'المباراة'], race: ['🏇', 'سباق الخيل', 'السباق'] };
   $('#main').innerHTML = `<h1>ميزانية التوقعات</h1><p class="sub">كل الأرقام نقاط مجانية، وليست دنانير. في كرة القدم يحسب النظام أسوأ نتيجة لكل مباراة، ولا يقبل توقعاً يتجاوز السقف أو الميزانية. وفي سباق الخيل يلعب اللاعبون ضد بعضهم في الساحة، والمنصة ليست طرفاً.</p>
     <div class="grid g2" style="align-items:start">${Object.keys(NAME).map((id) => { const x = sports[id], [icon, name, one] = NAME[id], all = Math.max(0, (x.budget || 0) + (x.net || 0)), used = all ? Math.min(100, Math.round((x.held / all) * 100)) : 100;
@@ -1271,7 +1271,9 @@ RENDER.limits = async (data) => {
       <div class="muted" style="font-size:13px">محجوز لـ ${x.count} مفتوحة: <b class="ltr">${fmt(x.held)}</b> · نتيجة ما انتهى: <b class="ltr" dir="ltr">${x.net > 0 ? '+' : ''}${fmt(x.net)}</b></div>
       ${canEdit ? `<div class="grid g2" style="margin-top:14px"><div class="field"><label for="lb_${id}">الميزانية</label><input id="lb_${id}" type="number" min="0" inputmode="numeric" class="ltr" value="${x.budget}"></div>
         <div class="field"><label for="lc_${id}">سقف ${one}</label><input id="lc_${id}" type="number" min="0" inputmode="numeric" class="ltr" value="${x.cap}"></div></div>
-        <div class="row"><button class="btn" data-lsave="${id}">حفظ</button><button class="btn ghost" data-lreset="${id}">تصفير النتيجة</button></div>` : `<div class="muted" style="margin-top:12px">الميزانية <b class="ltr">${fmt(x.budget)}</b> · سقف ${one} <b class="ltr">${fmt(x.cap)}</b></div>`}
+        <div class="row"><button class="btn" data-lsave="${id}">حفظ</button><button class="btn ghost" data-lreset="${id}">تصفير النتيجة</button></div>
+        <h2>الأسعار</h2><div class="muted" style="font-size:13px;margin-bottom:10px">${!odds.on ? 'مفتاح الأسعار غير موجود على السيرفر، فالأسعار الحالية من حساب التطبيق.' : `الرصيد المتبقي هذا الشهر: <b class="ltr">${odds.left === null ? '-' : fmt(odds.left)}</b>. ${odds.exact ? 'أسعار 1xBet فقط كما هي، وما لا سعر له مغلق.' : 'الأسواق التي لا سعر لها من 1xBet يحسبها التطبيق.'}`}</div>
+        <button class="btn sec" style="width:100%" data-lexact="${id}">${odds.exact ? 'السماح بأسعار التطبيق أيضاً' : 'أسعار 1xBet فقط'}</button>` : `<div class="muted" style="margin-top:12px">الميزانية <b class="ltr">${fmt(x.budget)}</b> · سقف ${one} <b class="ltr">${fmt(x.cap)}</b></div>`}
       ${x.events.length ? `<h2>أعلى المخاطر</h2>${x.events.slice(0, 8).map((e) => `<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="min-width:0;overflow-wrap:anywhere">${esc(e.name)}</b><b class="ltr">${fmt(e.worst)}</b></div><div class="muted" style="font-size:12px">${when(e.ts)} · ${e.n} توقعات بـ ${fmt(e.put)} نقطة</div></div>`).join('')}` : ''}`}</div>`; }).join('')}</div>`;
   const send = async (b, body, msg) => { b.disabled = true; try { const r = await call('admin_limits_set', body); toast(msg); await RENDER.limits(r); } catch (e) { toast(e.message, true); b.disabled = false; } };
   const each = (k, fn) => $('#main').querySelectorAll(`[data-${k}]`).forEach((b) => (b.onclick = () => fn(b, b.dataset[k])));
@@ -1285,6 +1287,7 @@ RENDER.limits = async (data) => {
     if (!budget || !cap) return toast('اكتب الميزانية والسقف', true);
     return send(b, { sport: id, budget: Number(budget), cap: Number(cap) }, 'حُفظت الميزانية والسقف');
   });
+  each('lexact', (b, id) => send(b, { sport: id, exact: !odds.exact }, odds.exact ? 'تُحسب الأسواق الناقصة في التطبيق' : 'أسعار 1xBet فقط'));
   each('lreset', async (b, id) => { if (await ask(`تصفير نتيجة ${NAME[id][1]}؟ ترجع الميزانية كاملة ناقص المحجوز.`)) await send(b, { sport: id, reset: true }, 'صُفّرت النتيجة'); });
 };
 
@@ -1647,8 +1650,8 @@ const DEMO = (() => {
   const fail = (m) => { throw new Error(translate(m)); };
   const api = {
     admin_me: () => me,
-    admin_limits: () => { const l = (S.mockLimits ||= { football: { on: true, budget: 1000000, cap: 100000, net: -42300, held: 187400, count: 2, events: [{ id: '1', name: 'فريق أ - فريق ب', ts: now / 1000 + 7200, worst: 98200, n: 41, put: 61500 }, { id: '2', name: 'فريق ج - فريق د', ts: now / 1000 + 14400, worst: 89200, n: 33, put: 40200 }] }, race: { on: true, waiting: 7, matched: 18400 } }); l.football.free = Math.max(0, l.football.budget + l.football.net - l.football.held); return { sports: l, canEdit: true }; },
-    admin_limits_set: (b) => { api.admin_limits(); if (b.cap > b.budget) fail('the cap is over the budget'); const x = S.mockLimits[b.sport]; for (const k of ['on', 'budget', 'cap']) if (b[k] !== undefined) x[k] = b[k]; if (b.reset) x.net = 0; return api.admin_limits(); },
+    admin_limits: () => { const l = (S.mockLimits ||= { football: { on: true, budget: 1000000, cap: 100000, net: -42300, held: 187400, count: 2, events: [{ id: '1', name: 'فريق أ - فريق ب', ts: now / 1000 + 7200, worst: 98200, n: 41, put: 61500 }, { id: '2', name: 'فريق ج - فريق د', ts: now / 1000 + 14400, worst: 89200, n: 33, put: 40200 }] }, race: { on: true, waiting: 7, matched: 18400 } }); l.football.free = Math.max(0, l.football.budget + l.football.net - l.football.held); return { sports: l, odds: (S.mockOdds ||= { on: true, exact: true, left: 84210, at: now }), canEdit: true }; },
+    admin_limits_set: (b) => { api.admin_limits(); if (b.cap > b.budget) fail('the cap is over the budget'); const x = S.mockLimits[b.sport]; for (const k of ['on', 'budget', 'cap']) if (b[k] !== undefined) x[k] = b[k]; if (b.reset) x.net = 0; if (b.exact !== undefined) S.mockOdds.exact = b.exact; return api.admin_limits(); },
     admin_races: () => ({ races: (S.mockRaces ||= [
       { id: 'race-0001', name: "Prix d'Amérique", track: 'Vincennes', kind: 'trot', dist: 2700, ts: Math.floor(Date.now() / 1000) + 9000, st: 'open', order: [], runners: [{ n: 1, h: 'Horse A', j: 'Jockey A', p: 2.4 }, { n: 2, h: 'Horse B', j: 'Jockey B', p: 9 }, { n: 3, h: 'Horse C', j: 'Jockey C', p: 0 }] },
       { id: 'race-0002', name: 'Prix de Paris', track: 'Vincennes', kind: 'trot', dist: 4150, ts: Math.floor(Date.now() / 1000) - 900, st: 'open', order: [], runners: [{ n: 1, h: 'Horse D', j: '', p: 0 }, { n: 2, h: 'Horse E', j: '', p: 0 }, { n: 3, h: 'Horse F', j: '', p: 0 }] },

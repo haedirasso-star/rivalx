@@ -32,6 +32,7 @@ await bad(T, 'admin_limits_set', { sport: 'football', budget: -5 }, /whole/);
 await bad(T, 'admin_limits_set', { sport: 'race', budget: 500, cap: 50 }, /no budget/);
 await bad(T, 'admin_limits_set', { sport: 'chess', on: true }, /no such sport/);
 ok('only the staff see and change the limits');
+await set({ exact: false }); // these matches have no bookmaker prices
 
 const runners = Array.from({ length: 8 }, (_, i) => ({ n: i + 1, h: 'H' + (i + 1), j: 'J', p: i + 2 }));
 const race = (await rpc(T, 'admin_race_save', { name: 'Limit One', ts: now() + 900, runners })).race.id;
@@ -93,7 +94,7 @@ assert.strictEqual((await view()).net, after.net, 'counted once');
 assert.strictEqual((await set({ reset: true })).football.net, 0);
 ok('after the result the reserve is free and the real cost is counted, once');
 
-await set({ on: true, budget: 1000000, cap: 100000 });
+await set({ on: true, budget: 1000000, cap: 100000, exact: true });
 assert.strictEqual((await rpc(A, 'profile_get')).coins, 333, 'not one dinar moved');
 assert((await rpc(T, 'bank_status')).balanced);
 ok('dinars are untouched');

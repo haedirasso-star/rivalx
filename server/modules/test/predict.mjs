@@ -19,9 +19,19 @@ const files = {
   '/m/9003.json': { st: 'post', detail: 'Postponed', score: [0, 0], ev: [] },
 };
 let away = 1.572, asked = 0;
-const real = () => [{ home_team: 'Hull City', away_team: 'Liverpool', commence_time: kick + 3600, bookmakers: [{ key: 'onexbet', markets: [{ key: 'h2h', outcomes: [{ name: 'Hull City', price: 5.96 }, { name: 'Liverpool', price: away }, { name: 'Draw', price: 4.725 }] }] }] }];
+let more = 0, down = false;
+const real = () => [{ id: 'ev9004', home_team: 'Hull City', away_team: 'Liverpool', commence_time: kick + 3600, bookmakers: [{ key: 'onexbet', markets: [{ key: 'h2h', outcomes: [{ name: 'Hull City', price: 5.96 }, { name: 'Liverpool', price: away }, { name: 'Draw', price: 4.725 }] }] }] }];
 const feed = http.createServer((q, r) => {
   if (q.url.startsWith('/v4/')) {
+    if (down) { r.writeHead(500); return r.end(''); }
+    if (q.url.includes('/events/ev9004/odds')) {
+      more++;
+      r.writeHead(200, { 'x-requests-remaining': '5000000' });
+      const seen = now();
+      return r.end(JSON.stringify({ id: 'ev9004', home_team: 'Hull City', away_team: 'Liverpool', bookmakers: [{ key: 'onexbet', markets: [
+        { key: 'double_chance', last_update: seen, outcomes: [{ name: 'Hull City or Draw', price: 2.643 }, { name: 'Draw or Liverpool', price: 1.183 }, { name: 'Hull City or Liverpool', price: 1.247 }] },
+        { key: 'btts', last_update: seen - 900, outcomes: [{ name: 'Yes', price: 1.8 }, { name: 'No', price: 1.95 }] }] }] }));
+    }
     asked++;
     assert.strictEqual(q.headers['x-api-key'], 'test');
     assert(q.url.includes('soccer_epl') && q.url.includes('onexbet'));
@@ -35,6 +45,7 @@ const A = await player(`pa_${tag}@rivalx.test`, 'pa_' + tag);
 await fund(T, A, 777);
 const fail = async (body, re) => { const r = await call(A, 'pred_place', body); assert.notStrictEqual(r.status, 200); assert.match(r.body.message, re); };
 
+await rpc(T, 'admin_limits_set', { sport: 'football', exact: false });
 let home = await rpc(A, 'pred_home');
 assert.deepStrictEqual([home.points, home.gave, home.items.length], [1000, 1000, 0]);
 home = await rpc(A, 'pred_home');
@@ -97,6 +108,29 @@ assert.strictEqual((await rpc(A, 'odds_live')).items['9004'].x['1x2'].Away, 1.61
 const moved = await rpc(A, 'pred_place', { match: '9004', market: '1x2', pick: 'Away', points: 10, price: 1.572 });
 assert.deepStrictEqual([moved.changed, moved.price], [true, 1.61]);
 ok('real prices are shown as they are, renewed after a minute, and a moved price asks again');
+
+await rpc(T, 'admin_limits_set', { sport: 'football', exact: true });
+assert.strictEqual((await rpc(A, 'odds_live')).exact, true);
+const om = await rpc(A, 'odds_match', { match: '9004' });
+assert.deepStrictEqual(om.x, { dc: { '1X': 2.643, X2: 1.183, 12: 1.247 }, '1x2': { Home: 5.96, Draw: 4.725, Away: 1.61 } }, 'digit for digit, a suspended market is left out');
+assert.strictEqual((await q('1X', 'dc', '9004')).price, 2.643);
+const shut = async (body, re) => { const r = await call(A, 'pred_quote', body); assert.notStrictEqual(r.status, 200); assert.match(r.body.message, re); };
+await shut({ match: '9004', market: 'btts', pick: 'Yes' }, /no price/);
+await shut({ match: '9004', market: 'total', pick: 'Over 2.5' }, /no price/);
+await fail({ match: '9004', market: 'h1_1x2', pick: 'Home', points: 10, price: 3 }, /no price/);
+assert.strictEqual(more, 1, 'one question for the other markets');
+ok('only the bookmaker\'s own prices are played; a market without one is closed');
+away = 1.62;
+await new Promise((r) => setTimeout(r, 61000));
+assert.strictEqual((await q('Away', '1x2', '9004')).price, 1.62, 'one cent there is one cent here');
+down = true;
+await new Promise((r) => setTimeout(r, 121000));
+await shut({ match: '9004', market: '1x2', pick: 'Away' }, /not fresh/);
+await fail({ match: '9004', market: '1x2', pick: 'Away', points: 10, price: 1.62 }, /not fresh/);
+down = false;
+await new Promise((r) => setTimeout(r, 21000));
+assert.strictEqual((await q('Away', '1x2', '9004')).price, 1.62);
+ok('when the prices stop, nothing is accepted on an old one, and it opens again by itself');
 
 assert.strictEqual((await rpc(A, 'profile_get')).coins, 777, 'not one dinar moved');
 assert((await rpc(T, 'bank_status')).balanced);

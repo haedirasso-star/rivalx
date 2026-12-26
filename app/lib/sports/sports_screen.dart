@@ -623,7 +623,8 @@ class _MatchCenterState extends State<MatchCenter> {
     if (!widget.m.isDone) _t = Timer.periodic(const Duration(seconds: 40), (_) => _load());
     LiveOdds.instance
       ..addListener(_newPrices)
-      ..watch(AppScope.read(context));
+      ..watch(AppScope.read(context))
+      ..openMatch(AppScope.read(context), widget.m.id);
   }
 
   void _newPrices() => mounted ? setState(() {}) : null;
@@ -633,6 +634,7 @@ class _MatchCenterState extends State<MatchCenter> {
     _t?.cancel();
     LiveOdds.instance
       ..removeListener(_newPrices)
+      ..closeMatch(widget.m.id)
       ..leave();
     super.dispose();
   }
@@ -687,6 +689,7 @@ class _MatchCenterState extends State<MatchCenter> {
       final list = odds!.markets.where((x) => x.picks.isNotEmpty && (tab == 'all' || x.group == tab)).toList();
       final sorted = [...list.where((x) => _pins.contains(x.id)), ...list.where((x) => !_pins.contains(x.id))];
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (sorted.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(30, 40, 30, 10), child: Text(s.t('odds_none'), textAlign: TextAlign.center, style: _b(15, color: _muted))),
         for (final x in sorted)
           _MarketRow(
             key: ValueKey('mk_${x.id}'),

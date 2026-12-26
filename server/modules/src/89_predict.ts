@@ -103,6 +103,7 @@ function prMatch(ctx: nkruntime.Context, nk: nkruntime.Nakama, id: string): any 
 
 function prPriceNow(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any, market: string, pick: string): number {
   if (!/^\w+$/.test(m.lg)) throw rxError(ERR.INVALID, 'bad league');
+  if (roExactOn(ctx, nk)) return roExact(ctx, nk, m, market, pick);
   var real = roOn(ctx) ? roMatch(ctx, nk, m, roLeagues(prMatches(ctx, nk)).length) : null;
   if (real) {
     var exact = real.x[market] && real.x[market][pick];

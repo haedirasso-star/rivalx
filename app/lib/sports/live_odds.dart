@@ -12,6 +12,11 @@ class LiveOdds extends ChangeNotifier {
 
   Map<String, Map<String, dynamic>> items = const {};
   DateTime? at;
+
+  /// Only the bookmaker's own prices are played: what has none is not shown.
+  bool exact = false;
+  String? _match; // the match whose page is open: all its markets are asked for
+  Map<String, dynamic> _more = const {};
   Timer? _t;
   int _open = 0;
 
@@ -19,6 +24,18 @@ class LiveOdds extends ChangeNotifier {
     _open++;
     unawaited(load(app));
     _t ??= Timer.periodic(const Duration(seconds: 20), (_) => load(app));
+  }
+
+  void openMatch(AppState app, Object? id) {
+    _match = '$id';
+    _more = const {};
+    unawaited(load(app));
+  }
+
+  void closeMatch(Object? id) {
+    if (_match != '$id') return;
+    _match = null;
+    _more = const {};
   }
 
   void leave() {
@@ -34,6 +51,12 @@ class LiveOdds extends ChangeNotifier {
       items = {
         for (final e in ((r['items'] as Map?) ?? const {}).entries) '${e.key}': (e.value as Map).cast<String, dynamic>(),
       };
+      exact = r['exact'] == true;
+      final open = _match;
+      if (open != null && r['on'] == true) {
+        final more = await app.rpc('odds_match', {'match': open});
+        if (_match == open) _more = ((more['x'] as Map?) ?? const {}).cast<String, dynamic>();
+      }
       final ms = (r['at'] as num?)?.toInt() ?? 0;
       at = ms > 0 ? DateTime.fromMillisecondsSinceEpoch(ms) : null;
       notifyListeners();
@@ -48,7 +71,7 @@ class LiveOdds extends ChangeNotifier {
   }
 
   double? price(Object? id, String market, String pick) {
-    final v = ((items['$id']?['x'] as Map?)?[market] as Map?)?[pick];
+    final v = (_match == '$id' ? (_more[market] as Map?)?[pick] : null) ?? (exact && _match == '$id' && _more.isNotEmpty ? null : ((items['$id']?['x'] as Map?)?[market] as Map?)?[pick]);
     return v is num ? v.toDouble() : null;
   }
 }

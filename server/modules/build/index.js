@@ -9407,6 +9407,7 @@ function rcPrices(race) {
     if (run.length < 2)
         return out;
     var fit = function (v) { return Math.min(100, Math.max(1.05, Math.round(v * 100) / 100)); };
+    var real = function (v) { return Math.min(1000, Math.max(1.05, Math.round(v * 100) / 100)); }; // a market's own price is not cut at 100
     var str = run.map(function (r) { return rcStrength(r.f || ''); });
     var sum = 0, soft = 0;
     for (var i = 0; i < str.length; i++)
@@ -9415,9 +9416,9 @@ function rcPrices(race) {
         soft += Math.pow(str[j] / sum, 0.8);
     for (var m = 0; m < run.length; m++) {
         var typed = run[m].p > 1, share = str[m] / sum;
-        var win = fit(typed ? run[m].p : 0.9 / share);
+        var win = typed ? real(run[m].p) : fit(0.9 / share);
         // among the first [t]
-        var top = function (t) { return Math.min(win, fit(typed ? 1 + (run[m].p - 1) / (t + 1) : 0.9 / Math.min(0.85, (t * Math.pow(share, 0.8)) / soft))); };
+        var top = function (t) { return Math.min(win, typed ? real(1 + (run[m].p - 1) / (t + 1)) : fit(0.9 / Math.min(0.85, (t * Math.pow(share, 0.8)) / soft))); };
         var five = run.length >= 5;
         out[run[m].n] = { win: win, place: k ? top(k) : 0, top2: five ? top(2) : 0, top3: five ? Math.min(top(2), top(3)) : 0 };
     }
@@ -9606,11 +9607,16 @@ function rcPublic(race) {
         runners: race.runners.map(function (r) { var x = price[r.n]; return { n: r.n, h: r.h, j: r.j, f: r.f || '', out: !!r.out, win: x ? x.win : 0, place: x ? x.place : 0, top2: x ? x.top2 : 0, top3: x ? x.top3 : 0 }; }),
     };
 }
+// A race the data service lists before anybody has priced it, with no form to work a price out
+// from, would show every horse at the same made-up price: it waits until the first real one.
+function rcPriced(race) {
+    return !race.feed || race.st !== 'open' || race.runners.some(function (r) { return r.p > 1 || !!r.f; });
+}
 function rpcRacesHome(ctx, logger, nk, payload) {
     rxRequireUser(ctx);
     rcFeed(ctx, nk, logger);
     var since = Math.floor(Date.now() / 1000) - 2 * 86400;
-    var list = rcAll(nk).filter(function (r) { return !r.hidden && r.ts > since; });
+    var list = rcAll(nk).filter(function (r) { return !r.hidden && r.ts > since && rcPriced(r); });
     list.sort(function (a, b) { return a.ts - b.ts; });
     return JSON.stringify({ races: list.map(rcPublic), open: lmOpen(nk)['race'] });
 }
@@ -9825,7 +9831,8 @@ function psEvery(month) {
 }
 function psTitle(v) {
     var t = String(v || '').replace(/[|<>]/g, ' ').replace(/\s+/g, ' ').trim();
-    return t !== t.toUpperCase() ? t : t.toLowerCase().replace(/(^|[\s.'’-])([a-zà-ÿ])/g, function (all, a, b) { return a + b.toUpperCase(); });
+    var up = t === t.toUpperCase() ? t.toLowerCase().replace(/(^|[\s.'’-])([a-zà-ÿ])/g, function (all, a, b) { return a + b.toUpperCase(); }) : t;
+    return up.replace(/ (De|Du|Des|La|Le|Les|Et|En|Aux?|Sur)(?= )/g, function (w) { return w.toLowerCase(); }).replace(/ D(['’])/g, ' d$1');
 }
 function psId(id) {
     var m = /^(\d\d)(\d\d)(\d{4})-R(\d+)-C(\d+)$/.exec(String(id || ''));

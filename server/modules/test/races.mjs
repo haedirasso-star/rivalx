@@ -119,16 +119,18 @@ assert.deepStrictEqual([f.st, f.order], ['done', [2, 1, 5, 4, 6]]);
 ok('races, prices and results arrive from the file outside, without a restart');
 
 // the French card from the data service: PMU's moving price, then the official result
-const t4 = now() + 9, no = 100 + Math.floor(Math.random() * 800), pid = 'fr-20990102-r1c' + no, sid = '02012099-R1-C' + no;
+const t4 = now() + 12, no = 100 + Math.floor(Math.random() * 800), pid = 'fr-20990102-r1c' + no, sid = '02012099-R1-C' + no;
 const horse = (n, name, ew, ref, more) => ({ number: String(n), name, jockey: 'G. TUGEND', active: true, EW: { status: 'active', decimal: ew }, markets: ref ? [{ rawName: 'Simple Gagnant - rapport de référence', decimal: ref }] : [], ...more });
-const card = (first, more) => [{ id: sid, country: 'FR', settled: false, active: 'true', name: '15:13 Cavaillon - Grand Prix De Trot (ATTELE)', startDate: new Date(t4 * 1000).toISOString(), horses: [horse(1, 'ICARE FILE', first, 17), horse(2, 'JUDOPOCK', '', 7), horse(3, "JURAE D'OR", '12', 39, more), horse(4, 'KALIE', '20', 21), horse(5, 'LUNA', '30', 21)] },
+const card = (first, more) => [{ id: sid, country: 'FR', settled: false, active: 'true', name: '15:13 Cavaillon - Grand Prix De Trot (ATTELE)', startDate: new Date(t4 * 1000).toISOString(), horses: [horse(1, 'ICARE FILE', first, 17), horse(2, 'JUDOPOCK', '', 7), horse(3, "JURAE D'OR", '12', 39, more), horse(4, 'KALIE', '20', 21), horse(5, 'LUNA', '230', 21)] },
   { id: '02012099-R9-C' + no, country: 'US', settled: false, name: '20:00 Tampa - Race (PLAT)', startDate: new Date(t4 * 1000).toISOString(), horses: [horse(1, 'A', '2'), horse(2, 'B', '3')] }];
 const fromPmu = async () => { await new Promise((x) => setTimeout(x, 1500)); return (await rpc(A, 'races_home')).races; };
+ps.card = card('').map((x) => ({ ...x, horses: x.horses.map((h) => ({ ...h, EW: { decimal: '' }, markets: [] })) }));
+assert(!(await fromPmu()).some((x) => x.id === pid), 'not shown before anybody has priced it');
 ps.card = card('3.5');
 let all = await fromPmu(), g = all.find((x) => x.id === pid);
-assert.deepStrictEqual([g.name, g.track, g.kind, g.land, g.px.slice(0, 4)], ['Grand Prix De Trot', 'Cavaillon', 'trot', 'fr', 'PMU ']);
-assert.deepStrictEqual(g.runners.map((x) => x.win), [3.5, 7, 12, 20, 30], 'the live price, else the reference');
-assert.deepStrictEqual([g.runners[0].h, g.runners[2].h], ['Icare File', "Jurae D'Or"]);
+assert.deepStrictEqual([g.name, g.track, g.kind, g.land, g.px.slice(0, 4)], ['Grand Prix de Trot', 'Cavaillon', 'trot', 'fr', 'PMU ']);
+assert.deepStrictEqual(g.runners.map((x) => x.win), [3.5, 7, 12, 20, 230], 'the live price, else the reference');
+assert.deepStrictEqual([g.runners[0].h, g.runners[2].h], ['Icare File', "Jurae d'Or"]);
 assert(!all.some((x) => x.id === 'fr-20990102-r9c' + no), 'French races only');
 ps.card = card('2.8', { active: false });
 g = (await fromPmu()).find((x) => x.id === pid);

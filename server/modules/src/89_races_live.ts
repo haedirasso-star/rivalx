@@ -18,7 +18,8 @@ function psEvery(month: number): { card: number; results: number } {
 
 function psTitle(v: any): string {
   var t = String(v || '').replace(/[|<>]/g, ' ').replace(/\s+/g, ' ').trim();
-  return t !== t.toUpperCase() ? t : t.toLowerCase().replace(/(^|[\s.'’-])([a-zà-ÿ])/g, function (all, a, b) { return a + b.toUpperCase(); });
+  var up = t === t.toUpperCase() ? t.toLowerCase().replace(/(^|[\s.'’-])([a-zà-ÿ])/g, function (all, a, b) { return a + b.toUpperCase(); }) : t;
+  return up.replace(/ (De|Du|Des|La|Le|Les|Et|En|Aux?|Sur)(?= )/g, function (w) { return w.toLowerCase(); }).replace(/ D(['’])/g, ' d$1');
 }
 
 function psId(id: any): string {

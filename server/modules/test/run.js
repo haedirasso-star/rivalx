@@ -631,4 +631,14 @@ test('pressing prices cannot use up a small plan in one day', () => {
   assert(left >= 0 && (days < 4 || left >= 500 - 1500 / days - 2), String(left));
 });
 
+test('the requests of the race service last the month', () => {
+  const free = S.psEvery(500), paid = S.psEvery(30000);
+  assert(36000 / free.card + 36000 / free.results <= 500 / 31 + 0.1);
+  assert(paid.card === 65 && paid.results >= 300);
+  assert.strictEqual(S.psParis(Date.UTC(2026, 11, 26, 11, 5)), '12:05');
+  assert.strictEqual(S.psParis(Date.UTC(2026, 6, 1, 11, 5)), '13:05');
+  assert.strictEqual(S.psId('18092026-R3-C8'), 'fr-20260918-r3c8');
+  assert.strictEqual(S.psId('18092026-R3'), '');
+});
+
 console.log('\n' + passed + ' tests passed');

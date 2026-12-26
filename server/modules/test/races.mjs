@@ -100,7 +100,12 @@ ok('a cancelled race gives the points back; dinars are untouched');
 const t3 = now() + 7, fid = 'fr-20990101-' + tag;
 const row = (p, out) => ['1|Un|J1|1a2a|' + p, '2|Deux|J2|3a|4', '3|Trois|J3||9' + (out ? '|out' : ''), '4|Quatre|J4|Da|12', '5|Cinq|J5|0a|20', '6|Six|J6|5a|30'];
 const file = { races: [{ id: 'x' }, { id: fid, no: 5, name: 'Prix Fichier', land: 'fr', track: 'Cagnes-sur-Mer', kind: 'jump', dist: 3800, ts: t3, px: 'PMU 08:21', runners: row(2) }] };
-http.createServer((q, r) => r.end(JSON.stringify(file))).listen(8899);
+const ps = { card: null, results: null, keys: [] }; // PulseScore, played by the test
+http.createServer((q, r) => {
+  if (!q.url.startsWith('/ps/')) return r.end(JSON.stringify(file));
+  ps.keys.push(q.headers['x-secret']);
+  r.end(JSON.stringify(q.url.startsWith('/ps/results') ? { results: ps.results || [] } : { races: ps.card || [] }));
+}).listen(8899);
 const fromFile = async () => { await new Promise((x) => setTimeout(x, 1300)); return (await rpc(A, 'races_home')).races.find((x) => x.id === fid); };
 let f = await fromFile();
 assert.deepStrictEqual([f.no, f.land, f.px, f.runners[0].win, f.runners[0].top3], [5, 'fr', 'PMU 08:21', 2, 1.25]);
@@ -112,5 +117,29 @@ file.races[1].order = [2, 1, 5, 4, 6];
 f = await fromFile();
 assert.deepStrictEqual([f.st, f.order], ['done', [2, 1, 5, 4, 6]]);
 ok('races, prices and results arrive from the file outside, without a restart');
+
+// the French card from the data service: PMU's moving price, then the official result
+const t4 = now() + 9, no = 100 + Math.floor(Math.random() * 800), pid = 'fr-20990102-r1c' + no, sid = '02012099-R1-C' + no;
+const horse = (n, name, ew, ref, more) => ({ number: String(n), name, jockey: 'G. TUGEND', active: true, EW: { status: 'active', decimal: ew }, markets: ref ? [{ rawName: 'Simple Gagnant - rapport de référence', decimal: ref }] : [], ...more });
+const card = (first, more) => [{ id: sid, country: 'FR', settled: false, active: 'true', name: '15:13 Cavaillon - Grand Prix De Trot (ATTELE)', startDate: new Date(t4 * 1000).toISOString(), horses: [horse(1, 'ICARE FILE', first, 17), horse(2, 'JUDOPOCK', '', 7), horse(3, "JURAE D'OR", '12', 39, more), horse(4, 'KALIE', '20', 21), horse(5, 'LUNA', '30', 21)] },
+  { id: '02012099-R9-C' + no, country: 'US', settled: false, name: '20:00 Tampa - Race (PLAT)', startDate: new Date(t4 * 1000).toISOString(), horses: [horse(1, 'A', '2'), horse(2, 'B', '3')] }];
+const fromPmu = async () => { await new Promise((x) => setTimeout(x, 1500)); return (await rpc(A, 'races_home')).races; };
+ps.card = card('3.5');
+let all = await fromPmu(), g = all.find((x) => x.id === pid);
+assert.deepStrictEqual([g.name, g.track, g.kind, g.land, g.px.slice(0, 4)], ['Grand Prix De Trot', 'Cavaillon', 'trot', 'fr', 'PMU ']);
+assert.deepStrictEqual(g.runners.map((x) => x.win), [3.5, 7, 12, 20, 30], 'the live price, else the reference');
+assert.deepStrictEqual([g.runners[0].h, g.runners[2].h], ['Icare File', "Jurae D'Or"]);
+assert(!all.some((x) => x.id === 'fr-20990102-r9c' + no), 'French races only');
+ps.card = card('2.8', { active: false });
+g = (await fromPmu()).find((x) => x.id === pid);
+assert.deepStrictEqual([g.runners[0].win, g.runners[2].out], [2.8, true], 'the price moves with the tote');
+while (now() <= t4) await new Promise((x) => setTimeout(x, 300));
+ps.results = [{ id: sid, definitive: false, ordreArrivee: [[1], [2], [4]] }];
+assert.strictEqual((await fromPmu()).find((x) => x.id === pid).st, 'open', 'not before it is official');
+ps.results = [{ id: sid, definitive: true, ordreArrivee: [[2], [1], [4]], horses: [{ number: '5', nonRunner: true }] }];
+g = (await fromPmu()).find((x) => x.id === pid);
+assert.deepStrictEqual([g.st, g.order, g.runners[4].out], ['done', [2, 1, 4], true]);
+assert(ps.keys.length && ps.keys.every((k) => k === 'test'));
+ok('the French card comes with PMU prices that move, and closes on the official result');
 passed('races');
 process.exit(0);

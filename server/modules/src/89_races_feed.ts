@@ -8,6 +8,7 @@
 var RCF = { URL: 'https://raw.githubusercontent.com/haedirasso-star/rivalx/config/races.json', EVERY: 90 };
 
 function rcFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, logger: nkruntime.Logger): void {
+  psFeed(ctx, nk, logger);
   if (nk.localcacheGet('rc_feed', 0)) return;
   var env = ctx.env || {}, dev = env['RIVALX_DEV'] === '1' && env['RIVALX_FEED_BASE'];
   nk.localcachePut('rc_feed', 1, dev ? 1 : RCF.EVERY);
@@ -28,7 +29,7 @@ function rcFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, logger: nkruntime.
   }
 }
 
-function rcFeedOne(nk: nkruntime.Nakama, logger: nkruntime.Logger, q: any): void {
+function rcFeedOne(nk: nkruntime.Nakama, logger: nkruntime.Logger, q: any, live?: boolean): void {
   var id = String(q.id || ''), ts = Math.floor(Number(q.ts)), now = Date.now();
   if (!/^[a-z0-9-]{8,40}$/.test(id) || !(ts > 0)) throw new Error('bad id or time');
   var text = function (v: any, most: number): string { return String(v || '').replace(/[<>]/g, '').trim().substr(0, most); };
@@ -36,7 +37,9 @@ function rcFeedOne(nk: nkruntime.Nakama, logger: nkruntime.Logger, q: any): void
   if (had && had.race.st !== 'open') return;
   var order: number[] = (Array.isArray(q.order) ? q.order : []).map(Number);
   if (!had && (ts * 1000 <= now - 6 * 3600000 || (ts * 1000 <= now && !order.length))) return;
-  if ((!had || had.race.feed) && !(had && had.race.ts * 1000 <= now)) {
+  // the first card of the app has no prices of anybody: the real ones take its place
+  var plain = live && had && !had.race.runners.some(function (r) { return r.p > 0; });
+  if ((!had || had.race.feed || plain) && !(had && had.race.ts * 1000 <= now)) {
     var seen: { [n: string]: boolean } = {};
     var runners: Runner[] = (q.runners || []).map(function (l: string) {
       var f = String(l).split('|'), n = Number(f[0]);

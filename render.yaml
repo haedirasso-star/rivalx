@@ -64,6 +64,9 @@ services:
       # real football prices (the-odds-api.com key, a secret: paste it in Render > Environment)
       - key: ODDS_API_KEY
         sync: false
+      # French races: PMU prices and results (pulsescore.net key, a secret: paste it in Render > Environment)
+      - key: PULSESCORE_KEY
+        sync: false
       # Firebase service-account JSON for phone notifications (a secret: paste it in Render > Environment)
       - key: FIREBASE_SERVICE_ACCOUNT
         sync: false

@@ -45,6 +45,7 @@ import 'package:rivalx/screens/transfer_screen.dart';
 import 'package:rivalx/screens/buy_screen.dart';
 import 'package:rivalx/screens/verify_screen.dart';
 import 'package:rivalx/widgets/guest_gate.dart';
+import 'package:rivalx/widgets/nav_bar.dart' show NavTo;
 import 'package:rivalx/tawla/controller.dart';
 import 'package:rivalx/tawla/table_screen.dart';
 
@@ -64,7 +65,7 @@ Future<void> loadFonts() async {
 
 // sample answers in place of the server
 final _couponSlip = {
-  'id': 'c1', 'h': 'قسيمة', 'a': '3 مباريات', 'market': 'combo', 'pick': '', 'points': 500, 'price': 12.541, 'pays': 6270, 'status': 'open', 'ts': 1798288200, 'at': 1798270000000,
+  'id': 'c1', 'type': 'combo', 'h': 'قسيمة', 'a': '3 مباريات', 'market': 'combo', 'pick': '', 'points': 500, 'price': 12.541, 'pays': 6270, 'status': 'open', 'ts': 1798288200, 'at': 1798270000000,
   'legs': [
     {'match': 'x1', 'ts': 1798288200, 'h': 'أستون فيلا', 'a': 'ليدز يونايتد', 'market': '1x2', 'pick': 'Away', 'price': 3.47, 'st': 'won', 'score': '1 - 2'},
     {'match': 'x2', 'ts': 1798297200, 'h': 'توتنهام', 'a': 'بورنموث', 'market': 'total', 'pick': 'Over 2.5', 'price': 2.1, 'st': 'back'},
@@ -265,6 +266,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
         'min': 10,
         'items': [
           _couponSlip,
+          {..._couponSlip, 'id': 'c2', 'status': 'review', 'pays': 18200},
           {'id': '1', 'h': 'أستون فيلا', 'a': 'ليدز يونايتد', 'market': '1x2', 'pick': 'Home', 'points': 200, 'price': 1.72, 'pays': 344, 'status': 'open', 'ts': 1798288200},
           {'id': '9', 'h': 'Dame Blanche', 'a': 'Prix de Paris', 'lg': 'race', 'market': 'race_win', 'pick': '4', 'points': 100, 'price': 5.5, 'pays': 550, 'status': 'won', 'score': '4 · 1 · 7', 'ts': 1798200000},
           {'id': '2', 'h': 'إنتر', 'a': 'لاتسيو', 'market': 'total', 'pick': 'Over 2.5', 'points': 300, 'price': 1.849, 'pays': 554, 'status': 'won', 'score': '1 - 2', 'ts': 1797969600},
@@ -430,7 +432,8 @@ void main() {
     await t.drag(find.byType(ListView).first, const Offset(0, -330));
     await run(t, 900);
     await shoot(t, 'home_channel');
-    await t.tap(find.text('الرياضة').last);
+    expect(find.text('الرياضة'), findsNothing); // the coupon has its place in the bar
+    NavTo.page.value = NavTo.sports;
     await run(t, 600);
     await shoot(t, 'football');
     await t.tap(find.byKey(const ValueKey('sport_races')));
@@ -565,7 +568,33 @@ void main() {
     expect(Coupon.instance.of('x1')!.pick, 'Away');
     await t.pumpWidget(const SizedBox());
     Coupon.instance.put(CouponLeg(match: 'x3', ts: 1798297200, h: 'إيبسويتش', a: 'برينتفورد', hl: '', al: '', market: '1x2', pick: 'Away', price: 1.735));
-    await page(const CouponPage(), 'coupon');
+    await page(const Shell(), 'coupon_home');
+    await t.tap(find.byKey(const ValueKey('nav_coupon')));
+    await run(t, 700);
+    await shoot(t, 'coupon');
+    await t.tap(find.byKey(const ValueKey('cp_handle')));
+    await run(t, 500);
+    await shoot(t, 'coupon_closed');
+    await t.tap(find.byKey(const ValueKey('cp_handle')));
+    await run(t, 500);
+    await t.tap(find.byKey(const ValueKey('cp_tab_true')));
+    await run(t, 400);
+    await shoot(t, 'coupon_rules');
+    await t.tap(find.byKey(const ValueKey('cp_tab_false')));
+    await run(t, 400);
+    await t.tap(find.byKey(const ValueKey('cp_kind')));
+    await run(t, 500);
+    await t.tap(find.text('أحادي').last);
+    await run(t, 500);
+    expect(Coupon.instance.apart, true);
+    await shoot(t, 'coupon_singles');
+    Coupon.instance.setApart(false);
+    await run(t, 300);
+    await t.tap(find.byKey(const ValueKey('cp_gear')));
+    await run(t, 500);
+    await shoot(t, 'coupon_settings');
+    await t.tap(find.byKey(const ValueKey('cp_up_false')));
+    await run(t, 500);
     await t.tap(find.byKey(const ValueKey('cp_go')));
     await run(t, 600);
     expect(find.text('1.72'), findsWidgets);
@@ -578,6 +607,8 @@ void main() {
     await shoot(t, 'coupon_slip');
     await t.pumpWidget(const SizedBox());
     await page(const CouponPage(), 'coupon_empty');
+    await t.pumpWidget(const SizedBox());
+    await page(SlipScreen(slip: {..._couponSlip, 'status': 'review', 'legs': [for (final l in _couponSlip['legs'] as List) {...l as Map, 'st': null, 'score': null}..removeWhere((k, v) => v == null)]}), 'slip_review');
     await t.pumpWidget(const SizedBox());
     realOdds = true;
     await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'match_real');

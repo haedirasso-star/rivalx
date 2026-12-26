@@ -96,20 +96,28 @@ class _PredictSheetState extends State<PredictSheet> {
   }
 
   /// Puts this choice with others; a price of 1.099 or less only stands by itself.
-  Widget _couponButton(Strings s) => ListenableBuilder(
+  Widget _couponPill(Strings s) => ListenableBuilder(
         listenable: Coupon.instance,
-        builder: (context, _) => _single
-            ? Text(s.t('cp_single_only'), key: const ValueKey('cp_single'), textAlign: TextAlign.center, style: _b(13.5, color: _muted, weight: FontWeight.w600))
-            : OutlinedButton.icon(
-                key: const ValueKey('cp_add'),
-                onPressed: _busy || !_open ? null : _toCoupon,
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), foregroundColor: _blue, side: const BorderSide(color: _blue, width: 1.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                icon: Icon(_inCoupon ? Icons.remove_circle_outline_rounded : Icons.confirmation_number_outlined, size: 21),
-                label: Text(s.t(_inCoupon ? 'cp_take_out' : 'cp_add'), style: _b(16, color: _blue, weight: FontWeight.w700)),
-              ),
+        builder: (context, _) => Material(
+          color: const Color(0x33FFFFFF),
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            key: ValueKey(_single ? 'cp_single' : 'cp_add'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: _single || _busy || !_open ? null : _toCoupon,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (!_single) ...[Icon(_inCoupon ? Icons.remove_circle_outline_rounded : Icons.confirmation_number_rounded, size: 18, color: Colors.white), const SizedBox(width: 6)],
+                Text(s.t(_single ? 'cp_single_short' : _inCoupon ? 'cp_take_out' : 'cp_add'), style: _b(13.5, color: Colors.white, weight: FontWeight.w700)),
+              ]),
+            ),
+          ),
+        ),
       );
 
-  Future<void> _go() async {
+  Future<void> _go([int? quick]) async {
+    if (quick != null) _amount.text = '$quick';
     final s = context.s;
     final app = AppScope.read(context);
     if (app.isGuest) {
@@ -141,7 +149,7 @@ class _PredictSheetState extends State<PredictSheet> {
       _pts.add((r['item'] as Map).cast<String, dynamic>());
       unawaited(HapticFeedback.heavyImpact());
       final bar = ScaffoldMessenger.of(context);
-      final text = s.t('pd_done');
+      final text = s.t((r['item'] as Map)['status'] == 'review' ? 'cp_in_review' : 'pd_done');
       Navigator.of(context).pop();
       bar.showSnackBar(SnackBar(content: Text(text)));
     } catch (e) {
@@ -194,11 +202,7 @@ class _PredictSheetState extends State<PredictSheet> {
             const Icon(Icons.sports_soccer_rounded, size: 18, color: Colors.white),
             const SizedBox(width: 7),
             Expanded(child: Text('${t.day}.${t.month}.${t.year}  (${_hhmm(t)})', style: _b(13.5, color: Colors.white))),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
-              decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(10)),
-              child: Text(s.t('pd_free'), style: _b(12.5, color: Colors.white, weight: FontWeight.w700)),
-            ),
+            _couponPill(s),
           ]),
           const SizedBox(height: 16),
           Row(children: [
@@ -326,7 +330,7 @@ class _PredictSheetState extends State<PredictSheet> {
         child: InkWell(
           key: const ValueKey('pd_go'),
           borderRadius: BorderRadius.circular(14),
-          onTap: _busy || !_open || _pts.closed('football') ? null : _go,
+          onTap: _busy || !_open || _pts.closed('football') ? null : () => _go(),
           child: SizedBox(
             height: 54,
             child: Center(
@@ -337,8 +341,6 @@ class _PredictSheetState extends State<PredictSheet> {
           ),
         ),
       ),
-      const SizedBox(height: 10),
-      _couponButton(s),
       const SizedBox(height: 12),
       Row(children: [
         for (final (i, v) in [100, 500, 1000].indexed) ...[
@@ -349,14 +351,16 @@ class _PredictSheetState extends State<PredictSheet> {
               borderRadius: BorderRadius.circular(12),
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
-                onTap: () => _setAmount(v),
+                onTap: _busy || !_open || _pts.closed('football') ? null : () => _go(v),
                 child: SizedBox(height: 44, child: Center(child: Text(fmtIqd(v), style: _m(15.5, color: Colors.white)))),
               ),
             ),
           ),
         ],
       ]),
-      const SizedBox(height: 12),
+      const SizedBox(height: 7),
+      Text(s.t('cp_quick'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
+      const SizedBox(height: 8),
       Text(s.t('pd_note'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
     ]);
   }
@@ -455,7 +459,7 @@ class PredictionRow extends StatelessWidget {
     final s = context.s;
     final st = '${p['status']}';
     final points = (p['points'] as num? ?? 0).toInt(), pays = (p['pays'] as num? ?? 0).toInt();
-    final color = switch (st) { 'won' => RxColors.win, 'lost' => RxColors.flare2, 'open' || 'wait' => RxColors.gold, _ => _muted };
+    final color = switch (st) { 'won' => RxColors.win, 'lost' => RxColors.flare2, 'open' => _blue, 'review' || 'wait' => RxColors.gold, _ => _muted };
     final call = p['call'] != null;
     final market = '${p['market']}';
     final race = call || market.startsWith('race_');
@@ -477,7 +481,7 @@ class PredictionRow extends StatelessWidget {
             const SizedBox(height: 2),
             Text(legs != null ? [for (final l in legs) '${(l as Map)['h']} × ${l['a']}'].join('، ') : call ? '${p['rname']}: ${callSays(s, '${p['kind']}', p['yes'] == true)}' : race ? '${p['a']}: ${RaceBet.label(s, market)}' : '${Market.nameOf(market, s.isAr)}: ${Points.pickLabel(market, '${p['pick']}', s.isAr)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: _b(13.5)),
             const SizedBox(height: 2),
-            Text('${at.day}/${at.month}  ${_hhmm(at)}  ·  ${MatchOdds.exact((p['price'] as num? ?? 0).toDouble())}', style: _b(12.5, color: _muted)),
+            Text('${s.t(legs != null ? 'cp_type' : call ? 'sl_call_mine' : 'sl_single')}  ·  ${at.day}/${at.month}  ${_hhmm(at)}  ·  ${MatchOdds.exact((p['price'] as num? ?? 0).toDouble())}', style: _b(12.5, color: _muted)),
           ]),
         ),
         const SizedBox(width: 10),
@@ -487,7 +491,7 @@ class PredictionRow extends StatelessWidget {
             child: Text(st == 'won' ? '+${fmtIqd(pays - points)}' : (st == 'lost' ? '-${fmtIqd(points)}' : fmtIqd(points == 0 ? asked : points)), style: _m(17, color: color)),
           ),
           Text(s.t('pd_s_$st'), style: _b(12.5, color: color, weight: FontWeight.w700)),
-          if (st == 'open') Text('${s.t('pd_brings')} ${fmtIqd(pays)}', style: _b(12, color: _muted)),
+          if (st == 'open' || st == 'review') Text('${s.t('pd_brings')} ${fmtIqd(pays)}', style: _b(12, color: _muted)),
         ]),
         const SizedBox(width: 4),
         Icon(Icons.chevron_right_rounded, size: 20, color: _muted),

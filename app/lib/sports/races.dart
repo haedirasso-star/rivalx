@@ -121,31 +121,6 @@ class _FormRow extends StatelessWidget {
   }
 }
 
-/// How to play, in three steps.
-class _HowTo extends StatelessWidget {
-  const _HowTo();
-  @override
-  Widget build(BuildContext context) {
-    final s = context.s;
-    return Container(
-      margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: RxColors.surface, borderRadius: BorderRadius.circular(18)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(s.t('rc_howto'), style: _disp(17)),
-        for (var i = 1; i <= 4; i++)
-          Padding(
-            padding: const EdgeInsets.only(top: 9),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 24, child: Text('$i', style: _m(15, color: _blue))),
-              Expanded(child: Text(s.t('rc_step$i'), style: _b(14))),
-            ]),
-          ),
-      ]),
-    );
-  }
-}
-
 class _Cloth extends StatelessWidget {
   const _Cloth(this.n, {this.size = 38});
   final int n;
@@ -519,9 +494,6 @@ class _RacesBodyState extends State<RacesBody> {
             if (shown.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 34), child: Text(s.t('rc_none'), textAlign: TextAlign.center, style: _b(14.5, color: _muted))),
             for (final m in shown) ..._meeting(context, m),
           ],
-          const _HowTo(),
-          const SizedBox(height: 10),
-          Text(s.t('pd_note'), textAlign: TextAlign.center, style: _b(12.5, color: _muted)),
         ]),
     );
   }

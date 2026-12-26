@@ -663,7 +663,7 @@ class SlipScreen extends StatelessWidget {
     final race = call || market.startsWith('race_');
     final legs = [for (final x in (slip['legs'] as List? ?? const [])) (x as Map).cast<String, dynamic>()];
     final st = '${slip['status']}';
-    final color = switch (st) { 'won' => RxColors.win, 'lost' => _live, 'back' => _muted, _ => _blue };
+    final color = switch (st) { 'won' => RxColors.win, 'lost' => _live, 'back' => _muted, 'review' => RxColors.gold, _ => _blue };
     final points = _n('points'), pays = _n('pays'), asked = _n('asked');
     String when(DateTime x) => '${x.day.toString().padLeft(2, '0')}.${x.month.toString().padLeft(2, '0')}.${x.year}  ${_hhmm(x)}';
     final made = DateTime.fromMillisecondsSinceEpoch(_n('at'));
@@ -738,7 +738,7 @@ class SlipScreen extends StatelessWidget {
                     width: 24,
                     height: 24,
                     decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: _card, width: 2)),
-                    child: Icon(switch (st) { 'won' => Icons.check_rounded, 'lost' => Icons.close_rounded, 'back' => Icons.replay_rounded, 'wait' => Icons.hourglass_bottom_rounded, _ => Icons.check_rounded }, size: 14, color: Colors.white),
+                    child: Icon(switch (st) { 'won' => Icons.check_rounded, 'lost' => Icons.close_rounded, 'back' => Icons.replay_rounded, 'wait' || 'review' => Icons.hourglass_bottom_rounded, _ => Icons.check_rounded }, size: 14, color: Colors.white),
                   ),
                 ),
               ]),
@@ -763,13 +763,14 @@ class SlipScreen extends StatelessWidget {
             if (st == 'won') line('sl_got', fig(fmtIqd(pays), c: RxColors.win)) else if (st == 'back') line('sl_returned', fig(fmtIqd(call && points == 0 ? asked : points))) else if (st != 'lost' && pays > 0) line('sl_could', fig(fmtIqd(pays))),
             if (rivals.isNotEmpty) line('sl_rival', ConstrainedBox(constraints: const BoxConstraints(maxWidth: 200), child: Text(rivals.join('، '), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15.5, weight: FontWeight.w700)))),
             line('sl_state', Text(s.t('sl_h_$st'), style: _b(16.5, color: color, weight: FontWeight.w800))),
+            if (st == 'review' || '${slip['why'] ?? ''}'.isNotEmpty) Text(s.t(st == 'review' ? 'sl_why_review' : 'sl_why_${slip['why']}'), style: _b(13.5, color: _muted)),
           ]),
         ),
         Expanded(
           child: Container(
             decoration: BoxDecoration(color: _bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(22))),
             child: ListView(padding: const EdgeInsets.all(12), children: [
-              if (legs.isNotEmpty) _SlipLegs(legs) else Container(
+              if (legs.isNotEmpty) _SlipLegs(legs, review: st == 'review') else Container(
                 decoration: BoxDecoration(color: _card, borderRadius: BorderRadius.circular(18)),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Padding(

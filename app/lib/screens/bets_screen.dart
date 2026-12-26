@@ -70,7 +70,7 @@ class _BetsScreenState extends State<BetsScreen> {
       final pts = (x['points'] as num? ?? 0).toInt();
       return a + (x['status'] == 'won' ? (x['pays'] as num? ?? 0).toInt() - pts : (x['status'] == 'lost' ? -pts : 0));
     });
-    final list = all.where((x) => _filter == 'all' || x['status'] == (_filter == 'active' ? 'open' : _filter) || (_filter == 'active' && x['status'] == 'wait'));
+    final list = all.where((x) => _filter == 'all' || x['status'] == (_filter == 'active' ? 'open' : _filter) || (_filter == 'active' && (x['status'] == 'wait' || x['status'] == 'review')));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Container(
         padding: const EdgeInsets.all(18),
@@ -90,7 +90,7 @@ class _BetsScreenState extends State<BetsScreen> {
       Row(children: [
         for (final (i, f) in const ['all', 'won', 'lost', 'active'].indexed) ...[
           if (i > 0) const SizedBox(width: 8),
-          Expanded(child: PickChip(label: s.t(f == 'all' ? 'bets_all' : 'pd_s_${f == 'active' ? 'open' : f}'), expand: true, active: _filter == f, onTap: () => setState(() => _filter = f))),
+          Expanded(child: PickChip(label: s.t(f == 'all' ? 'bets_all' : f == 'active' ? 'pd_running' : 'pd_s_$f'), expand: true, active: _filter == f, onTap: () => setState(() => _filter = f))),
         ],
       ]),
       const SizedBox(height: 16),

@@ -15,6 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/guest_gate.dart' show askToSignIn;
 import '../widgets/totv_live.dart';
 import '../widgets/look.dart' show PickChip, SolidButton, Tap;
+import '../widgets/nav_bar.dart' show NavTo, RxNavBar;
 import '../widgets/media.dart' show DriftImage, LiveDot;
 import 'live_odds.dart';
 import 'odds.dart';
@@ -40,12 +41,6 @@ TextStyle _b(double size, {Color? color, FontWeight weight = FontWeight.w500}) =
 TextStyle _disp(double size, {Color? color, FontWeight weight = FontWeight.w800}) => RxText.display(size, color: color, weight: weight);
 TextStyle _s(double size, {Color? color}) => RxText.score(size, color: color);
 TextStyle _m(double size, {Color? color, FontWeight weight = FontWeight.w700}) => RxText.mono(size, color: color, weight: weight);
-
-/// Whose prices these are, and how fresh.
-String _priceNote(Strings s, bool real) {
-  final at = LiveOdds.instance.at;
-  return real && at != null ? '${s.t(LiveOdds.instance.exact ? 'odds_exact' : 'odds_real')} ${_hhmm(at)}. ${s.t('odds_note')}' : s.t('odds_note');
-}
 
 class _Card extends StatelessWidget {
   const _Card({required this.child, this.padding = const EdgeInsets.all(14)});
@@ -80,8 +75,9 @@ class OddTile extends StatelessWidget {
               builder: (context, child) => Container(
                 height: 46,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                decoration: Coupon.instance.has(m.id, market.id, pick.en) ? BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: _blue, width: 1.8)) : null,
-                child: child,
+                child: Coupon.instance.has(m.id, market.id, pick.en)
+                    ? Stack(alignment: Alignment.center, children: [child!, Positioned(left: 4, right: 4, bottom: 0, child: Container(height: 2.6, decoration: BoxDecoration(color: _blue, borderRadius: BorderRadius.circular(2))))])
+                    : child,
               ),
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 FittedBox(fit: BoxFit.scaleDown, child: Text(pick.label(context.s.isAr), maxLines: 1, style: _b(12.5, color: _muted).copyWith(height: 1.3))),
@@ -328,8 +324,7 @@ class _FootballBodyState extends State<FootballBody> {
     }
     final order = groups.keys.toList()..sort((a, b) => ((_league(a)['order'] ?? 999) as num).compareTo((_league(b)['order'] ?? 999) as num));
 
-    return Stack(children: [
-      RefreshIndicator(
+    return RefreshIndicator(
         color: _blue,
         backgroundColor: _card,
         onRefresh: () => _load(force: true),
@@ -371,14 +366,6 @@ class _FootballBodyState extends State<FootballBody> {
             for (final m in liveNow) MatchRow(m: m, league: _league(m.league), std: _table0(m.league), onTap: () => _open(m)),
             const SizedBox(height: RxSpace.l),
           ],
-          Padding(
-            padding: const EdgeInsets.fromLTRB(RxSpace.l, 0, RxSpace.l, 8),
-            child: Row(children: [
-              Icon(Icons.info_outline_rounded, size: 15, color: _muted),
-              const SizedBox(width: 6),
-              Expanded(child: Text(_priceNote(s, LiveOdds.instance.items.isNotEmpty), style: _b(11.5, color: _muted))),
-            ]),
-          ),
           if (starred.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(RxSpace.l, 4, RxSpace.l, 6),
@@ -394,9 +381,7 @@ class _FootballBodyState extends State<FootballBody> {
             const SizedBox(height: RxSpace.m),
           ],
         ]),
-      ),
-      Positioned(left: 0, right: 0, bottom: 14 + MediaQuery.paddingOf(context).bottom, child: const Center(child: CouponButton())),
-    ]);
+    );
   }
 
   void _open(Match m) {
@@ -498,7 +483,7 @@ class MatchRow extends StatelessWidget {
             Text(Match.team(t), maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: _b(13, weight: FontWeight.w800)),
           ]),
         );
-    final odds = m.isLive || m.isDone || m.state == 'PST' ? null : MatchOdds.of(m, std);
+    final odds = m.isLive || m.isDone || m.state == 'PST' || !m.time.isAfter(DateTime.now()) ? null : MatchOdds.of(m, std);
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -678,7 +663,7 @@ class _MatchCenterState extends State<MatchCenter> {
     final ev = ((det?['ev'] ?? const []) as List).cast<Map>();
     final stats = ((det?['stats'] ?? const []) as List).cast<List>();
     // markets are for matches that have not started
-    final odds = m.isLive || m.isDone || m.state == 'PST' ? null : MatchOdds.of(m, _std);
+    final odds = m.isLive || m.isDone || m.state == 'PST' || !m.time.isAfter(DateTime.now()) ? null : MatchOdds.of(m, _std);
     final info = <(String, String, Widget Function())>[
       if (ev.isNotEmpty) ('ev', s.t('sp_events'), () => _Events(ev: ev)),
       if (lu != null && ((lu['h'] as Map?)?['xi'] as List?)?.isNotEmpty == true) ('lu', lu['pred'] == true ? s.t('sp_lineup_pred') : s.t('sp_lineup'), () => _Lineups(m: m, lu: lu)),
@@ -711,14 +696,12 @@ class _MatchCenterState extends State<MatchCenter> {
             onToggle: () => setState(() => _open.contains(x.id) ? _open.remove(x.id) : _open.add(x.id)),
             onPin: () => _pin(x.id),
           ),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: Text(_priceNote(s, LiveOdds.instance.strength(m.id) != null), textAlign: TextAlign.center, style: _b(12.5, color: _muted))),
       ]);
     }
 
     return Scaffold(
       backgroundColor: _bg,
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: const CouponButton(),
+      bottomNavigationBar: RxNavBar(index: NavTo.sports, onTap: (i) => NavTo.go(context, i)),
       body: CustomScrollView(slivers: [
         SliverAppBar(
           pinned: true,

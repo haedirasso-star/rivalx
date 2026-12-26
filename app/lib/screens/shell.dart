@@ -12,7 +12,7 @@ import '../sports/sports_screen.dart';
 import '../widgets/active_game.dart';
 import '../widgets/arena_news.dart';
 import '../widgets/guest_gate.dart';
-import '../widgets/look.dart';
+import '../widgets/nav_bar.dart';
 import 'arena_screen.dart';
 import 'bets_screen.dart';
 import 'challenge_screen.dart';
@@ -32,9 +32,18 @@ class _ShellState extends State<Shell> {
   int _index = 0;
   StreamSubscription? _notes, _down, _touched;
 
+  void _asked() {
+    final i = NavTo.page.value;
+    if (i != null && mounted) go(i);
+  }
+
   @override
   void initState() {
     super.initState();
+    NavTo.page
+      ..value = null
+      ..addListener(_asked);
+    unawaited(Coupon.instance.read());
     // Keep a live connection so gifts and awards show up the moment they are sent.
     Future.microtask(() async {
       if (!mounted) return;
@@ -131,6 +140,7 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    NavTo.page.removeListener(_asked);
     _notes?.cancel();
     _down?.cancel();
     _touched?.cancel();
@@ -160,6 +170,7 @@ class _ShellState extends State<Shell> {
       guest ? GuestGate(title: s.t('bets_title')) : const BetsScreen(),
       guest ? GuestGate(title: s.t('nav_wallet')) : const WalletScreen(),
       guest ? GuestGate(title: s.t('nav_me')) : const ProfileScreen(),
+      const CouponPage(),
     ];
     // the phone's back button on another section returns to the home first
     return PopScope(
@@ -185,7 +196,7 @@ class _ShellState extends State<Shell> {
         ],
       ),
       ]),
-      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [if (app.connecting) const _Connecting(), if (!guest) const ActiveGameStrip(), _NavBar(index: _index, onTap: go)]),
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [if (app.connecting) const _Connecting(), if (!guest) const ActiveGameStrip(), RxNavBar(index: _index, onTap: go)]),
       ),
     );
   }
@@ -223,43 +234,4 @@ class _Connecting extends StatelessWidget {
           Text(context.s.t('connecting'), style: RxText.body(12.5, color: RxColors.muted, weight: FontWeight.w600)),
         ]),
       );
-}
-
-/// The bottom bar: the app's sections, on every one of them.
-class _NavBar extends StatelessWidget {
-  const _NavBar({required this.index, required this.onTap});
-  final int index;
-  final void Function(int) onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.s;
-    Widget tab(int i, String label, IconData on, IconData off) => Expanded(
-          child: Tap(
-            label: label,
-            onTap: () => onTap(i),
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(index == i ? on : off, size: 25, color: index == i ? RxColors.flare2 : RxColors.muted),
-              const SizedBox(height: 3),
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.body(11.5, color: index == i ? RxColors.flare2 : RxColors.muted, weight: FontWeight.w600).copyWith(height: 1.3)),
-            ]),
-          ),
-        );
-    return Container(
-      decoration: BoxDecoration(color: RxColors.dark ? const Color(0xFF0B0B0D) : Colors.white, border: Border(top: BorderSide(color: RxColors.line, width: 0.7))),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 60,
-          child: Row(children: [
-            tab(0, s.t('nav_home'), Icons.home_rounded, Icons.home_outlined),
-            tab(1, s.t('arena_title'), Icons.local_fire_department_rounded, Icons.local_fire_department_outlined),
-            tab(2, s.t('nav_sport'), Icons.sports_soccer_rounded, Icons.sports_soccer_outlined),
-            tab(3, s.t('bets_title'), Icons.receipt_long_rounded, Icons.receipt_long_outlined),
-            tab(4, s.t('nav_wallet'), Icons.account_balance_wallet_rounded, Icons.account_balance_wallet_outlined),
-          ]),
-        ),
-      ),
-    );
-  }
 }

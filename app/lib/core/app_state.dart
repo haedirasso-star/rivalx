@@ -11,6 +11,7 @@ import 'games.dart';
 import 'nakama.dart';
 import 'remote.dart';
 import 'theme.dart';
+import 'vault.dart';
 import '../sports/points.dart';
 import '../sports/sports_screen.dart' show Calls;
 
@@ -109,12 +110,12 @@ class AppState extends ChangeNotifier {
     // a sign-in belongs to one server: moved to another one, the player signs in there
     final was = _prefs!.getString('session_server');
     if (was != null && was != serverLabel) {
-      await _prefs!.remove('token');
-      await _prefs!.remove('refresh');
+      await Vault.remove(_prefs, 'token');
+      await Vault.remove(_prefs, 'refresh');
     }
     await _prefs!.setString('session_server', serverLabel);
-    final token = _prefs!.getString('token');
-    final refresh = _prefs!.getString('refresh');
+    final token = await Vault.read(_prefs!, 'token');
+    final refresh = await Vault.read(_prefs!, 'refresh');
     if (token != null && refresh != null) {
       session = NakamaSession(token, refresh);
       // the account as it was last seen, so the app opens even while the server wakes up
@@ -271,8 +272,8 @@ class AppState extends ChangeNotifier {
     Points.instance.clear();
     Calls.instance.clear();
     await RxFirebase.googleSignOut();
-    await _prefs?.remove('token');
-    await _prefs?.remove('refresh');
+    await Vault.remove(_prefs, 'token');
+    await Vault.remove(_prefs, 'refresh');
     await _prefs?.remove('profile_v1');
     notifyListeners();
   }
@@ -301,8 +302,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _saveSession() async {
-    await _prefs!.setString('token', session!.token);
-    await _prefs!.setString('refresh', session!.refreshToken);
+    await Vault.write(_prefs!, 'token', session!.token);
+    await Vault.write(_prefs!, 'refresh', session!.refreshToken);
     // once per app run: tell the server where to send phone notifications
     if (!_pushSent) {
       _pushSent = true;
@@ -434,8 +435,8 @@ class AppState extends ChangeNotifier {
     _socket = null;
     session = null;
     profile = null;
-    await _prefs?.remove('token');
-    await _prefs?.remove('refresh');
+    await Vault.remove(_prefs, 'token');
+    await Vault.remove(_prefs, 'refresh');
     notifyListeners();
     return true;
   }

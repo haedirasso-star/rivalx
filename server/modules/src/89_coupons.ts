@@ -80,7 +80,7 @@ function cpNow(ctx: nkruntime.Context, nk: nkruntime.Nakama, asked: { match: str
   for (var i = 0; i < asked.length; i++) {
     var q = asked[i], m: any = null, price = 0, why = '';
     for (var j = 0; j < all.length; j++) if (all[j].id === q.match) m = all[j];
-    if (!m || m.st !== 'NS' || m.ts * 1000 <= Date.now()) why = 'started';
+    if (!m || prStarted(ctx, nk, m)) why = 'started';
     else
       try {
         price = prPriceNow(ctx, nk, m, q.market, q.pick);
@@ -122,7 +122,7 @@ function rpcCouponPlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   var price = cpPrice(now.legs);
   if (price > CP.TOP) throw rxError(ERR.FAILED_PRECONDITION, 'the coupon price is over ' + CP.TOP);
   var c = prCatchUp(ctx, logger, nk, userId);
-  if (c.list.filter(function (x) { return x.status === 'open'; }).length >= PR.MAX_OPEN) throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
+  if (c.list.filter(function (x) { return x.status === 'open' || x.status === 'review'; }).length >= PR.MAX_OPEN) throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
   var first = Math.min.apply(null, now.legs.map(function (l) { return l.ts; }));
   var p: Prediction = { id: id, match: '', ts: first, lg: '', h: 'قسيمة', a: now.legs.length + ' مباريات', market: CP.MARKET, pick: '', points: points, price: price, pays: cpPays(points, price), status: 'open', at: Date.now(), legs: now.legs };
   return lmPlace(ctx, nk, userId, p, 'football');

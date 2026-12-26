@@ -333,8 +333,8 @@ async function boot() {
   $('#loginView').classList.add('hide'); $('#appView').classList.remove('hide');
   $('#whoName').textContent = S.me.email || S.me.username;
   $('#whoRoles').textContent = S.me.roles.map((r) => ROLE_AR[r] || r).join(' · ') + (S.demo ? ' · عرض تجريبي' : '');
-  $('#nav').innerHTML = VIEWS.filter((v) => v.show()).map((v) => `<button data-v="${v.id}"><span>${v.icon}</span>${v.label}${v.id === 'sales' ? '<b id="salesBadge" class="navcount" hidden></b>' : ''}${v.id === 'verify' ? '<b id="verifyBadge" class="navcount" hidden></b>' : ''}${v.id === 'withdraw' ? '<b id="wdBadge" class="navcount" hidden></b>' : ''}</button>`).join('');
-  if (has('treasurer')) watchSales();
+  $('#nav').innerHTML = VIEWS.filter((v) => v.show()).map((v) => `<button data-v="${v.id}"><span>${v.icon}</span>${v.label}${v.id === 'sales' ? '<b id="salesBadge" class="navcount" hidden></b>' : ''}${v.id === 'bets' ? '<b id="betsBadge" class="navcount" hidden></b>' : ''}${v.id === 'verify' ? '<b id="verifyBadge" class="navcount" hidden></b>' : ''}${v.id === 'withdraw' ? '<b id="wdBadge" class="navcount" hidden></b>' : ''}</button>`).join('');
+  if (has('treasurer') || has('content')) watchSales();
   $('#nav').onclick = (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
   go(location.hash.slice(1) || 'overview');
 }
@@ -822,10 +822,17 @@ function salesErr(m) {
 }
 
 // new orders: a number on the menu and a short "cash" sound
-let _salesSeen = -1, _wdSeen = -1;
+let _salesSeen = -1, _wdSeen = -1, _betsSeen = -1;
 function watchSales() {
   clearInterval(watchSales._t);
   const tick = async () => {
+    if (has('content')) try {
+      const r = await call('admin_bets', { count: true }), b = $('#betsBadge');
+      if (b) { b.textContent = r.waiting; b.hidden = !r.waiting; }
+      if (_betsSeen >= 0 && r.waiting > _betsSeen) { cashSound(); toast('بطاقة جديدة تنتظر قرارك'); }
+      if (_betsSeen >= 0 && r.waiting !== _betsSeen) RENDER.bets.fresh?.();
+      _betsSeen = r.waiting;
+    } catch (_) {}
     try {
       const r = await call('admin_sales', { status: 'pending' });
       const b = $('#salesBadge'); if (b) { b.textContent = r.pending; b.hidden = !r.pending; }
@@ -1258,25 +1265,28 @@ RENDER.channel = async () => {
 // Content
 const STAKES = [1000, 2000, 3000, 5000, 10000, 20000, 25000, 50000, 100000];
 // Every coupon and prediction: its kind, what it is on, its state; the large ones wait here
-const BET_ST = { review: ['قيد المراجعة', 'gold'], open: ['مقبول', 'ok'], won: ['ربح', 'ok'], lost: ['خسارة', 'bad'], back: ['رجعت النقاط', ''], wait: ['بانتظار خصم', 'gold'], done: ['انتهى', ''] };
+const BET_ST = { review: ['قيد المراجعة', 'gold'], open: ['مقبول، بانتظار النتيجة', 'ok'], won: ['ربح', 'ok'], lost: ['خسارة', 'bad'], back: ['رجعت النقاط', ''], wait: ['بانتظار خصم', 'gold'], done: ['انتهى', ''] };
+const BET_WHY = { price: 'تغيّر السعر', limit: 'تجاوز الحد', match: 'خطأ في المباراة أو وقتها', other: 'سبب آخر' };
 const BET_TYPE = { combo: 'تراكمي', single: 'أحادي', race: 'تحدي خيل' };
 const MARKET_AR = { '1x2': 'نتيجة المباراة', dc: 'فرصة مزدوجة', dnb: 'فوز بدون تعادل', btts: 'كلا الفريقين يسجل', total: 'مجموع الأهداف', atotal: 'المجموع الآسيوي', hcp: 'هانديكاب', total1: 'أهداف الفريق 1', total2: 'أهداف الفريق 2', first: 'الهدف الأول', htft: 'الشوط الأول / المباراة', h1_1x2: 'نتيجة الشوط الأول', h2_1x2: 'نتيجة الشوط الثاني', h1_total: 'أهداف الشوط الأول', h2_total: 'أهداف الشوط الثاني', score: 'النتيجة الصحيحة', race_win: 'فوز الحصان', race_place2: 'من أول 2', race_place3: 'من أول 3', race_exacta: 'إكزاكتا', race_quinella: 'كينيلا', race_couplace: 'كوبليه', race_2of4: '2 من 4', race_tierce: 'تيرسيه', race_trio: 'تريو', race_superfecta: 'سوبرفكتا', race_quarte: 'كارتيه', race_quinte: 'كينتيه', race_duel: 'مواجهة', race_parity: 'فردي / زوجي' };
 const PICK_AR = { Home: 'فوز 1', Away: 'فوز 2', Draw: 'التعادل', Yes: 'نعم', No: 'لا', odd: 'فردي', even: 'زوجي' };
 RENDER.bets = async () => {
   let st = '', type = '', list = [];
   const pick = (l) => `${MARKET_AR[l.market] || l.market}: ${PICK_AR[l.pick] || String(l.pick).replace('Over', 'أكثر').replace('Under', 'أقل')}`;
-  $('#main').innerHTML = `<h1>القسائم والتوقعات</h1><p class="sub">كل قسيمة وتوقع بنوعه وحالته، وكلها نقاط مجانية. التوقع الكبير ينتظر قرارك هنا، وإذا لم تقرر قبل بداية أول مباراة ترجع النقاط تلقائياً.</p>
+  $('#main').innerHTML = `<h1>القسائم والتوقعات</h1><p class="sub">كل قسيمة وتوقع بنوعه وحالته، وكلها نقاط مجانية. البطاقة التي «قيد المراجعة» لا تُحسب حتى تقبلها، وإذا لم تقرر قبل بداية أول مباراة ترجع النقاط تلقائياً.</p>
     <div id="bw"></div>
     <div class="row" style="gap:8px;margin-bottom:8px">${[['', 'كل الأنواع'], ...Object.entries(BET_TYPE)].map(([k, v]) => `<button class="btn ghost" data-ty="${k}">${v}</button>`).join('')}</div>
     <div class="row" style="gap:8px">${[['', 'كل الحالات'], ...['review', 'open', 'won', 'lost', 'back'].map((k) => [k, BET_ST[k][0]])].map(([k, v]) => `<button class="btn ghost" data-st="${k}">${v}</button>`).join('')}</div>
     <div id="bl" style="margin-top:12px"></div>`;
+  // the price of now beside the one it was taken at, while it waits
+  const moved = (was, now) => now === undefined ? '' : !now ? '<span class="badge bad">لا سعر لها الآن</span>' : now === was ? '<span class="badge">السعر ثابت</span>' : `<span class="badge ${now < was ? 'bad' : 'ok'}">${now < was ? 'نزل' : 'ارتفع'} السعر إلى <b class="ltr">${now}</b></span>`;
   const card = (x) => `<div class="card" style="margin-bottom:10px">
       <div class="row" style="justify-content:space-between"><div class="row" style="gap:8px"><b>${BET_TYPE[x.type]}</b><span class="badge ${BET_ST[x.status][1]}">${BET_ST[x.status][0]}</span></div><span class="muted ltr" style="font-size:13px">${esc(x.name)} · ${when(x.at / 1000)}</span></div>
-      ${x.legs ? x.legs.map((l) => `<div style="padding:8px 0;border-top:1px solid var(--line);margin-top:8px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="overflow-wrap:anywhere">${esc(l.h)} × ${esc(l.a)}${l.score ? ` <span class="ltr">(${esc(l.score)})</span>` : ''}</b><b class="ltr">${l.price}</b></div><div class="muted" style="font-size:13px">${esc(pick(l))} · ${when(l.ts)}${l.st ? ' · ' + BET_ST[l.st][0] : ''}</div></div>`).join('')
-        : `<div style="padding:8px 0;border-top:1px solid var(--line);margin-top:8px"><b style="overflow-wrap:anywhere">${x.type === 'race' ? `${esc(x.a)} · ${esc(x.h || '')}` : `${esc(x.h)} × ${esc(x.a)}`}${x.score ? ` <span class="ltr">(${esc(x.score)})</span>` : ''}</b><div class="muted" style="font-size:13px">${esc(pick(x))}${x.type === 'race' ? (x.yes ? ' · نعم' : ' · لا') + (x.takers.length ? ' · الخصم: ' + esc(x.takers.join('، ')) : '') : ''} · ${when(x.ts)}</div></div>`}
+      ${x.legs ? x.legs.map((l) => `<div style="padding:8px 0;border-top:1px solid var(--line);margin-top:8px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="overflow-wrap:anywhere">${esc(l.h)} × ${esc(l.a)}${l.score ? ` <span class="ltr">(${esc(l.score)})</span>` : ''}</b><b class="ltr">${l.price}</b></div><div class="muted" style="font-size:13px">${esc(pick(l))} · ${when(l.ts)}${l.st ? ' · ' + BET_ST[l.st][0] : ''}</div>${x.status === 'review' ? `<div style="margin-top:4px">${moved(l.price, l.now)}</div>` : ''}</div>`).join('')
+        : `<div style="padding:8px 0;border-top:1px solid var(--line);margin-top:8px"><b style="overflow-wrap:anywhere">${x.type === 'race' ? `${esc(x.a)} · ${esc(x.h || '')}` : `${esc(x.h)} × ${esc(x.a)}`}${x.score ? ` <span class="ltr">(${esc(x.score)})</span>` : ''}</b><div class="muted" style="font-size:13px">${esc(pick(x))}${x.type === 'race' ? (x.yes ? ' · نعم' : ' · لا') + (x.takers.length ? ' · الخصم: ' + esc(x.takers.join('، ')) : '') : ''} · ${when(x.ts)}</div>${x.status === 'review' ? `<div style="margin-top:4px">${moved(x.price, x.now)}</div>` : ''}</div>`}
       <div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:10px"><span>النقاط <b class="ltr">${fmt(x.points)}</b></span><span>السعر <b class="ltr">${x.price}</b></span>${x.pays ? `<span>المحتمل <b class="ltr">${fmt(x.pays)}</b></span>` : ''}</div>
-      ${x.why ? `<div class="muted" style="font-size:13px;margin-top:8px">${x.why === 'late' ? 'لم تُراجع قبل البداية' : 'رفضتها الإدارة'}</div>` : ''}
-      ${x.status === 'review' ? `<div class="row" style="margin-top:12px"><button class="btn" style="flex:1;min-height:46px" data-ok="${x.id}">قبول</button><button class="btn sec" style="flex:1;min-height:46px" data-no="${x.id}">رفض وإرجاع النقاط</button></div>` : ''}</div>`;
+      ${x.why ? `<div class="muted" style="font-size:13px;margin-top:8px">${x.why === 'late' ? 'لم تُراجع قبل البداية' : 'مرفوضة: ' + (BET_WHY[x.note] || 'قرار الإدارة')}</div>` : ''}
+      ${x.status === 'review' ? `<div class="row" style="margin-top:12px"><button class="btn" style="flex:1;min-height:46px" data-ok="${x.id}">مقبول، بانتظار النتيجة</button><button class="btn sec" style="flex:1;min-height:46px" data-no="${x.id}">رفض</button></div><div data-whys="${x.id}" hidden style="margin-top:12px"><div class="muted" style="font-size:13px;margin-bottom:8px">اختر السبب، فترجع <b class="ltr">${fmt(x.points)}</b> نقطة إلى ${esc(x.name)} ويصله السبب:</div><div class="grid g2" style="grid-template-columns:1fr 1fr;gap:8px">${Object.entries(BET_WHY).map(([k, v]) => `<button class="btn ghost" style="min-height:46px" data-why="${k}" data-id="${x.id}">${v}</button>`).join('')}</div></div>` : ''}</div>`;
   const load = async (more) => {
     $('#main').querySelectorAll('[data-ty]').forEach((b) => b.classList.toggle('ghost', b.dataset.ty !== type));
     $('#main').querySelectorAll('[data-st]').forEach((b) => b.classList.toggle('ghost', b.dataset.st !== st));
@@ -1285,18 +1295,20 @@ RENDER.bets = async () => {
     $('#bw').innerHTML = r.waiting ? `<div class="card accent" style="margin-bottom:14px"><b>${fmt(r.waiting)} بانتظار قرارك</b></div>` : '';
     $('#bl').innerHTML = (list.length ? list.map(card).join('') : '<div class="card"><p class="muted">لا يوجد شيء هنا.</p></div>') + (r.more ? '<button class="btn sec" style="width:100%" id="bm">المزيد</button>' : '');
     if (r.more) $('#bm').onclick = () => load(true);
-    const decide = (b, id, yes) => async () => {
+    const decide = (b, id, yes, note) => async () => {
       const x = list.find((i) => i.id === id);
-      if (!yes && !(await ask(`رفض توقع ${esc(x.name)}؟ ترجع له ${fmt(x.points)} نقطة.`))) return;
       b.disabled = true;
-      try { const d = await call('admin_bet_decide', { u: x.u, id, ok: yes }); toast(d.status === 'open' ? 'صار مقبولاً' : 'رجعت النقاط'); } catch (e) { toast(e.message, true); }
+      try { const d = await call('admin_bet_decide', { u: x.u, id, ok: yes, ...(note ? { note } : {}) }); toast(d.status === 'open' ? 'مقبولة، بانتظار النتيجة' : 'رُفضت ورجعت النقاط'); if (_betsSeen > 0) _betsSeen--; const nb = $('#betsBadge'); if (nb) { nb.textContent = _betsSeen; nb.hidden = _betsSeen < 1; } } catch (e) { toast(e.message, true); }
       load();
     };
     $('#bl').querySelectorAll('[data-ok]').forEach((b) => (b.onclick = decide(b, b.dataset.ok, true)));
-    $('#bl').querySelectorAll('[data-no]').forEach((b) => (b.onclick = decide(b, b.dataset.no, false)));
+    $('#bl').querySelectorAll('[data-no]').forEach((b) => (b.onclick = () => { const w = $(`[data-whys="${b.dataset.no}"]`); w.hidden = !w.hidden; }));
+    $('#bl').querySelectorAll('[data-why]').forEach((b) => (b.onclick = decide(b, b.dataset.id, false, b.dataset.why)));
   };
   $('#main').querySelectorAll('[data-ty]').forEach((b) => (b.onclick = () => { type = b.dataset.ty; load(); }));
   $('#main').querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => { st = b.dataset.st; load(); }));
+  // one that arrives while the page is open shows by itself, but not while a reason is being chosen
+  RENDER.bets.fresh = () => { if ($('#bl') && !$('#bl [data-whys]:not([hidden])') && list.length <= 60) load(); };
   await load();
 };
 
@@ -1316,8 +1328,9 @@ RENDER.limits = async (data) => {
       ${canEdit ? `<div class="grid g2" style="margin-top:14px"><div class="field"><label for="lb_${id}">الميزانية</label><input id="lb_${id}" type="number" min="0" inputmode="numeric" class="ltr" value="${x.budget}"></div>
         <div class="field"><label for="lc_${id}">سقف ${one}</label><input id="lc_${id}" type="number" min="0" inputmode="numeric" class="ltr" value="${x.cap}"></div></div>
         <div class="row"><button class="btn" data-lsave="${id}">حفظ</button><button class="btn ghost" data-lreset="${id}">تصفير النتيجة</button></div>
-        <h2>المراجعة</h2><div class="muted" style="font-size:13px;margin-bottom:10px">التوقع الذي قد يربح هذا العدد أو أكثر يبقى قيد المراجعة حتى تقبله من صفحة «القسائم والتوقعات». اكتب 0 لقبول الكل مباشرة.</div>
-        <div class="row"><input id="lr_${id}" type="number" min="0" inputmode="numeric" class="ltr" style="flex:1;min-width:0" value="${odds.review}" aria-label="حد المراجعة"><button class="btn" data-lreview="${id}">حفظ</button></div>
+        <h2>المراجعة</h2><div class="muted" style="font-size:13px;margin-bottom:10px">${odds.every ? 'كل بطاقة تنتظر قرارك في صفحة «القسائم والتوقعات»، مهما كانت صغيرة.' : 'البطاقة التي قد تربح هذا العدد أو أكثر تنتظر قرارك، والأصغر تُقبل مباشرة. اكتب 0 لقبول الكل.'}</div>
+        <button class="btn ${odds.every ? 'sec' : ''}" style="width:100%;margin-bottom:10px" data-levery="${id}">${odds.every ? 'اقبل البطاقات الصغيرة تلقائياً' : 'راجع كل بطاقة بنفسك'}</button>
+        <div class="row" ${odds.every ? 'style="display:none"' : ''}><input id="lr_${id}" type="number" min="0" inputmode="numeric" class="ltr" style="flex:1;min-width:0" value="${odds.review}" aria-label="حد المراجعة"><button class="btn" data-lreview="${id}">حفظ</button></div>
         <h2>الأسعار</h2><div class="muted" style="font-size:13px;margin-bottom:10px">${!odds.on ? 'مفتاح الأسعار غير موجود على السيرفر، فالأسعار الحالية من حساب التطبيق.' : `الرصيد المتبقي هذا الشهر: <b class="ltr">${odds.left === null ? '-' : fmt(odds.left)}</b>. ${odds.exact ? 'أسعار 1xBet ناقصاً نسبتك، وما لا سعر له مغلق.' : 'الأسواق التي لا سعر لها من 1xBet يحسبها التطبيق.'}`}</div>
         <label for="lq_${id}">أرخص من 1xBet بنسبة %</label><div class="row" style="margin-bottom:8px"><input id="lq_${id}" type="number" min="0" max="15" step="0.1" inputmode="decimal" class="ltr" style="flex:1;min-width:0" value="${odds.cut}"><button class="btn" data-lcut="${id}">حفظ</button></div>
         <div class="muted" style="font-size:13px;margin-bottom:14px">مثال: 2.17 عند 1xBet يصير عندك <b class="ltr">${odds.cut > 0 ? Math.min(Math.floor(2.17 * (100 - odds.cut) + 1e-6) / 100, 2.16) : 2.17}</b>. السعر يبقى أقل منه دائماً، وكل ما كبرت النسبة زاد هامشك.</div>
@@ -1339,6 +1352,7 @@ RENDER.limits = async (data) => {
     return send(b, { sport: id, budget: Number(budget), cap: Number(cap) }, 'حُفظت الميزانية والسقف');
   });
   each('lexact', (b, id) => send(b, { sport: id, exact: !odds.exact }, odds.exact ? 'تُحسب الأسواق الناقصة في التطبيق' : 'أسعار 1xBet فقط'));
+  each('levery', (b, id) => send(b, { sport: id, every: !odds.every }, odds.every ? 'البطاقات الصغيرة تُقبل تلقائياً' : 'كل بطاقة تنتظر قرارك'));
   each('lreview', (b, id) => { const v = $('#lr_' + id).value.trim(); return v ? send(b, { sport: id, review: Number(v) }, 'حُفظ حد المراجعة') : toast('اكتب عدداً', true); });
   each('lcut', (b, id) => { const v = $('#lq_' + id).value.trim(); return v ? send(b, { sport: id, cut: Number(v) }, 'حُفظ فرق السعر') : toast('اكتب نسبة', true); });
   each('lauto', (b, id) => send(b, { sport: id, auto: !odds.auto }, odds.auto ? 'توقف التخفيض التلقائي' : 'يعمل التخفيض التلقائي'));
@@ -1705,14 +1719,14 @@ const DEMO = (() => {
   const api = {
     admin_me: () => me,
     admin_bets: (b) => { const l = (S.mockBets ||= [
-      { id: 'b1', u: 'u1', name: 'Ali_Star', type: 'combo', status: 'review', why: '', legs: [{ h: 'فريق أ', a: 'فريق ب', market: '1x2', pick: 'Home', price: 2.22, ts: now / 1000 + 7200 }, { h: 'فريق ج', a: 'فريق د', market: 'total', pick: 'Over 2.5', price: 1.92, ts: now / 1000 + 9000 }], points: 3000, price: 4.262, pays: 12786, ts: now / 1000 + 7200, at: now - 60000 },
+      { id: 'b1', u: 'u1', name: 'Ali_Star', type: 'combo', status: 'review', why: '', legs: [{ h: 'فريق أ', a: 'فريق ب', market: '1x2', pick: 'Home', price: 2.22, now: 2.1, ts: now / 1000 + 7200 }, { h: 'فريق ج', a: 'فريق د', market: 'total', pick: 'Over 2.5', price: 1.92, now: 1.92, ts: now / 1000 + 9000 }], points: 3000, note: '', price: 4.262, pays: 12786, ts: now / 1000 + 7200, at: now - 60000 },
       { id: 'b2', u: 'u2', name: 'Noor', type: 'single', status: 'open', why: '', h: 'فريق أ', a: 'فريق ب', market: '1x2', pick: 'Draw', points: 200, price: 3.62, pays: 724, ts: now / 1000 + 7200, at: now - 120000 },
       { id: 'b3', u: 'u3', name: 'haedir', type: 'race', status: 'open', why: '', h: 'Dame Blanche', a: 'Prix de Paris', market: 'race_win', pick: '4', yes: true, points: 500, price: 2, pays: 0, ts: now / 1000 + 5400, at: now - 200000, takers: ['Noor'] },
       { id: 'b4', u: 'u2', name: 'Noor', type: 'single', status: 'back', why: 'late', h: 'فريق هـ', a: 'فريق و', market: 'btts', pick: 'Yes', points: 9000, price: 1.8, pays: 16200, ts: now / 1000 - 7200, at: now - 9000000 }]);
       return { items: l.filter((x) => (!b.status || x.status === b.status) && (!b.type || x.type === b.type)), more: false, waiting: l.filter((x) => x.status === 'review').length, review: 10000 }; },
-    admin_bet_decide: (b) => { const x = S.mockBets.find((i) => i.id === b.id); x.status = b.ok ? 'open' : 'back'; x.why = b.ok ? '' : 'refused'; return { status: x.status, why: x.why }; },
-    admin_limits: () => { const l = (S.mockLimits ||= { football: { on: true, budget: 1000000, cap: 100000, net: -42300, held: 187400, count: 2, coupons: { n: 12, put: 8400, worst: 96300 }, events: [{ id: '1', name: 'فريق أ - فريق ب', ts: now / 1000 + 7200, worst: 98200, n: 41, put: 61500 }, { id: '2', name: 'فريق ج - فريق د', ts: now / 1000 + 14400, worst: 89200, n: 33, put: 40200 }] }, race: { on: true, waiting: 7, matched: 18400 } }); l.football.free = Math.max(0, l.football.budget + l.football.net - l.football.held); return { sports: l, odds: (S.mockOdds ||= { on: true, exact: true, auto: true, review: 10000, cut: 3, left: 84210, at: now }), canEdit: true }; },
-    admin_limits_set: (b) => { api.admin_limits(); if (b.cap > b.budget) fail('the cap is over the budget'); const x = S.mockLimits[b.sport]; for (const k of ['on', 'budget', 'cap']) if (b[k] !== undefined) x[k] = b[k]; if (b.reset) x.net = 0; if (b.exact !== undefined) S.mockOdds.exact = b.exact; if (b.auto !== undefined) S.mockOdds.auto = b.auto; if (b.review !== undefined) S.mockOdds.review = b.review; if (b.cut !== undefined) S.mockOdds.cut = b.cut; return api.admin_limits(); },
+    admin_bet_decide: (b) => { const x = S.mockBets.find((i) => i.id === b.id); x.status = b.ok ? 'open' : 'back'; x.why = b.ok ? '' : 'refused'; x.note = b.note || ''; return { status: x.status, why: x.why }; },
+    admin_limits: () => { const l = (S.mockLimits ||= { football: { on: true, budget: 1000000, cap: 100000, net: -42300, held: 187400, count: 2, coupons: { n: 12, put: 8400, worst: 96300 }, events: [{ id: '1', name: 'فريق أ - فريق ب', ts: now / 1000 + 7200, worst: 98200, n: 41, put: 61500 }, { id: '2', name: 'فريق ج - فريق د', ts: now / 1000 + 14400, worst: 89200, n: 33, put: 40200 }] }, race: { on: true, waiting: 7, matched: 18400 } }); l.football.free = Math.max(0, l.football.budget + l.football.net - l.football.held); return { sports: l, odds: (S.mockOdds ||= { on: true, exact: true, auto: true, review: 10000, every: true, cut: 3, left: 84210, at: now }), canEdit: true }; },
+    admin_limits_set: (b) => { api.admin_limits(); if (b.cap > b.budget) fail('the cap is over the budget'); const x = S.mockLimits[b.sport]; for (const k of ['on', 'budget', 'cap']) if (b[k] !== undefined) x[k] = b[k]; if (b.reset) x.net = 0; if (b.exact !== undefined) S.mockOdds.exact = b.exact; if (b.auto !== undefined) S.mockOdds.auto = b.auto; if (b.review !== undefined) S.mockOdds.review = b.review; if (b.every !== undefined) S.mockOdds.every = b.every; if (b.cut !== undefined) S.mockOdds.cut = b.cut; return api.admin_limits(); },
     admin_races: () => ({ races: (S.mockRaces ||= [
       { id: 'race-0001', name: "Prix d'Amérique", track: 'Vincennes', kind: 'trot', dist: 2700, ts: Math.floor(Date.now() / 1000) + 9000, st: 'open', order: [], runners: [{ n: 1, h: 'Horse A', j: 'Jockey A', p: 2.4 }, { n: 2, h: 'Horse B', j: 'Jockey B', p: 9 }, { n: 3, h: 'Horse C', j: 'Jockey C', p: 0 }] },
       { id: 'race-0002', name: 'Prix de Paris', track: 'Vincennes', kind: 'trot', dist: 4150, ts: Math.floor(Date.now() / 1000) - 900, st: 'open', order: [], runners: [{ n: 1, h: 'Horse D', j: '', p: 0 }, { n: 2, h: 'Horse E', j: '', p: 0 }, { n: 3, h: 'Horse F', j: '', p: 0 }] },

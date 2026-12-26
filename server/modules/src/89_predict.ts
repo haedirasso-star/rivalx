@@ -31,6 +31,7 @@ interface Prediction {
   pays: number;
   status: string; // review | open | won | lost | back
   why?: string; // given back before it counted: refused | late
+  note?: string; // why the team refused it: price | limit | match | other
   score?: string;
   rno?: number; // a race: its number, course, the horse's jockey and the arrival
   track?: string;
@@ -138,13 +139,14 @@ function prResult(ctx: nkruntime.Context, nk: nkruntime.Nakama, match: string): 
 }
 
 // The price a player gets: ours, a little lower where too many went the same way.
-function prPriceNow(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any, market: string, pick: string): number {
+function prPriceNow(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any, market: string, pick: string, plain?: boolean): number {
   // names every object has ("constructor") are not markets, whatever a changed app sends
   if (!/^[a-z0-9_]{2,20}$/.test(market) || pick.length > 40 || (({} as any)[market]) !== undefined || (({} as any)[pick]) !== undefined) throw rxError(ERR.INVALID, 'no such pick');
   var price = prPriceBase(ctx, nk, m, market, pick);
   if (typeof price !== 'number' || !isFinite(price) || price <= 1) throw rxError(ERR.INVALID, 'no such pick');
   if (roOn(ctx) && roLeagueOf(ctx, nk, m)) price = lmCut(price, lmSettings(nk).cut);
   if (!price) throw rxError(ERR.FAILED_PRECONDITION, 'no price from the bookmaker');
+  if (plain) return price;
   var l = lmLoads(nk, [m.id]);
   return l.of[m.id] ? lmShade(price, l.of[m.id][market + '|' + pick] || 0, l.cap) : price;
 }

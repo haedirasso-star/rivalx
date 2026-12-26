@@ -22,7 +22,7 @@ for (const p of P) await rpc(p, 'pred_home');
 const set = async (b) => (await rpc(T, 'admin_limits_set', { sport: 'football', ...b })).sports.football;
 const view = async () => (await rpc(T, 'admin_limits')).sports.football;
 const pts = async (p) => (await rpc(p, 'pred_home')).points;
-await set({ exact: false, auto: false, budget: 100000000, cap: 1000000 });
+await set({ every: false, exact: false, auto: false, budget: 100000000, cap: 1000000 });
 
 const want = (n, market = '1x2', pick = 'Home') => ({ match: ids[n], market, pick });
 let q;

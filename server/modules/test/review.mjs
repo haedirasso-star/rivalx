@@ -19,7 +19,7 @@ for (const p of [A, B]) await rpc(p, 'pred_home');
 const set = async (b) => rpc(T, 'admin_limits_set', { sport: 'football', ...b });
 const view = async () => (await rpc(T, 'admin_limits')).sports.football;
 const bad = async (r, re) => { r = await r; assert.notStrictEqual(r.status, 200, 'accepted: ' + JSON.stringify(r.body)); assert.match(r.body.message, re); };
-await set({ exact: false, auto: false, budget: 100000000, cap: 1000000, review: 300 });
+await set({ every: false, exact: false, auto: false, budget: 100000000, cap: 1000000, review: 300 });
 await bad(call(A, 'admin_bets', {}), /only/);
 await bad(call(A, 'admin_limits_set', { sport: 'football', review: 0 }), /only/);
 await bad(call(T, 'admin_limits_set', { sport: 'football', review: -1 }), /whole/);
@@ -62,6 +62,23 @@ const after = await of(B, no), v2 = await view();
 assert.deepStrictEqual([after.status, after.why, (await rpc(B, 'pred_home')).points], ['back', 'refused', bp + 200]);
 assert.deepStrictEqual([bh.held - v2.held, bh.coupons.n - v2.coupons.n], [no.pays - 200, 1], 'its reserve is free');
 ok('the team accepts one or gives its points back, once, and the reserve follows');
+
+// the owner looks at every one, however small, and says why it is refused
+await bad(call(A, 'admin_limits_set', { sport: 'football', every: true }), /only/);
+assert.strictEqual((await rpc(T, 'admin_limits_set', { sport: 'football', every: true })).odds.every, true);
+const tiny = await one(B, 3, 10), pair = await combo(B, 3, 5, 10);
+assert.deepStrictEqual([tiny.status, pair.status], ['review', 'review']);
+const seen = (await rpc(T, 'admin_bets', { status: 'review' })).items, t1 = seen.find((i) => i.id === tiny.id), t2 = seen.find((i) => i.id === pair.id);
+assert.deepStrictEqual([t1.now, ...t2.legs.map((x) => x.now)], [t1.price, ...t2.legs.map((x) => x.price)], 'with the price of now beside it');
+assert((await rpc(T, 'admin_bets', { count: true })).waiting >= 2);
+await bad(call(T, 'admin_bet_decide', { u: bu, id: tiny.id, ok: false, note: 'x' }), /reason/);
+const p0 = (await rpc(B, 'pred_home')).points;
+await rpc(T, 'admin_bet_decide', { u: bu, id: tiny.id, ok: false, note: 'price' });
+const gone = await of(B, tiny);
+assert.deepStrictEqual([gone.status, gone.why, gone.note, (await rpc(B, 'pred_home')).points], ['back', 'refused', 'price', p0 + 10]);
+assert.strictEqual((await rpc(T, 'admin_bet_decide', { u: bu, id: pair.id, ok: true })).status, 'open');
+await rpc(T, 'admin_limits_set', { sport: 'football', every: false });
+ok('every prediction waits for the owner, with the price of now, and a refusal says why');
 
 // the live scores have it on before its time in the list
 assert.strictEqual((await rpc(A, 'pred_quote', pick(2))).open, true);

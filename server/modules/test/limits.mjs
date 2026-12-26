@@ -32,7 +32,7 @@ await bad(T, 'admin_limits_set', { sport: 'football', budget: -5 }, /whole/);
 await bad(T, 'admin_limits_set', { sport: 'race', budget: 500, cap: 50 }, /no budget/);
 await bad(T, 'admin_limits_set', { sport: 'chess', on: true }, /no such sport/);
 ok('only the staff see and change the limits');
-await set({ exact: false, auto: false }); // no bookmaker prices here, and the price stays the same (coupons.mjs tests it moving)
+await set({ every: false, exact: false, auto: false }); // no bookmaker prices here, and the price stays the same (coupons.mjs tests it moving)
 
 const runners = Array.from({ length: 8 }, (_, i) => ({ n: i + 1, h: 'H' + (i + 1), j: 'J', p: i + 2 }));
 const race = (await rpc(T, 'admin_race_save', { name: 'Limit One', ts: now() + 900, runners })).race.id;

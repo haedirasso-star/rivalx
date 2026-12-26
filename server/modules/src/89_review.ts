@@ -4,7 +4,42 @@
 //     reserve are held like any other, and the team accepts it or gives the points back,
 //   - what nobody looked at by the kick-off is given back: nothing is ever accepted after it.
 
-var RV = { WAIT: 'pred_reviews', FROM: 10000 };
+var RV = { WAIT: 'pred_reviews', FROM: 10000, NOTES: ['price', 'limit', 'match', 'other'] };
+
+// The accounts of the owner and the content team that may have the app on a phone: by the
+// verified email of their dashboard account.
+function rvTeam(ctx: nkruntime.Context, nk: nkruntime.Nakama): string[] {
+  var kept = nk.localcacheGet('rv_team', null);
+  if (kept) return JSON.parse(String(kept));
+  var mails: string[] = [ST_OWNER_EMAIL], out: string[] = [];
+  stAll(nk).forEach(function (s) {
+    var roles: string[] = s.roles || [];
+    if (!s.disabled && s.email && (rxIndexOf(roles, 'owner') !== -1 || rxIndexOf(roles, 'content') !== -1) && rxIndexOf(mails, s.email) === -1) mails.push(String(s.email).toLowerCase());
+  });
+  mails.slice(0, 10).forEach(function (m) {
+    nk.sqlQuery('SELECT id::text AS id FROM users WHERE lower(email) = $1 LIMIT 3', [m]).forEach(function (r) { if (axIsVerified(nk, String(r['id']))) out.push(String(r['id'])); });
+  });
+  nk.localcachePut('rv_team', JSON.stringify(out), 600);
+  return out;
+}
+// A message on the team's phones that one waits, at most one in half a minute. Never in the way
+// of the prediction, which is already written.
+function rvTell(ctx: nkruntime.Context, nk: nkruntime.Nakama, p: Prediction): void {
+  try {
+    if (nk.localcacheGet('rv_told', 0) || !nk.localcacheGet('rx_fcm_sa', '')) return;
+    nk.localcachePut('rv_told', 1, 30);
+    var what = p.legs ? 'قسيمة من ' + p.legs.length + ' مباريات' : p.h + ' × ' + p.a;
+    rvTeam(ctx, nk).forEach(function (id) { pushSend(nk, id, 'توقع جديد ينتظر قرارك', what + '، ' + p.points.toLocaleString('en-US') + ' نقطة بسعر ' + p.price, { kind: 'review' }); });
+  } catch (e) {}
+}
+// And to the player, once it is decided.
+function rvAnswer(nk: nkruntime.Nakama, userId: string, p: Prediction): void {
+  try {
+    var what = p.legs ? 'قسيمتك من ' + p.legs.length + ' مباريات' : p.h + ' × ' + p.a, why: { [k: string]: string } = { price: 'تغيّر السعر', limit: 'تجاوز الحد المسموح', match: 'خطأ في المباراة أو وقتها' };
+    if (p.status === 'open') pushSend(nk, userId, 'توقعك مقبول', what + '، بانتظار النتيجة', { kind: 'pred' });
+    else pushSend(nk, userId, 'رجعت نقاطك', what + ': ' + (why[p.note || ''] || (p.why === 'late' ? 'لم تُراجع قبل البداية' : 'لم تقبلها الإدارة')), { kind: 'pred' });
+  } catch (e) {}
+}
 
 // Takes a prediction that never counted out of the reserve: the writes for the same storageWrite.
 function rvRelease(nk: nkruntime.Nakama, p: Prediction): nkruntime.StorageWriteRequest[] {
@@ -37,7 +72,7 @@ function rvRelease(nk: nkruntime.Nakama, p: Prediction): nkruntime.StorageWriteR
 }
 
 // Accepts one or gives its points back, once, whoever asks and however often.
-function rvDecide(nk: nkruntime.Nakama, userId: string, id: string, ok: boolean, why: string): Prediction | null {
+function rvDecide(nk: nkruntime.Nakama, userId: string, id: string, ok: boolean, why: string, note?: string): Prediction | null {
   for (var go = 0; go < 6; go++) {
     var r = nk.storageRead([{ collection: PR.LIST, key: id, userId: userId }]);
     if (!r.length) return null;
@@ -49,6 +84,7 @@ function rvDecide(nk: nkruntime.Nakama, userId: string, id: string, ok: boolean,
       var pts = prPoints(nk, userId);
       p.status = 'back';
       p.why = ok ? 'late' : why;
+      if (note && !ok) p.note = note;
       writes = rvRelease(nk, p).concat([prPointsWrite(userId, pts.points + p.points, pts.day, pts.version)]);
     }
     writes.push({ collection: PR.LIST, key: id, userId: userId, value: p as any, version: r[0].version, permissionRead: 1, permissionWrite: 0 });
@@ -94,6 +130,8 @@ function rpcAdminBets(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
   var q = rxParse(payload), status = String(q.status || ''), type = String(q.type || ''), before = Number(q.before) || 9e15, items: any[] = [];
   if (rxIndexOf(['', 'review', 'open', 'won', 'lost', 'back', 'wait'], status) === -1 || rxIndexOf(['', 'single', 'combo', 'race'], type) === -1) throw rxError(ERR.INVALID, 'no such filter');
   rvSweep(nk);
+  var waiting = function (): number { return Number(nk.sqlQuery("SELECT COUNT(*) AS n FROM storage WHERE collection = '" + RV.WAIT + "' AND user_id = $1", [RX.SYSTEM_USER])[0]['n']) || 0; };
+  if (q.count === true) return JSON.stringify({ waiting: waiting() });
   if (type !== 'race') {
     var rows = nk.sqlQuery(
       "SELECT s.key AS id, s.user_id::text AS u, u.username AS name, s.value::text AS v FROM storage s JOIN users u ON u.id = s.user_id WHERE s.collection = '" + PR.LIST + "'" +
@@ -103,7 +141,7 @@ function rpcAdminBets(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
     );
     for (var i = 0; i < rows.length; i++) {
       var p = JSON.parse(String(rows[i]['v'])) as Prediction;
-      items.push({ id: rows[i]['id'], u: rows[i]['u'], name: rows[i]['name'], type: p.legs ? 'combo' : 'single', status: p.status, why: p.why || '', h: p.h, a: p.a, market: p.market, pick: p.pick, legs: p.legs || null, points: p.points, price: p.price, pays: p.pays, ts: p.ts, at: p.at, score: p.score || '' });
+      items.push({ id: rows[i]['id'], u: rows[i]['u'], name: rows[i]['name'], type: p.legs ? 'combo' : 'single', match: p.match, status: p.status, why: p.why || '', note: p.note || '', h: p.h, a: p.a, market: p.market, pick: p.pick, legs: p.legs || null, points: p.points, price: p.price, pays: p.pays, ts: p.ts, at: p.at, score: p.score || '' });
     }
   }
   if (type === 'race' || type === '') {
@@ -115,17 +153,43 @@ function rpcAdminBets(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkru
     });
   }
   items.sort(function (x, y) { return y.at - x.at; });
-  var n = nk.sqlQuery("SELECT COUNT(*) AS n FROM storage WHERE collection = '" + RV.WAIT + "' AND user_id = $1", [RX.SYSTEM_USER]);
-  return JSON.stringify({ items: items.slice(0, 60), more: items.length >= 60, waiting: Number(n[0]['n']) || 0, review: lmSettings(nk).review });
+  items = items.slice(0, 60);
+  rvPricesNow(ctx, nk, items);
+  return JSON.stringify({ items: items, more: items.length >= 60, waiting: waiting(), review: lmSettings(nk).review });
 }
 
-// {u, id, ok}: accepts one in review, or gives its points back. Only before the kick-off.
+// What each choice still in review would be sold for now, so the team sees a price that moved.
+// 0: closed or without a price.
+function rvPricesNow(ctx: nkruntime.Context, nk: nkruntime.Nakama, items: any[]): void {
+  var list: any[] | null = null, seen: { [k: string]: number } = {}, left = 30;
+  var now = function (match: string, market: string, pick: string): number {
+    var key = match + '|' + market + '|' + pick;
+    if (key in seen) return seen[key];
+    seen[key] = 0;
+    try {
+      if (!list) list = prMatches(ctx, nk);
+      var m = list.filter(function (x) { return x.id === match; })[0];
+      if (m && !prStarted(ctx, nk, m)) seen[key] = prPriceNow(ctx, nk, m, market, pick, true);
+    } catch (e) {}
+    return seen[key];
+  };
+  for (var i = 0; i < items.length && left > 0; i++) {
+    if (items[i].status !== 'review') continue;
+    left--;
+    if (items[i].legs) items[i].legs.forEach(function (l: any) { l.now = now(l.match, l.market, l.pick); });
+    else items[i].now = now(items[i].match, items[i].market, items[i].pick);
+  }
+}
+
+// {u, id, ok, note}: accepts one in review, or gives its points back. Only before the kick-off.
 function rpcAdminBetDecide(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   rxRequireRole(ctx, nk, 'content');
   var q = rxParse(payload), u = String(q.u || ''), id = String(q.id || '');
   if (!/^[0-9a-f-]{36}$/.test(u) || !/^[0-9a-f-]{36}$/.test(id) || typeof q.ok !== 'boolean') throw rxError(ERR.INVALID, 'which one?');
-  var p = rvDecide(nk, u, id, q.ok, 'refused');
+  if (q.note !== undefined && rxIndexOf(RV.NOTES, String(q.note)) === -1) throw rxError(ERR.INVALID, 'no such reason');
+  var p = rvDecide(nk, u, id, q.ok, 'refused', q.note ? String(q.note) : '');
   if (!p) throw rxError(ERR.FAILED_PRECONDITION, 'it was already decided');
-  adAudit(nk, ctx, 'limits', { userId: u, username: rxUsername(nk, u), note: 'prediction ' + id.substr(0, 8) + ': ' + (p.status === 'open' ? 'accepted' : 'points returned') });
-  return JSON.stringify({ status: p.status, why: p.why || '' });
+  adAudit(nk, ctx, 'limits', { userId: u, username: rxUsername(nk, u), note: 'prediction ' + id.substr(0, 8) + ': ' + (p.status === 'open' ? 'accepted' : 'points returned' + (p.note ? ' (' + p.note + ')' : '')) });
+  rvAnswer(nk, u, p);
+  return JSON.stringify({ status: p.status, why: p.why || '', note: p.note || '' });
 }

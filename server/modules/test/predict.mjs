@@ -45,7 +45,7 @@ const A = await player(`pa_${tag}@rivalx.test`, 'pa_' + tag);
 await fund(T, A, 777);
 const fail = async (body, re) => { const r = await call(A, 'pred_place', body); assert.notStrictEqual(r.status, 200); assert.match(r.body.message, re); };
 
-await rpc(T, 'admin_limits_set', { sport: 'football', exact: false, cut: 0 });
+await rpc(T, 'admin_limits_set', { sport: 'football', every: false, exact: false, cut: 0 });
 let home = await rpc(A, 'pred_home');
 assert.deepStrictEqual([home.points, home.gave, home.items.length], [1000, 1000, 0]);
 home = await rpc(A, 'pred_home');

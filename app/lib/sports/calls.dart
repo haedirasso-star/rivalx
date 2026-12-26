@@ -763,7 +763,7 @@ class SlipScreen extends StatelessWidget {
             if (st == 'won') line('sl_got', fig(fmtIqd(pays), c: RxColors.win)) else if (st == 'back') line('sl_returned', fig(fmtIqd(call && points == 0 ? asked : points))) else if (st != 'lost' && pays > 0) line('sl_could', fig(fmtIqd(pays))),
             if (rivals.isNotEmpty) line('sl_rival', ConstrainedBox(constraints: const BoxConstraints(maxWidth: 200), child: Text(rivals.join('، '), maxLines: 1, overflow: TextOverflow.ellipsis, style: _b(15.5, weight: FontWeight.w700)))),
             line('sl_state', Text(s.t('sl_h_$st'), style: _b(16.5, color: color, weight: FontWeight.w800))),
-            if (st == 'review' || '${slip['why'] ?? ''}'.isNotEmpty) Text(s.t(st == 'review' ? 'sl_why_review' : 'sl_why_${slip['why']}'), style: _b(13.5, color: _muted)),
+            if (st == 'review' || '${slip['why'] ?? ''}'.isNotEmpty) Text(s.t(st == 'review' ? 'sl_why_review' : const ['price', 'limit', 'match'].contains(slip['note']) ? 'sl_note_${slip['note']}' : 'sl_why_${slip['why']}'), style: _b(13.5, color: _muted)),
           ]),
         ),
         Expanded(

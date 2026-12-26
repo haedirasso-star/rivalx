@@ -67,6 +67,10 @@ jobs:
           for q in [q for q in r['races'] if q['ts'] <= time.time()][-6:]: print('past', q['id'], q['name'], q['st'], q['order'])
           for q in [q for q in r['races'] if q['ts'] > time.time()]: print('race', q['id'], time.strftime('%H:%M', time.gmtime(q['ts'])), q['name'], '|', q['px'] or 'no PMU price', '|', [(h['n'], h['win'], 'out' if h['out'] else '') for h in q['runners']][:5])
           s, r = req('/v2/rpc/push_register?unwrap', {'token': 'smoke-test-token-that-reaches-nobody'}, bearer); print('phone notifications', s, r)
+          # the account made for this check goes away with it
+          x = urllib.request.Request(url + '/v2/account', headers={'Authorization': bearer}, method='DELETE')
+          try: print('check account removed', urllib.request.urlopen(x, timeout=30).status)
+          except urllib.error.HTTPError as e: print('check account stays', e.code)
           print('ALL GOOD')
           PY
       - name: Can a browser get notifications from this Firebase project?

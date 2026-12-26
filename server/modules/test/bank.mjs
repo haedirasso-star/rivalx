@@ -77,6 +77,12 @@ await balanced('after streamer gifts');
 ok('a streamer gives 150 UT from their own balance (once, even if sent twice); cannot give more than they hold');
 
 console.log('Control panel');
+const plain = await rpc(O, 'admin_user_search', {});
+assert(plain.users.every((u) => u.email && !u.email.endsWith('@rivalx.test')), 'the plain list: only people with an account');
+const tests = await rpc(O, 'admin_user_search', { kind: 'test' });
+assert(tests.users.length > 0 && tests.users.every((u) => u.email.endsWith('@rivalx.test')) && tests.counts.test >= tests.users.length);
+assert((await rpc(O, 'admin_user_search', { kind: 'guest' })).users.every((u) => u.username.startsWith('guest_')));
+assert.notStrictEqual((await call(O, 'admin_user_search', { kind: "x' or 1=1" })).status, 200);
 const found = await rpc(O, 'admin_user_search', { query: 'bp_' + tag });
 assert.strictEqual(found.users.length, 1);
 assert.strictEqual(found.users[0].email, `bp_${tag}@rivalx.test`);
@@ -101,7 +107,7 @@ ok('search challenges by player; referees see both reports');
 
 const ov = await rpc(O, 'admin_overview');
 assert.strictEqual(ov.bank.balanced, true);
-assert(ov.users.total >= 3 && ov.challenges.resolved >= 1 && ov.recent.length > 0);
+assert(ov.users.total >= 0 && ov.challenges.resolved >= 1 && ov.recent.length > 0);
 ok('overview: bank totals, users, challenges by status, recent actions');
 
 console.log('Content');

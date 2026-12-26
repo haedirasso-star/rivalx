@@ -58,11 +58,20 @@ function rpcAdminMe(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   });
 }
 
+// Who is in the users table: a person who signed up (with email or Google), a visitor who only
+// opened the app, or an account our own checks made.
+var AD_KIND: { [k: string]: string } = {
+  real: "email IS NOT NULL AND email <> '' AND email NOT LIKE '%@rivalx.test'",
+  guest: "(email IS NULL OR email = '') AND username LIKE 'guest\\_%'",
+  test: "email LIKE '%@rivalx.test'",
+  all: 'TRUE',
+};
+
 function rpcAdminOverview(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   adStaff(ctx, nk);
   var bank = bankStatus(nk);
   var users = nk.sqlQuery(
-    "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE create_time > now() - interval '1 day') AS today, COUNT(*) FILTER (WHERE disable_time > '1970-01-02') AS banned FROM users WHERE id <> $1 AND (custom_id IS NULL OR custom_id NOT LIKE 'staff:%')",
+    "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE create_time > now() - interval '1 day') AS today, COUNT(*) FILTER (WHERE disable_time > '1970-01-02') AS banned FROM users WHERE id <> $1 AND (custom_id IS NULL OR custom_id NOT LIKE 'staff:%') AND " + AD_KIND['real'],
     [RX.SYSTEM_USER]
   )[0];
   var counts: { [k: string]: number } = { open: 0, live: 0, disputed: 0, resolved: 0, cancelled: 0, void: 0 };
@@ -126,10 +135,13 @@ function rpcAdminUserSearch(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   var me = adStaff(ctx, nk);
   var req = rxParse(payload);
   var q = String(req.query || '').replace(/^\s+|\s+$/g, '');
+  // a search looks everywhere; the plain list shows the people who have an account
+  var kind = String(req.kind || (q ? 'all' : 'real'));
+  if (rxIndexOf(['real', 'guest', 'test', 'all'], kind) === -1) throw rxError(ERR.INVALID, 'no such filter');
   var like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%'; // match _ and % literally
   var rows = nk.sqlQuery(
     "SELECT id, username, email, COALESCE((wallet::jsonb->>'" + RX.CURRENCY + "')::bigint,0) AS coins, disable_time > '1970-01-02' AS banned, create_time " +
-      'FROM users WHERE id <> $1 AND (custom_id IS NULL OR custom_id NOT LIKE \'staff:%\') AND ($2 = \'\' OR username ILIKE $3 OR email ILIKE $3 OR id::text = $2) ORDER BY create_time DESC LIMIT 30',
+      'FROM users WHERE id <> $1 AND (custom_id IS NULL OR custom_id NOT LIKE \'staff:%\') AND ' + AD_KIND[kind] + ' AND ($2 = \'\' OR username ILIKE $3 OR email ILIKE $3 OR id::text = $2) ORDER BY create_time DESC LIMIT 60',
     [RX.SYSTEM_USER, q, like]
   );
   var out: any[] = [];
@@ -141,10 +153,15 @@ function rpcAdminUserSearch(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
       email: showEmail ? rows[i]['email'] : '',
       coins: Number(rows[i]['coins']),
       banned: rows[i]['banned'] === true,
+      verified: !!rows[i]['email'] && axIsVerified(nk, String(rows[i]['id'])),
       createdAt: rows[i]['create_time'],
     });
   }
-  return JSON.stringify({ users: out });
+  var n = nk.sqlQuery(
+    'SELECT COUNT(*) FILTER (WHERE ' + AD_KIND['real'] + ') AS a, COUNT(*) FILTER (WHERE ' + AD_KIND['guest'] + ') AS b, COUNT(*) FILTER (WHERE ' + AD_KIND['test'] + ") AS c FROM users WHERE id <> $1 AND (custom_id IS NULL OR custom_id NOT LIKE 'staff:%')",
+    [RX.SYSTEM_USER]
+  )[0];
+  return JSON.stringify({ users: out, counts: { real: Number(n['a']), guest: Number(n['b']), test: Number(n['c']) } });
 }
 
 function rpcAdminUserGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {

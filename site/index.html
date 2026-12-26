@@ -404,13 +404,18 @@ function auditTable(entries) {
 RENDER.users = async () => {
   $('#main').innerHTML = `
     <h1>المستخدمون</h1><p class="sub">ابحث بالاسم أو البريد أو المعرّف (ID). اضغط على أي مستخدم لفتح صفحته.</p>
+    <div class="row" id="uk" style="gap:8px;margin-bottom:12px"></div>
     <div class="row"><input id="uq" class="ltr" style="flex:1;max-width:460px" placeholder="username / email / ID"><button class="btn" id="ugo">بحث</button></div>
     <div id="ures" style="margin-top:16px"></div>`;
+  let kind = 'real';
+  const KINDS = { real: 'حسابات حقيقية', guest: 'زوار بدون حساب', test: 'حسابات الفحص' };
   const run = async () => {
-    const r = await call('admin_user_search', { query: $('#uq').value.trim() });
-    $('#ures').innerHTML = !r.users.length ? '<div class="card empty">لا نتائج</div>' : `<div class="tbl"><table><thead><tr><th>المستخدم</th><th>البريد</th><th>الرصيد</th><th>الحالة</th><th>التسجيل</th></tr></thead><tbody>
-      ${r.users.map((u) => `<tr class="click" data-id="${esc(u.userId)}"><td class="ltr"><b>${esc(u.username)}</b></td><td class="ltr muted">${esc(u.email || '')}</td>
-        <td class="num">${coin(u.coins)}</td><td>${u.banned ? '<span class="badge bad">محظور</span>' : '<span class="badge ok">نشط</span>'}</td><td class="mono ltr muted">${when(u.createdAt)}</td></tr>`).join('')}
+    const q = $('#uq').value.trim(), r = await call('admin_user_search', { query: q, kind: q ? 'all' : kind });
+    $('#uk').innerHTML = Object.entries(KINDS).map(([k, v]) => `<button class="btn ${!q && k === kind ? '' : 'ghost'}" data-uk="${k}">${v}${r.counts ? ` <b class="ltr">${fmt(r.counts[k])}</b>` : ''}</button>`).join('');
+    $('#uk').querySelectorAll('[data-uk]').forEach((b) => (b.onclick = () => { kind = b.dataset.uk; $('#uq').value = ''; run(); }));
+    $('#ures').innerHTML = !r.users.length ? '<div class="card empty">لا نتائج</div>' : `<div class="tbl"><table style="min-width:0"><thead><tr><th>المستخدم</th><th>الرصيد</th><th>التسجيل</th></tr></thead><tbody>
+      ${r.users.map((u) => `<tr class="click" data-id="${esc(u.userId)}"><td style="overflow-wrap:anywhere"><b><bdi>${esc(u.username)}</bdi></b>${u.email ? `<div class="muted" style="font-size:13px"><bdi>${esc(u.email)}</bdi></div>` : ''}${u.banned ? '<span class="badge bad">محظور</span>' : ''}${u.email && u.verified === false ? '<span class="badge gold">البريد غير مؤكد</span>' : ''}</td>
+        <td class="num" style="white-space:nowrap">${coin(u.coins)}</td><td class="mono ltr muted" style="font-size:13px">${when(u.createdAt)}</td></tr>`).join('')}
       </tbody></table></div>`;
     $('#ures').onclick = (e) => { const tr = e.target.closest('tr.click'); if (tr) userDrawer(tr.dataset.id); };
   };
@@ -1746,7 +1751,7 @@ const DEMO = (() => {
     bank_status: () => recount(),
     bank_integrity: () => ({ ok: true, bank: recount(), accountsChecked: users.length + team.length + 1, badWallets: [], chain: { entries: audit.length, legacy: 0, intact: true, broken: null }, ms: 38 }),
     bank_mint: (b) => { bank.supply += b.amount; log({ kind: 'mint', amount: b.amount, note: b.note }); return {}; },
-    admin_user_search: (b) => { const q = (b.query || '').toLowerCase(); return { users: users.filter((u) => !q || u.username.includes(q) || u.email.includes(q) || u.userId.includes(q)) }; },
+    admin_user_search: (b) => { const q = (b.query || '').toLowerCase(); return { users: users.filter((u) => !q || u.username.includes(q) || u.email.includes(q) || u.userId.includes(q)), counts: { real: users.length, guest: 0, test: 0 } }; },
     admin_user_get: (b) => {
       const u = find(b.query) || fail('no account');
       const mine = challenges.filter((c) => c.creator.userId === u.userId || (c.opponent && c.opponent.userId === u.userId));

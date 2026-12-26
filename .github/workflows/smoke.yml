@@ -55,6 +55,12 @@ jobs:
           if up:
               s, r = req('/v2/rpc/pred_quote?unwrap', {'match': str(up[0]['id']), 'market': '1x2', 'pick': 'Home'}, bearer); print('real match price', s, r); assert s == 200 and r['price'] > 1, r
           s, r = req('/v2/rpc/odds_live?unwrap', {}, bearer); print('real prices', s, 'on' if r.get('on') else 'no key yet', len(r.get('items', {})), 'matches'); assert s == 200, r
+          names = {str(m['id']): m for m in ms}
+          print('AGE', round(time.time() - r['at']/1000), 'exact', r.get('exact'))
+          for k, v in r['items'].items():
+              m = names.get(k, {}); print('PX', m.get('ts'), m.get('lg'), (m.get('h') or {}).get('e') or (m.get('h') or {}).get('n'), '-', (m.get('a') or {}).get('e') or (m.get('a') or {}).get('n'), json.dumps(v['x']))
+          for m in ms:
+              if str(m['id']) not in r['items']: print('NOPX', m['st'], m.get('lg'), m['h'].get('e') or m['h'].get('n'), '-', m['a'].get('e') or m['a'].get('n'))
           s, r = req('/v2/rpc/challenge_quick?unwrap', {'game': 'tawla', 'mode': 'single', 'stake': 0}, bearer); print('free tawla search', s, str(r)[:160])
           if s == 200 and r.get('challenge'): req('/v2/rpc/challenge_cancel?unwrap', {'id': r['challenge']['id']}, bearer)
           s, g = req('/v2/account/authenticate/google?create=true', {'token': 'x.y.z'}, basic); print('google guard', s, g.get('message')); assert s != 200

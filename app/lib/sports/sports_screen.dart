@@ -41,7 +41,7 @@ TextStyle _m(double size, {Color? color, FontWeight weight = FontWeight.w700}) =
 /// Whose prices these are, and how fresh.
 String _priceNote(Strings s, bool real) {
   final at = LiveOdds.instance.at;
-  return real && at != null ? '${s.t('odds_real')} ${_hhmm(at)}. ${s.t('odds_note')}' : s.t('odds_note');
+  return real && at != null ? '${s.t(LiveOdds.instance.exact ? 'odds_exact' : 'odds_real')} ${_hhmm(at)}. ${s.t('odds_note')}' : s.t('odds_note');
 }
 
 class _Card extends StatelessWidget {

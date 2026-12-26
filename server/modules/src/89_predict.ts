@@ -143,6 +143,8 @@ function prPriceNow(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any, market
   if (!/^[a-z0-9_]{2,20}$/.test(market) || pick.length > 40 || (({} as any)[market]) !== undefined || (({} as any)[pick]) !== undefined) throw rxError(ERR.INVALID, 'no such pick');
   var price = prPriceBase(ctx, nk, m, market, pick);
   if (typeof price !== 'number' || !isFinite(price) || price <= 1) throw rxError(ERR.INVALID, 'no such pick');
+  if (roOn(ctx) && roLeagueOf(ctx, nk, m)) price = lmCut(price, lmSettings(nk).cut);
+  if (!price) throw rxError(ERR.FAILED_PRECONDITION, 'no price from the bookmaker');
   var l = lmLoads(nk, [m.id]);
   return l.of[m.id] ? lmShade(price, l.of[m.id][market + '|' + pick] || 0, l.cap) : price;
 }

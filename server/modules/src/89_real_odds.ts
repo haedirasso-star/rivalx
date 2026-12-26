@@ -355,13 +355,22 @@ function roRich(nk: nkruntime.Nakama): boolean {
   return roQuota(r.length ? r[0].value : null).left >= RO.RICH;
 }
 
-// The shown prices go down where many went, exactly as the ones that are taken.
+// Is this match sold at the bookmaker's prices (and not at the app's own)?
+function roLeagueOf(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any): boolean {
+  return roExactOn(ctx, nk) || !!roMatch(ctx, nk, m, roLeagues(prMatches(ctx, nk)).length);
+}
+
+// The shown prices are cut like the ones that are taken, and go down where many went, exactly as the ones that are taken.
 function roShadeAll(nk: nkruntime.Nakama, list: { id: string; s: number[]; x: { [market: string]: { [pick: string]: number } } }[], fitted: boolean): void {
-  var l = lmLoads(nk, list.map(function (i) { return i.id; }));
+  var l = lmLoads(nk, list.map(function (i) { return i.id; })), less = lmSettings(nk).cut;
   list.forEach(function (it) {
+    for (var mk in it.x) for (var pk in it.x[mk]) {
+      it.x[mk][pk] = lmCut(it.x[mk][pk], less);
+      if (!it.x[mk][pk]) delete it.x[mk][pk];
+    }
     for (var key in l.of[it.id] || {}) {
       var cut = key.indexOf('|'), market = key.substr(0, cut), pick = key.substr(cut + 1);
-      var was = (it.x[market] && it.x[market][pick]) || (fitted ? omPrice(omChance(market, pick, it.s[0], it.s[1])) : 0);
+      var was = (it.x[market] && it.x[market][pick]) || (fitted ? lmCut(omPrice(omChance(market, pick, it.s[0], it.s[1])), less) : 0);
       if (!was || lmShade(was, l.of[it.id][key], l.cap) === was) continue;
       it.x[market] = it.x[market] || {};
       it.x[market][pick] = lmShade(was, l.of[it.id][key], l.cap);
@@ -410,5 +419,5 @@ function rpcOddsLive(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrun
   var exact = roExactOn(ctx, nk), shown: { id: string; s: number[]; x: any }[] = [];
   for (var id in items) shown.push({ id: id, s: items[id].s, x: items[id].x });
   if (shown.length) roShadeAll(nk, shown, !exact);
-  return JSON.stringify({ on: roOn(ctx), exact: exact, at: at, items: items });
+  return JSON.stringify({ on: roOn(ctx), exact: exact, cut: lmSettings(nk).cut, at: at, items: items });
 }

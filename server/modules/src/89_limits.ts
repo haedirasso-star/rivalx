@@ -7,7 +7,7 @@
 // real one when the match is over. The horse races need no budget: there the players take each
 // other's calls in the arena (89_calls) and the house has no side.
 
-var LM = { SET: 'limits', BOOK: 'limit_books', SPORTS: ['football', 'race'], BUDGET: 1000000, CAP: 100000, MOST: 1000000000 };
+var LM = { CUT: 3, SET: 'limits', BOOK: 'limit_books', SPORTS: ['football', 'race'], BUDGET: 1000000, CAP: 100000, MOST: 1000000000 };
 
 interface LmSet { on: boolean; budget: number; cap: number }
 interface LmHeld { w: number; ts: number; name: string; n: number; put: number } // worst cost, start, name, predictions, points put
@@ -17,14 +17,14 @@ interface LmState { held: { [ev: string]: LmHeld }; net: number; cw: number; cn:
 interface LmPos { s: number; p: number } // points put, points paid when right
 interface LmBook { [marketPick: string]: LmPos }
 
-function lmSettings(nk: nkruntime.Nakama): { all: { [sport: string]: LmSet }; exact: boolean; auto: boolean; review: number; version: string } {
+function lmSettings(nk: nkruntime.Nakama): { all: { [sport: string]: LmSet }; exact: boolean; auto: boolean; review: number; cut: number; version: string } {
   var r = nk.storageRead([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER }]);
   var v: any = r.length ? r[0].value : {}, all: { [sport: string]: LmSet } = {};
   for (var i = 0; i < LM.SPORTS.length; i++) {
     var x = v[LM.SPORTS[i]] || {};
     all[LM.SPORTS[i]] = { on: x.on !== false, budget: x.budget >= 0 ? Number(x.budget) : LM.BUDGET, cap: x.cap >= 0 ? Number(x.cap) : LM.CAP };
   }
-  return { all: all, exact: v.exact !== false, auto: v.auto !== false, review: v.review >= 0 ? Number(v.review) : RV.FROM, version: r.length ? r[0].version : '*' };
+  return { all: all, exact: v.exact !== false, auto: v.auto !== false, review: v.review >= 0 ? Number(v.review) : RV.FROM, cut: v.cut >= 0 ? Number(v.cut) : LM.CUT, version: r.length ? r[0].version : '*' };
 }
 function lmState(nk: nkruntime.Nakama, sport: string): { st: LmState; version: string } {
   var r = nk.storageRead([{ collection: LM.SET, key: 'state_' + sport, userId: RX.SYSTEM_USER }]);
@@ -209,7 +209,7 @@ function lmView(ctx: nkruntime.Context, nk: nkruntime.Nakama): string {
   }
   out['race'] = { on: all['race'].on, waiting: waiting, matched: matched };
   var left = nk.storageRead([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER }]);
-  var odds = { on: roOn(ctx), exact: lmSettings(nk).exact, auto: lmSettings(nk).auto, review: lmSettings(nk).review, left: left.length ? Number(left[0].value['left']) : null, at: left.length ? Number(left[0].value['at']) : 0 };
+  var odds = { on: roOn(ctx), exact: lmSettings(nk).exact, auto: lmSettings(nk).auto, review: lmSettings(nk).review, cut: lmSettings(nk).cut, left: left.length ? Number(left[0].value['left']) : null, at: left.length ? Number(left[0].value['at']) : 0 };
   return JSON.stringify({ sports: out, odds: odds, canEdit: rxHasRole(ctx, nk, String(ctx.userId), 'owner') });
 }
 
@@ -227,9 +227,10 @@ function rpcAdminLimitsSet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   if (q.exact !== undefined && (typeof q.exact !== 'boolean' || sport !== 'football')) throw rxError(ERR.INVALID, 'exact is true or false, for football');
   if (q.auto !== undefined && (typeof q.auto !== 'boolean' || sport !== 'football')) throw rxError(ERR.INVALID, 'auto is true or false, for football');
   if (q.review !== undefined && (sport !== 'football' || typeof q.review !== 'number' || q.review < 0 || q.review > LM.MOST || q.review !== Math.floor(q.review))) throw rxError(ERR.INVALID, 'a whole number of points');
+  if (q.cut !== undefined && (sport !== 'football' || typeof q.cut !== 'number' || !(q.cut >= 0 && q.cut <= 15) || Math.abs(q.cut * 10 - Math.round(q.cut * 10)) > 1e-6)) throw rxError(ERR.INVALID, 'the cut is 0 to 15 percent');
   var money = q.budget !== undefined || q.cap !== undefined;
   if ((money || q.reset) && sport === 'race') throw rxError(ERR.INVALID, 'the races have no budget');
-  if (money || q.reset || q.exact !== undefined || q.auto !== undefined || q.review !== undefined) rxRequireRole(ctx, nk, 'owner');
+  if (money || q.reset || q.exact !== undefined || q.auto !== undefined || q.review !== undefined || q.cut !== undefined) rxRequireRole(ctx, nk, 'owner');
   var cur = lmSettings(nk), s = cur.all[sport], notes: string[] = [];
   if (q.on !== undefined) {
     if (typeof q.on !== 'boolean') throw rxError(ERR.INVALID, 'on is true or false');
@@ -241,6 +242,8 @@ function rpcAdminLimitsSet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   if (q.auto !== undefined) notes.push(auto ? 'prices go down where many go' : 'prices stay');
   var review = q.review === undefined ? cur.review : q.review;
   if (q.review !== undefined) notes.push(review ? 'review from ' + review : 'no review');
+  var cut = q.cut === undefined ? cur.cut : q.cut;
+  if (q.cut !== undefined) notes.push('prices ' + cut + '% under the bookmaker');
   if (q.exact !== undefined) notes.push(exact ? 'bookmaker prices only' : 'own prices too');
   if (money) {
     var budget = q.budget === undefined ? s.budget : q.budget, cap = q.cap === undefined ? s.cap : q.cap;
@@ -252,7 +255,7 @@ function rpcAdminLimitsSet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
     notes.push('budget ' + budget + ', cap ' + cap);
   }
   try {
-    if (q.on !== undefined || money || q.exact !== undefined || q.auto !== undefined || q.review !== undefined) nk.storageWrite([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER, value: { football: cur.all['football'], race: cur.all['race'], exact: exact, auto: auto, review: review }, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
+    if (q.on !== undefined || money || q.exact !== undefined || q.auto !== undefined || q.review !== undefined || q.cut !== undefined) nk.storageWrite([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER, value: { football: cur.all['football'], race: cur.all['race'], exact: exact, auto: auto, review: review, cut: cut }, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
     if (q.reset) {
       var st = lmState(nk, sport);
       notes.push('results reset from ' + st.st.net);

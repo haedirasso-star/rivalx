@@ -45,7 +45,7 @@ const A = await player(`pa_${tag}@rivalx.test`, 'pa_' + tag);
 await fund(T, A, 777);
 const fail = async (body, re) => { const r = await call(A, 'pred_place', body); assert.notStrictEqual(r.status, 200); assert.match(r.body.message, re); };
 
-await rpc(T, 'admin_limits_set', { sport: 'football', exact: false });
+await rpc(T, 'admin_limits_set', { sport: 'football', exact: false, cut: 0 });
 let home = await rpc(A, 'pred_home');
 assert.deepStrictEqual([home.points, home.gave, home.items.length], [1000, 1000, 0]);
 home = await rpc(A, 'pred_home');
@@ -131,6 +131,22 @@ down = false;
 await new Promise((r) => setTimeout(r, 21000));
 assert.strictEqual((await q('Away', '1x2', '9004')).price, 1.62);
 ok('when the prices stop, nothing is accepted on an old one, and it opens again by itself');
+
+// the owner sells under the bookmaker: shown, quoted and taken alike, never at its price
+for (const cut of [-1, 16, '3', 2.55]) assert.notStrictEqual((await call(T, 'admin_limits_set', { sport: 'football', cut })).status, 200, String(cut));
+assert.notStrictEqual((await call(A, 'admin_limits_set', { sport: 'football', cut: 0 })).status, 200);
+await rpc(T, 'admin_limits_set', { sport: 'football', cut: 3 });
+const cu = await rpc(A, 'odds_live');
+assert.deepStrictEqual([cu.cut, cu.items['9004'].x['1x2']], [3, { Home: 5.78, Draw: 4.58, Away: 1.57 }]);
+const cm = (await rpc(A, 'odds_match', { match: '9004' })).x;
+assert.deepStrictEqual(cm['1x2'], cu.items['9004'].x['1x2']);
+for (const k in cm) for (const p in cm[k]) assert.strictEqual((await q(p, k, '9004')).price, cm[k][p], k + ' ' + p);
+const over = await rpc(A, 'pred_place', { match: '9004', market: '1x2', pick: 'Away', points: 10, price: 1.62 });
+assert.deepStrictEqual([over.changed, over.price], [true, 1.57], 'the bookmaker\'s own price is not sold');
+await rpc(T, 'admin_limits_set', { sport: 'football', exact: false });
+assert((await q('Yes', 'btts', '9004')).price > 1, 'a market worked out here is lowered too');
+await rpc(T, 'admin_limits_set', { sport: 'football', exact: true });
+ok('every price is under the bookmaker\'s, by the cut the owner chose');
 
 assert.strictEqual((await rpc(A, 'profile_get')).coins, 777, 'not one dinar moved');
 assert((await rpc(T, 'bank_status')).balanced);

@@ -89,7 +89,10 @@ class MatchOdds {
     if (real != null) {
       return MatchOdds._([
         for (final k in buildMarkets(real.$1, real.$2))
-          Market(k.id, k.group, k.cols, [for (final p in k.picks) Pick(p.ar, p.en, p.chance, LiveOdds.instance.price(m.id, k.id, p.en))]),
+          Market(k.id, k.group, k.cols, [
+            for (final p in k.picks)
+              if (LiveOdds.instance.price(m.id, k.id, p.en) ?? LiveOdds.instance.under(double.parse(p.text)) case final v when v > 1) Pick(p.ar, p.en, p.chance, v),
+          ]),
       ]);
     }
     final (lh, la) = strength(m, std);

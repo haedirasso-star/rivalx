@@ -228,6 +228,15 @@ function lmLoads(nk: nkruntime.Nakama, ids: string[]): { cap: number; of: { [mat
   });
   return out;
 }
+// Every price of the bookmaker is sold lower here, by this many percent, cut to two digits and
+// never rounded up: 2.17 becomes 2.1. Always under it, whatever the size; 0 when nothing under
+// it is left to pay (then the choice is closed).
+function lmCut(price: number, cut: number): number {
+  if (!(cut > 0) || !(price > 1)) return price;
+  var v = Math.min(Math.floor(price * (100 - cut) + 1e-6) / 100, Math.ceil(price * 100 - 1e-6) / 100 - 0.01);
+  v = Math.round(Math.max(1.01, v) * 100) / 100;
+  return v < price ? v : 0;
+}
 // Untouched until a choice holds 30% of the cap; then down step by step, 10% at the most.
 function lmShade(price: number, load: number, cap: number): number {
   if (!(price > 1) || !(cap > 0) || !(load > cap * 0.3)) return price;

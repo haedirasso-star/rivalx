@@ -611,6 +611,16 @@ test('a price goes down only where many went, never up, and never under 1.01', (
   assert.strictEqual(last, 1.998);
   assert.strictEqual(S.lmShade(1.05, 1000, 1000), 1.01);
 });
+test('every price is under the bookmaker, by the cut the owner chose', () => {
+  assert.strictEqual(S.lmCut(2.17, 3), 2.1);
+  assert.deepStrictEqual([2.18, 3.65, 3.54, 1.86].map((v) => S.lmCut(v, 3)), [2.11, 3.54, 3.43, 1.8]);
+  assert.strictEqual(S.lmCut(2.17, 0), 2.17);
+  assert.strictEqual(S.lmCut(1.01, 3), 0);
+  for (const cut of [0.1, 1, 3, 7.5, 15]) for (let c = 1015; c <= 60000; c += 7) {
+    const v = S.lmCut(c / 1000, cut);
+    assert(v < c / 1000 && v >= 1.01 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, c + ' ' + cut + ' ' + v);
+  }
+});
 test('pressing prices cannot use up a small plan in one day', () => {
   const day = Math.floor(Date.now() / 86400000);
   assert.strictEqual(S.roMayPress({ left: 20000, day, start: 20000 }), true);

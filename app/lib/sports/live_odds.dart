@@ -15,6 +15,15 @@ class LiveOdds extends ChangeNotifier {
 
   /// Only the bookmaker's own prices are played: what has none is not shown.
   bool exact = false;
+  double cut = 0; // how many percent under the bookmaker the server sells
+
+  /// A price the app works out itself, lowered like the server lowers it (0: closed).
+  double under(double v) {
+    if (cut <= 0 || v <= 1) return v;
+    final a = (v * (100 - cut) + 1e-6).floor() / 100, b = (v * 100 - 1e-6).ceil() / 100 - 0.01;
+    final r = ((a < b ? a : b).clamp(1.01, double.infinity) * 100).round() / 100;
+    return r < v ? r : 0;
+  }
   String? _match; // the match whose page is open: all its markets are asked for
   Map<String, dynamic> _more = const {};
   Timer? _t;
@@ -52,6 +61,7 @@ class LiveOdds extends ChangeNotifier {
         for (final e in ((r['items'] as Map?) ?? const {}).entries) '${e.key}': (e.value as Map).cast<String, dynamic>(),
       };
       exact = r['exact'] == true;
+      cut = (r['cut'] as num?)?.toDouble() ?? 0;
       final open = _match;
       if (open != null && r['on'] == true) {
         final more = await app.rpc('odds_match', {'match': open});

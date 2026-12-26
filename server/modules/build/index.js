@@ -8278,6 +8278,16 @@ function lmLoads(nk, ids) {
     });
     return out;
 }
+// Every price of the bookmaker is sold lower here, by this many percent, cut to two digits and
+// never rounded up: 2.17 becomes 2.1. Always under it, whatever the size; 0 when nothing under
+// it is left to pay (then the choice is closed).
+function lmCut(price, cut) {
+    if (!(cut > 0) || !(price > 1))
+        return price;
+    var v = Math.min(Math.floor(price * (100 - cut) + 1e-6) / 100, Math.ceil(price * 100 - 1e-6) / 100 - 0.01);
+    v = Math.round(Math.max(1.01, v) * 100) / 100;
+    return v < price ? v : 0;
+}
 // Untouched until a choice holds 30% of the cap; then down step by step, 10% at the most.
 function lmShade(price, load, cap) {
     if (!(price > 1) || !(cap > 0) || !(load > cap * 0.3))
@@ -8293,7 +8303,7 @@ function lmShade(price, load, cap) {
 // The worst result is reserved with the prediction itself, in one write, and is replaced by the
 // real one when the match is over. The horse races need no budget: there the players take each
 // other's calls in the arena (89_calls) and the house has no side.
-var LM = { SET: 'limits', BOOK: 'limit_books', SPORTS: ['football', 'race'], BUDGET: 1000000, CAP: 100000, MOST: 1000000000 };
+var LM = { CUT: 3, SET: 'limits', BOOK: 'limit_books', SPORTS: ['football', 'race'], BUDGET: 1000000, CAP: 100000, MOST: 1000000000 };
 function lmSettings(nk) {
     var r = nk.storageRead([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER }]);
     var v = r.length ? r[0].value : {}, all = {};
@@ -8301,7 +8311,7 @@ function lmSettings(nk) {
         var x = v[LM.SPORTS[i]] || {};
         all[LM.SPORTS[i]] = { on: x.on !== false, budget: x.budget >= 0 ? Number(x.budget) : LM.BUDGET, cap: x.cap >= 0 ? Number(x.cap) : LM.CAP };
     }
-    return { all: all, exact: v.exact !== false, auto: v.auto !== false, review: v.review >= 0 ? Number(v.review) : RV.FROM, version: r.length ? r[0].version : '*' };
+    return { all: all, exact: v.exact !== false, auto: v.auto !== false, review: v.review >= 0 ? Number(v.review) : RV.FROM, cut: v.cut >= 0 ? Number(v.cut) : LM.CUT, version: r.length ? r[0].version : '*' };
 }
 function lmState(nk, sport) {
     var r = nk.storageRead([{ collection: LM.SET, key: 'state_' + sport, userId: RX.SYSTEM_USER }]);
@@ -8512,7 +8522,7 @@ function lmView(ctx, nk) {
     }
     out['race'] = { on: all['race'].on, waiting: waiting, matched: matched };
     var left = nk.storageRead([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER }]);
-    var odds = { on: roOn(ctx), exact: lmSettings(nk).exact, auto: lmSettings(nk).auto, review: lmSettings(nk).review, left: left.length ? Number(left[0].value['left']) : null, at: left.length ? Number(left[0].value['at']) : 0 };
+    var odds = { on: roOn(ctx), exact: lmSettings(nk).exact, auto: lmSettings(nk).auto, review: lmSettings(nk).review, cut: lmSettings(nk).cut, left: left.length ? Number(left[0].value['left']) : null, at: left.length ? Number(left[0].value['at']) : 0 };
     return JSON.stringify({ sports: out, odds: odds, canEdit: rxHasRole(ctx, nk, String(ctx.userId), 'owner') });
 }
 function rpcAdminLimits(ctx, logger, nk, payload) {
@@ -8532,10 +8542,12 @@ function rpcAdminLimitsSet(ctx, logger, nk, payload) {
         throw rxError(ERR.INVALID, 'auto is true or false, for football');
     if (q.review !== undefined && (sport !== 'football' || typeof q.review !== 'number' || q.review < 0 || q.review > LM.MOST || q.review !== Math.floor(q.review)))
         throw rxError(ERR.INVALID, 'a whole number of points');
+    if (q.cut !== undefined && (sport !== 'football' || typeof q.cut !== 'number' || !(q.cut >= 0 && q.cut <= 15) || Math.abs(q.cut * 10 - Math.round(q.cut * 10)) > 1e-6))
+        throw rxError(ERR.INVALID, 'the cut is 0 to 15 percent');
     var money = q.budget !== undefined || q.cap !== undefined;
     if ((money || q.reset) && sport === 'race')
         throw rxError(ERR.INVALID, 'the races have no budget');
-    if (money || q.reset || q.exact !== undefined || q.auto !== undefined || q.review !== undefined)
+    if (money || q.reset || q.exact !== undefined || q.auto !== undefined || q.review !== undefined || q.cut !== undefined)
         rxRequireRole(ctx, nk, 'owner');
     var cur = lmSettings(nk), s = cur.all[sport], notes = [];
     if (q.on !== undefined) {
@@ -8551,6 +8563,9 @@ function rpcAdminLimitsSet(ctx, logger, nk, payload) {
     var review = q.review === undefined ? cur.review : q.review;
     if (q.review !== undefined)
         notes.push(review ? 'review from ' + review : 'no review');
+    var cut = q.cut === undefined ? cur.cut : q.cut;
+    if (q.cut !== undefined)
+        notes.push('prices ' + cut + '% under the bookmaker');
     if (q.exact !== undefined)
         notes.push(exact ? 'bookmaker prices only' : 'own prices too');
     if (money) {
@@ -8565,8 +8580,8 @@ function rpcAdminLimitsSet(ctx, logger, nk, payload) {
         notes.push('budget ' + budget + ', cap ' + cap);
     }
     try {
-        if (q.on !== undefined || money || q.exact !== undefined || q.auto !== undefined || q.review !== undefined)
-            nk.storageWrite([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER, value: { football: cur.all['football'], race: cur.all['race'], exact: exact, auto: auto, review: review }, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
+        if (q.on !== undefined || money || q.exact !== undefined || q.auto !== undefined || q.review !== undefined || q.cut !== undefined)
+            nk.storageWrite([{ collection: LM.SET, key: 'main', userId: RX.SYSTEM_USER, value: { football: cur.all['football'], race: cur.all['race'], exact: exact, auto: auto, review: review, cut: cut }, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
         if (q.reset) {
             var st = lmState(nk, sport);
             notes.push('results reset from ' + st.st.net);
@@ -9117,6 +9132,10 @@ function prPriceNow(ctx, nk, m, market, pick) {
     var price = prPriceBase(ctx, nk, m, market, pick);
     if (typeof price !== 'number' || !isFinite(price) || price <= 1)
         throw rxError(ERR.INVALID, 'no such pick');
+    if (roOn(ctx) && roLeagueOf(ctx, nk, m))
+        price = lmCut(price, lmSettings(nk).cut);
+    if (!price)
+        throw rxError(ERR.FAILED_PRECONDITION, 'no price from the bookmaker');
     var l = lmLoads(nk, [m.id]);
     return l.of[m.id] ? lmShade(price, l.of[m.id][market + '|' + pick] || 0, l.cap) : price;
 }
@@ -10374,13 +10393,23 @@ function roRich(nk) {
     var r = nk.storageRead([{ collection: PR.FEED_CACHE, key: 'ro_quota', userId: RX.SYSTEM_USER }]);
     return roQuota(r.length ? r[0].value : null).left >= RO.RICH;
 }
-// The shown prices go down where many went, exactly as the ones that are taken.
+// Is this match sold at the bookmaker's prices (and not at the app's own)?
+function roLeagueOf(ctx, nk, m) {
+    return roExactOn(ctx, nk) || !!roMatch(ctx, nk, m, roLeagues(prMatches(ctx, nk)).length);
+}
+// The shown prices are cut like the ones that are taken, and go down where many went, exactly as the ones that are taken.
 function roShadeAll(nk, list, fitted) {
-    var l = lmLoads(nk, list.map(function (i) { return i.id; }));
+    var l = lmLoads(nk, list.map(function (i) { return i.id; })), less = lmSettings(nk).cut;
     list.forEach(function (it) {
+        for (var mk in it.x)
+            for (var pk in it.x[mk]) {
+                it.x[mk][pk] = lmCut(it.x[mk][pk], less);
+                if (!it.x[mk][pk])
+                    delete it.x[mk][pk];
+            }
         for (var key in l.of[it.id] || {}) {
             var cut = key.indexOf('|'), market = key.substr(0, cut), pick = key.substr(cut + 1);
-            var was = (it.x[market] && it.x[market][pick]) || (fitted ? omPrice(omChance(market, pick, it.s[0], it.s[1])) : 0);
+            var was = (it.x[market] && it.x[market][pick]) || (fitted ? lmCut(omPrice(omChance(market, pick, it.s[0], it.s[1])), less) : 0);
             if (!was || lmShade(was, l.of[it.id][key], l.cap) === was)
                 continue;
             it.x[market] = it.x[market] || {};
@@ -10442,7 +10471,7 @@ function rpcOddsLive(ctx, logger, nk, payload) {
         shown.push({ id: id, s: items[id].s, x: items[id].x });
     if (shown.length)
         roShadeAll(nk, shown, !exact);
-    return JSON.stringify({ on: roOn(ctx), exact: exact, at: at, items: items });
+    return JSON.stringify({ on: roOn(ctx), exact: exact, cut: lmSettings(nk).cut, at: at, items: items });
 }
 // Predictions that wait for a look by the team before they count, and the list of all of them
 // for the dashboard.

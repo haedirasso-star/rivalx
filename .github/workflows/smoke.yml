@@ -64,6 +64,7 @@ jobs:
           if s == 200 and r.get('challenge'): req('/v2/rpc/challenge_cancel?unwrap', {'id': r['challenge']['id']}, bearer)
           s, g = req('/v2/account/authenticate/google?create=true', {'token': 'x.y.z'}, basic); print('google guard', s, g.get('message')); assert s != 200
           s, r = req('/v2/rpc/races_home?unwrap', {}, bearer); assert s == 200, r
+          for q in [q for q in r['races'] if q['ts'] <= time.time()][-6:]: print('past', q['id'], q['name'], q['st'], q['order'])
           for q in [q for q in r['races'] if q['ts'] > time.time()]: print('race', q['id'], time.strftime('%H:%M', time.gmtime(q['ts'])), q['name'], '|', q['px'] or 'no PMU price', '|', [(h['n'], h['win'], 'out' if h['out'] else '') for h in q['runners']][:5])
           s, r = req('/v2/rpc/push_register?unwrap', {'token': 'smoke-test-token-that-reaches-nobody'}, bearer); print('phone notifications', s, r)
           print('ALL GOOD')

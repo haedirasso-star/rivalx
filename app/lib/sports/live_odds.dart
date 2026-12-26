@@ -71,7 +71,15 @@ class LiveOdds extends ChangeNotifier {
   }
 
   double? price(Object? id, String market, String pick) {
-    final v = (_match == '$id' ? (_more[market] as Map?)?[pick] : null) ?? (exact && _match == '$id' && _more.isNotEmpty ? null : ((items['$id']?['x'] as Map?)?[market] as Map?)?[pick]);
-    return v is num ? v.toDouble() : null;
+    final open = _match == '$id';
+    num? of(Object? all) {
+      final picks = all is Map ? all[market] : null;
+      final v = picks is Map ? picks[pick] : null;
+      return v is num ? v : null;
+    }
+
+    // the open match's own answer is the newest; what it leaves out is closed
+    final v = open && exact && _more.isNotEmpty ? of(_more) : ((open ? of(_more) : null) ?? of(items['$id']?['x']));
+    return v?.toDouble();
   }
 }

@@ -205,6 +205,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
     case 'odds_live':
       return {
         'on': true,
+        'exact': realOdds,
         'at': DateTime.now().millisecondsSinceEpoch,
         'items': realOdds ? {'x1': {'s': [0.86, 2.01], 'x': {'1x2': {'Home': 5.96, 'Draw': 4.725, 'Away': 1.572}, 'total': {'Over 2.5': 1.7, 'Under 2.5': 2.2}}}} : <String, dynamic>{},
       };
@@ -524,11 +525,14 @@ void main() {
     realOdds = true;
     await page(MatchCenter(m: match(), league: const {'ar': 'كأس السوبر الإيطالي'}), 'match_real');
     expect(find.text('5.96'), findsWidgets);
+    expect(find.byKey(const ValueKey('mk_1x2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mk_dc')), findsNothing); // no price from the bookmaker: closed
     expect(find.text('4.725'), findsWidgets);
     expect(find.text('1.572'), findsWidgets);
     realOdds = false;
     await t.pumpWidget(const SizedBox());
     LiveOdds.instance.items = const {};
+    LiveOdds.instance.exact = false;
     await page(const PredictionsPage(), 'predictions');
     await t.tap(find.byKey(const ValueKey('pd_board')));
     await run(t, 300);

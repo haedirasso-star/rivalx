@@ -59,6 +59,7 @@ jobs:
           if len(far) == 2:
               s, q = req('/v2/rpc/coupon_quote?unwrap', {'legs': [{'match': k, 'market': '1x2', 'pick': 'Home'} for k in far]}, bearer); print('coupon of two', s, q); assert s == 200, q
               s, b2 = req('/v2/rpc/coupon_place?unwrap', {'rid': 'x', 'points': 10, 'legs': []}, bearer); print('a bad coupon', s, b2.get('message')); assert s != 200
+          s, b3 = req('/v2/rpc/admin_bets?unwrap', {}, bearer); print('dashboard list for a player', s, b3.get('message')); assert s == 403, b3
           s, r = req('/v2/rpc/challenge_quick?unwrap', {'game': 'tawla', 'mode': 'single', 'stake': 0}, bearer); print('free tawla search', s, str(r)[:160])
           if s == 200 and r.get('challenge'): req('/v2/rpc/challenge_cancel?unwrap', {'id': r['challenge']['id']}, bearer)
           s, g = req('/v2/account/authenticate/google?create=true', {'token': 'x.y.z'}, basic); print('google guard', s, g.get('message')); assert s != 200

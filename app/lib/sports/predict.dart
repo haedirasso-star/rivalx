@@ -301,7 +301,7 @@ class _PredictSheetState extends State<PredictSheet> {
                   textDirection: TextDirection.ltr,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(7)],
-                  style: _m(21),
+                  style: _m(21).copyWith(height: 1.2),
                   cursorColor: _blue,
                   decoration: const InputDecoration(isCollapsed: true, filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none),
                   onChanged: (_) => setState(() => _error = null),

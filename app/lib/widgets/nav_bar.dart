@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../core/i18n.dart';
-import '../core/app_state.dart';
 import '../core/theme.dart';
 import '../sports/sports_screen.dart' show Coupon;
 import 'look.dart';

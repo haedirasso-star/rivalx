@@ -1258,7 +1258,7 @@ RENDER.channel = async () => {
 // Content
 const STAKES = [1000, 2000, 3000, 5000, 10000, 20000, 25000, 50000, 100000];
 // Every coupon and prediction: its kind, what it is on, its state; the large ones wait here
-const BET_ST = { review: ['قيد المراجعة', 'warn'], open: ['مقبول', 'ok'], won: ['ربح', 'ok'], lost: ['خسارة', 'bad'], back: ['رجعت النقاط', ''], wait: ['بانتظار خصم', 'warn'], done: ['انتهى', ''] };
+const BET_ST = { review: ['قيد المراجعة', 'gold'], open: ['مقبول', 'ok'], won: ['ربح', 'ok'], lost: ['خسارة', 'bad'], back: ['رجعت النقاط', ''], wait: ['بانتظار خصم', 'gold'], done: ['انتهى', ''] };
 const BET_TYPE = { combo: 'تراكمي', single: 'أحادي', race: 'تحدي خيل' };
 const MARKET_AR = { '1x2': 'نتيجة المباراة', dc: 'فرصة مزدوجة', dnb: 'فوز بدون تعادل', btts: 'كلا الفريقين يسجل', total: 'مجموع الأهداف', atotal: 'المجموع الآسيوي', hcp: 'هانديكاب', total1: 'أهداف الفريق 1', total2: 'أهداف الفريق 2', first: 'الهدف الأول', htft: 'الشوط الأول / المباراة', h1_1x2: 'نتيجة الشوط الأول', h2_1x2: 'نتيجة الشوط الثاني', h1_total: 'أهداف الشوط الأول', h2_total: 'أهداف الشوط الثاني', score: 'النتيجة الصحيحة', race_win: 'فوز الحصان', race_place2: 'من أول 2', race_place3: 'من أول 3', race_exacta: 'إكزاكتا', race_quinella: 'كينيلا', race_couplace: 'كوبليه', race_2of4: '2 من 4', race_tierce: 'تيرسيه', race_trio: 'تريو', race_superfecta: 'سوبرفكتا', race_quarte: 'كارتيه', race_quinte: 'كينتيه', race_duel: 'مواجهة', race_parity: 'فردي / زوجي' };
 const PICK_AR = { Home: 'فوز 1', Away: 'فوز 2', Draw: 'التعادل', Yes: 'نعم', No: 'لا', odd: 'فردي', even: 'زوجي' };

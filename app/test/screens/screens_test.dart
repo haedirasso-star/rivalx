@@ -597,7 +597,7 @@ void main() {
     await run(t, 500);
     await t.tap(find.byKey(const ValueKey('cp_go')));
     await run(t, 600);
-    expect(find.text('1.72'), findsWidgets);
+    expect(Coupon.instance.of('x3')!.price, 1.72);
     await shoot(t, 'coupon_changed');
     final rid = Coupon.instance.rid;
     expect(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$').hasMatch(rid), true);

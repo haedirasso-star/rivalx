@@ -363,7 +363,7 @@ class _CouponPageState extends State<CouponPage> {
       decoration: BoxDecoration(color: _card, borderRadius: const BorderRadius.vertical(top: Radius.circular(24)), boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 18, offset: Offset(0, -4))]),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Expanded(child: Text('${s.t('cp_total')} · ${_c.legs.length}', style: _b(15, color: _muted, weight: FontWeight.w600))),
+          Expanded(child: Text('${s.t('cp_total').replaceAll(':', '')} (${_c.legs.length})', style: _b(15, color: _muted, weight: FontWeight.w600))),
           Text(MatchOdds.exact(_c.price), key: const ValueKey('cp_price'), style: _m(23)),
         ]),
         InkWell(

@@ -453,7 +453,7 @@ class _CouponPageState extends State<CouponPage> {
             Expanded(
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 SizedBox(
-                  height: 28,
+                  height: 24,
                   child: TextField(
                     key: const ValueKey('cp_amount'),
                     controller: _amount,

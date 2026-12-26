@@ -293,7 +293,7 @@ class _PredictSheetState extends State<PredictSheet> {
           Expanded(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               SizedBox(
-                height: 32,
+                height: 26,
                 child: TextField(
                   key: const ValueKey('pd_amount'),
                   controller: _amount,

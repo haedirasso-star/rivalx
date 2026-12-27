@@ -10872,6 +10872,19 @@ function rsPage(ctx, nk) {
         if (p.status === 'won')
             winners.push(w);
     });
+    // finished matches nobody predicted, each checked: the list also calls a cancelled one finished
+    try {
+        prMatches(ctx, nk).filter(function (m) { return ['FT', 'AET', 'PEN'].indexOf(m.st) >= 0 && m.ts > since && !games[m.id]; }).slice(0, 15).forEach(function (m) {
+            var known = String(nk.localcacheGet('rs_score_' + m.id, '')), r = known ? null : prResult(ctx, nk, m.id);
+            if (!known) {
+                known = r && r.h >= 0 ? r.h + ' - ' + r.a : '-';
+                nk.localcachePut('rs_score_' + m.id, known, r ? 6 * 3600 : 600);
+            }
+            if (known !== '-')
+                game({ ts: m.ts, lg: m.lg, h: m.h.n, a: m.a.n, score: known }, m.id);
+        });
+    }
+    catch (e) { }
     var races = {}, byName = {};
     rcAll(nk).forEach(function (r) {
         if (r.hidden || r.st !== 'done' || r.ts <= since)

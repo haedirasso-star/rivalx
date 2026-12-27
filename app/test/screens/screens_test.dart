@@ -271,7 +271,7 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
       return {
         'days': 3,
         'football': [
-          {'id': '77', 'ts': _now ~/ 1000 - 9000, 'h': 'برشلونة', 'a': 'ريال مدريد', 'score': '2 - 1', 'slips': 4, 'won': 2, 'paid': 1204, 'top': [win, {...win, 'name': 'haedir', 'no': '98181560114', 'pays': 540, 'me': true}]},
+          {'id': '77', 'lg': 'l2', 'ts': _now ~/ 1000 - 9000, 'h': 'برشلونة', 'a': 'ريال مدريد', 'score': '2 - 1', 'slips': 4, 'won': 2, 'paid': 1204, 'top': [win, {...win, 'name': 'haedir', 'no': '98181560114', 'pays': 540, 'me': true}]},
           {'id': '78', 'ts': _now ~/ 1000 - 9900, 'h': 'أستون فيلا', 'a': 'ليدز يونايتد', 'score': '0 - 0', 'slips': 1, 'won': 0, 'paid': 0, 'top': []},
         ],
         'races': [

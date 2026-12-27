@@ -13,7 +13,6 @@ class ResultsScreen extends StatefulWidget {
 class _ResultsScreenState extends State<ResultsScreen> {
   late int _tab = widget.tab;
   Map<String, dynamic>? _r;
-  List<Match> _done = const [];
   Map _leagues = const {};
   bool _failed = false;
 
@@ -29,7 +28,6 @@ class _ResultsScreenState extends State<ResultsScreen> {
     try {
       final d = await SportsData.matches();
       _leagues = (d['leagues'] as Map?) ?? const {};
-      _done = [for (final m in ((d['matches'] as List?) ?? const []).whereType<Map>()) Match(m.cast<String, dynamic>())].where((m) => m.done && m.gh != null && m.ga != null).toList();
     } catch (_) {}
     try {
       final r = await app.rpc('results_home');
@@ -44,16 +42,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   List<Map<String, dynamic>> _list(String k) => [for (final x in ((_r?[k] as List?) ?? const []).whereType<Map>()) x.cast<String, dynamic>()];
 
-  /// Every finished match, with the winners of those somebody predicted.
-  List<Map<String, dynamic>> get _football {
-    final mine = {for (final g in _list('football')) '${g['id']}': g};
-    for (final m in _done) {
-      final g = mine['${m.id}'] ??= {'id': m.id, 'ts': m.ts, 'h': Match.team(m.home), 'a': Match.team(m.away), 'slips': 0, 'won': 0, 'top': const []};
-      g['score'] = '${m.gh} - ${m.ga}';
-      g['league'] = '${(_leagues['${m.league}'] as Map?)?['ar'] ?? ''}';
-    }
-    return mine.values.where((g) => '${g['score'] ?? ''}'.isNotEmpty).toList()..sort((a, b) => (b['ts'] as num).compareTo(a['ts'] as num));
-  }
+  /// Only what the server has checked: the match list also calls a cancelled match finished.
+  List<Map<String, dynamic>> get _football => _list('football').where((g) => '${g['score'] ?? ''}'.isNotEmpty).toList();
 
   Widget _box(List<Widget> c) => Container(
         margin: const EdgeInsets.only(bottom: 10),
@@ -88,7 +78,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
   Widget _match(Strings s, Map<String, dynamic> g) {
     final sc = '${g['score']}'.split(' - ');
     return _box([
-      Text(['${g['league'] ?? ''}', _when(g)].where((x) => x.isNotEmpty).join('  ·  '), style: _b(12.5, color: _muted)),
+      Text(['${(_leagues['${g['lg']}'] as Map?)?['ar'] ?? ''}', _when(g)].where((x) => x.isNotEmpty).join('  ·  '), style: _b(12.5, color: _muted)),
       const SizedBox(height: 8),
       Row(children: [
         Expanded(child: Text('${g['h']}', textAlign: TextAlign.center, style: _b(15.5, weight: FontWeight.w800))),

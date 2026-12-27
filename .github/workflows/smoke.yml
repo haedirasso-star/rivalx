@@ -72,9 +72,15 @@ jobs:
           print('finished matches in the list', len(over), [(m['id'], m.get('gh'), m.get('ga')) for m in over])
           for m in over:
               s, r = req('/v2/rpc/feed_get?unwrap', {'path': f"m/{m['id']}.json"}, bearer); d = r.get('d') or {}; print('result page', m['id'], s, d.get('st'), d.get('detail'), d.get('score'), r.get('message', ''))
-          for i in [m['id'] for m in over] + [401931475]:
+          src = 'https://site.api.espn.com/apis/site/v2/sports/soccer'
+          played = []
+          try:
+              with urllib.request.urlopen(urllib.request.Request(src + '/eng.1/scoreboard?dates=' + time.strftime('%Y%m%d', time.gmtime(time.time() - 86400)), headers={'User-Agent': 'Mozilla/5.0'}), timeout=30) as f: played = [e['id'] for e in json.load(f).get('events', []) if e['status']['type']['state'] == 'post'][:3]
+          except Exception as x: print('yesterday failed', x)
+          for i in played: s, r = req('/v2/rpc/feed_get?unwrap', {'path': f'm/{i}.json'}, bearer); d = r.get('d') or {}; print('result on the server', i, s, d.get('st'), d.get('detail'), d.get('score'), d.get('ev'))
+          for i in [m['id'] for m in over] + played:
               try:
-                  with urllib.request.urlopen(urllib.request.Request(f'https://site.api.espn.com/apis/site/v2/sports/soccer/all/summary?event={i}', headers={'User-Agent': 'Mozilla/5.0'}), timeout=30) as f: e = json.load(f)
+                  with urllib.request.urlopen(urllib.request.Request(src + f'/all/summary?event={i}', headers={'User-Agent': 'Mozilla/5.0'}), timeout=30) as f: e = json.load(f)
                   c = e['header']['competitions'][0]; print('source page', i, e['header'].get('id'), c['status']['type'].get('state'), c['status']['type'].get('shortDetail'), [(x['homeAway'], x.get('score'), x.get('id'), x['team'].get('displayName')) for x in c['competitors']], [((k.get('type') or {}).get('type'), (k.get('clock') or {}).get('displayValue'), (k.get('team') or {}).get('id')) for k in e.get('keyEvents', [])][:12])
               except Exception as x: print('source page', i, 'failed', x)
           s, r = req('/v2/rpc/my_news?unwrap', {}, bearer); print('notices', s, r); assert s == 200, r

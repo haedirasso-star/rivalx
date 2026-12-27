@@ -197,7 +197,7 @@ const KIND_SAY = {
 function drawFeed() { const f = $('#feed'); if (!f || !N.state) return; f.innerHTML = newsList(N.items, N.seenWas ?? N.state.seen); openNews(f); }
 function drawAlerts() {
   const st = N.state, box = $('#alertSet'); if (!box || !st) return;
-  box.innerHTML = `<div class="card">
+  box.innerHTML = `${st.push ? '' : '<div class="card accent" style="margin-bottom:10px"><b>الإشعارات متوقفة على الخادم</b><p class="muted" style="margin:6px 0 0">أضف مفتاح Firebase في Render باسم <span class="mono ltr">FIREBASE_SERVICE_ACCOUNT</span>. حتى ذلك الوقت تظهر الطلبات هنا داخل اللوحة فقط.</p></div>'}<div class="card">
     ${P.on() ? `<div class="row" style="justify-content:space-between"><span class="badge ok">الإشعارات مفعّلة على هذا الجهاز</span><span class="row"><button class="btn sec" id="aTest">جرّبها</button><button class="btn ghost" id="aOff">إيقاف</button></span></div>`
     : P.can ? `<p style="margin:0 0 12px">الإشعارات متوقفة على هذا الجهاز.</p><button class="btn" id="aOn" style="width:100%">تفعيل الإشعارات</button>`
     : P.phone && !P.installed ? `<b>الإشعارات على الآيفون تعمل بعد تثبيت اللوحة:</b>${installSteps}` : '<p style="margin:0">هذا المتصفح لا يدعم الإشعارات. افتح اللوحة من Chrome أو Safari.</p>'}

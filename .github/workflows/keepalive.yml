@@ -1,25 +1,17 @@
-# Keeps the free Render server awake (it sleeps after 15 minutes without visits): every 10
-# minutes it opens the server's health page, using the address the app reads from app.json.
-name: Keep the free server awake
+# The app's signing key lives in the Actions cache, which drops what nobody asks for in a week.
+# (The free game server is kept awake from the public repository rivalx-site, where minutes are free.)
+name: Keep the signing key
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '17 3 * * *'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  ping:
+  key:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Ping the server
-        run: |
-          url=$(curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/config/app.json" | python3 -c "import json,sys;print(json.load(sys.stdin).get('server',''))")
-          case "$url" in
-            *onrender.com*) curl -fsS -m 90 -o /dev/null -w "health %{http_code} in %{time_total}s\n" "$url/healthcheck" || echo "server not answering yet";;
-            *) echo "app.json server is '$url' (not the Render server): nothing to ping";;
-          esac
-      # the app's signing key lives in the Actions cache, which drops what nobody asks for in a week
       - uses: actions/cache/restore@v4
         with:
           path: ~/.rxkey

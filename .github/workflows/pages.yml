@@ -1,6 +1,7 @@
 name: Website (control panel, game images, intro)
-# Publishes the site/ folder to the gh-pages branch, served at
-# https://totv.online/ (the download page; /app/ iPhone, /admin/ dashboard)
+# Puts the finished website together (branch gh-pages) and hands it to the public repository
+# rivalx-site, which serves https://totv.online/ (this project is private; its code is not there).
+# The hand-over needs the secret SITE_TOKEN: a token that may write to rivalx-site only.
 on:
   push:
     branches: [main]
@@ -55,7 +56,9 @@ jobs:
           # the download page is the front page too, from the same file
           sed 's#<head>#<head><base href="/download/">#' site/download/index.html > site/index.html
           grep -q '<base href="/download/">' site/index.html
-          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/config/app.json" -o site/app.json
+          git fetch -q --depth 1 origin config
+          git show FETCH_HEAD:app.json > site/app.json
+          git show FETCH_HEAD:races.json > site/races.json
       - name: Push site/ to gh-pages
         run: |
           cd site
@@ -66,3 +69,10 @@ jobs:
           git add -A
           git commit -qm "site from ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
+      - name: Hand it to the public site
+        env:
+          TOKEN: ${{ secrets.SITE_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::warning::SITE_TOKEN is not set: totv.online was not renewed"; exit 0; }
+          cd site && echo totv.online > CNAME && git add CNAME && git commit -q --amend --no-edit
+          git push -qf "https://x-access-token:$TOKEN@github.com/${GITHUB_REPOSITORY_OWNER}/rivalx-site.git" gh-pages

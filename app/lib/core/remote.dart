@@ -11,8 +11,7 @@ import 'net/net.dart';
 ///
 /// Sources, tried in order (the first that answers wins); the last good copy is kept on the
 /// phone, so the app still starts when none answers:
-///   1. the `config` branch of the repository (changed by the deploy and test-server workflows)
-///   2. the website (GitHub Pages)
+///   the website (the `config` branch of the project, published by pages.yml)
 ///
 /// {
 ///   "server": "https://api.example.com",   game server (HTTPS only in release builds)
@@ -26,7 +25,6 @@ class RemoteConfig {
   RemoteConfig._();
 
   static const sources = [
-    'https://raw.githubusercontent.com/haedirasso-star/rivalx/config/app.json',
     'https://totv.online/app.json',
   ];
 

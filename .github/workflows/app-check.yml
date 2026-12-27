@@ -3,6 +3,7 @@ name: App code check
 # builds are started by hand from "Build Android app".
 on:
   push:
+    branches-ignore: [main]
     paths: ["app/**", ".github/workflows/app-check.yml"]
   workflow_dispatch:
 

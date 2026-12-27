@@ -13,7 +13,7 @@ jobs:
       - name: Check the server the app uses
         run: |
           set -e
-          CFG=$(curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/config/app.json")
+          CFG=$(curl -fsSL "https://totv.online/app.json")
           URL=$(echo "$CFG" | python3 -c "import json,sys;print(json.load(sys.stdin)['server'])")
           KEY=$(echo "$CFG" | python3 -c "import json,sys;print(json.load(sys.stdin)['key'])")
           echo "server: $URL"

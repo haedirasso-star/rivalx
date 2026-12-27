@@ -1,9 +1,9 @@
 name: Server tests
 on:
+  # main only ever receives what already passed on a branch
   push:
+    branches-ignore: [main]
     paths: ["server/**", "render.yaml", ".github/workflows/server.yml"]
-  pull_request:
-    paths: ["server/**"]
   workflow_dispatch:
 
 jobs:

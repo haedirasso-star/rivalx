@@ -3,9 +3,6 @@ name: Deploy server
 # Needs repository secrets: VPS_HOST, and VPS_PASSWORD or VPS_SSH_KEY. Optional: VPS_USER (default root), VPS_PORT, RIVALX_ADMINS.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ["server/**", ".github/workflows/deploy.yml"]
 
 concurrency: deploy-server
 

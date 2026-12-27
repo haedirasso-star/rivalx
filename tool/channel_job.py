@@ -27,7 +27,7 @@ def curl(*args):
     subprocess.run(['curl', '-fsS', '--retry', '5', '--retry-all-errors', *args], check=True)
 
 
-with urllib.request.urlopen(os.environ.get('CONFIG_URL') or f'https://raw.githubusercontent.com/{REPO}/config/app.json', timeout=30) as f:
+with urllib.request.urlopen(os.environ.get('CONFIG_URL') or 'https://totv.online/app.json', timeout=30) as f:
     cfg = json.load(f)
 try:
     job = rpc('channel_job', 'job')

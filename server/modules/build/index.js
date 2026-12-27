@@ -9858,7 +9858,7 @@ function rpcAdminRaceResult(ctx, logger, nk, payload) {
 //   { races: [{ id, no, name, land, track, kind, surf, rope, purse, dist, ts, px, order,
 //               runners: ["number|horse|jockey|last results|win price|out"] }] }
 // A race the staff edited by hand is theirs: the file then only brings its result.
-var RCF = { URL: 'https://raw.githubusercontent.com/haedirasso-star/rivalx/config/races.json', EVERY: 90 };
+var RCF = { URL: 'https://totv.online/races.json', EVERY: 90 };
 function rcFeed(ctx, nk, logger) {
     psFeed(ctx, nk, logger);
     if (nk.localcacheGet('rc_feed', 0))

@@ -5,7 +5,7 @@
 //               runners: ["number|horse|jockey|last results|win price|out"] }] }
 // A race the staff edited by hand is theirs: the file then only brings its result.
 
-var RCF = { URL: 'https://raw.githubusercontent.com/haedirasso-star/rivalx/config/races.json', EVERY: 90 };
+var RCF = { URL: 'https://totv.online/races.json', EVERY: 90 };
 
 function rcFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, logger: nkruntime.Logger): void {
   psFeed(ctx, nk, logger);

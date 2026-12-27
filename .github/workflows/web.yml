@@ -4,6 +4,7 @@ name: Web app (iPhone)
 # On main the result goes to the release "web-app"; pages.yml serves it at totv.online/app/.
 on:
   push:
+    branches: [main]
     paths: ["app/**", ".github/workflows/web.yml"]
   workflow_dispatch:
   # newly promoted teams and leagues bring new badges

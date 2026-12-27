@@ -67,6 +67,9 @@ jobs:
           for q in [q for q in r['races'] if q['ts'] <= time.time()][-6:]: print('past', q['id'], q['name'], q['st'], q['order'])
           for q in [q for q in r['races'] if q['ts'] > time.time()]: print('race', q['id'], time.strftime('%H:%M', time.gmtime(q['ts'])), q['name'], '|', q['px'] or 'no PMU price', '|', [(h['n'], h['win'], 'out' if h['out'] else '') for h in q['runners']][:5])
           s, r = req('/v2/rpc/push_register?unwrap', {'token': 'smoke-test-token-that-reaches-nobody'}, bearer); print('phone notifications', s, r)
+          s, r = req('/v2/rpc/results_home?unwrap', {}, bearer); print('results', s, {k: len(r.get(k, [])) for k in ['football', 'races', 'winners']}); assert s == 200, r
+          s, r = req('/v2/rpc/my_news?unwrap', {}, bearer); print('notices', s, r); assert s == 200, r
+          s, r = req('/v2/rpc/admin_results?unwrap', {}, bearer); print('results desk for a player', s); assert s == 403, r
           # the account made for this check goes away with it
           x = urllib.request.Request(url + '/v2/account', headers={'Authorization': bearer}, method='DELETE')
           try: print('check account removed', urllib.request.urlopen(x, timeout=30).status)

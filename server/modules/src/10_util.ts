@@ -151,3 +151,9 @@ function rxUsername(nk: nkruntime.Nakama, userId: string): string {
   } catch (e) {}
   return 'player';
 }
+
+// 25000 -> "25,000". The server's JavaScript has no toLocaleString('en-US') for numbers: it throws.
+function rxNum(n: any): string {
+  var t = String(Math.round((Number(n) || 0) * 100) / 100).split('.');
+  return t[0].replace(/\B(?=(\d{3})+$)/g, ',') + (t[1] ? '.' + t[1] : '');
+}

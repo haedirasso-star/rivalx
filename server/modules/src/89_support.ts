@@ -31,6 +31,7 @@ function rpcSupportCallback(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
     },
   ]);
   logger.info('support callback requested by %s', userId);
+  alTell(ctx, nk, logger, 'support', 'طلب اتصال', acc.user.username + ': ' + problem);
   return JSON.stringify({ ok: true, id: id });
 }
 

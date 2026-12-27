@@ -641,4 +641,11 @@ test('the requests of the race service last the month', () => {
   assert.strictEqual(S.psId('18092026-R3'), '');
 });
 
+test('amounts in messages are written without the browser-only number format', () => {
+  assert.deepStrictEqual([0, 999, 1000, 25000, 1234567, -4500, 2.5, null].map(S.rxNum), ['0', '999', '1,000', '25,000', '1,234,567', '-4,500', '2.5', '0']);
+  const t = S.pushText('coins', { amount: 25000, from: 'x' });
+  assert(t.body.includes('25,000'));
+  assert(!/toLocaleString/.test(S.pushText.toString() + S.arText.toString()));
+});
+
 console.log('\n' + passed + ' tests passed');

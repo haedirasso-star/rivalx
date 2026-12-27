@@ -125,7 +125,7 @@ function rpcCouponPlace(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   if (c.list.filter(function (x) { return x.status === 'open' || x.status === 'review'; }).length >= PR.MAX_OPEN) throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
   var first = Math.min.apply(null, now.legs.map(function (l) { return l.ts; }));
   var p: Prediction = { id: id, match: '', ts: first, lg: '', h: 'قسيمة', a: now.legs.length + ' مباريات', market: CP.MARKET, pick: '', points: points, price: price, pays: cpPays(points, price), status: 'open', at: Date.now(), legs: now.legs };
-  return lmPlace(ctx, nk, userId, p, 'football');
+  return lmPlace(ctx, nk, logger, userId, p, 'football');
 }
 
 // ---------------------------------------------------------------- the reserve

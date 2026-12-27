@@ -130,7 +130,7 @@ function lmReserve(ctx: nkruntime.Context, nk: nkruntime.Nakama, sport: string, 
 
 // Writes a prediction, its points and its reserve together. Another player's prediction at the
 // same moment only means trying again; the same player pressing twice does not.
-function lmPlace(ctx: nkruntime.Context, nk: nkruntime.Nakama, userId: string, p: Prediction, sport: string): string {
+function lmPlace(ctx: nkruntime.Context, nk: nkruntime.Nakama, logger: nkruntime.Logger, userId: string, p: Prediction, sport: string): string {
   var seen = '';
   for (var go = 0; go < 6; go++) {
     var cur = prPoints(nk, userId);
@@ -152,7 +152,7 @@ function lmPlace(ctx: nkruntime.Context, nk: nkruntime.Nakama, userId: string, p
     } catch (e) {
       continue;
     }
-    if (p.status === 'review') rvTell(ctx, nk, p);
+    if (p.status === 'review') rvTell(ctx, nk, logger, p);
     return JSON.stringify({ ok: true, points: cur.points - p.points, item: p });
   }
   throw rxError(ERR.ABORTED, 'try again');

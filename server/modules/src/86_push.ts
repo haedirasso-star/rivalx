@@ -111,14 +111,14 @@ function pushTopic(nk: nkruntime.Nakama, topic: string, title: string, body: str
 
 // Arabic text of the phone notification for each kind of in-app notification.
 function pushText(subject: string, content: { [k: string]: any }): { title: string; body: string } | null {
-  var amount = content.amount ? Number(content.amount).toLocaleString('en-US') + ' د.ع' : '';
+  var amount = content.amount ? rxNum(content.amount) + ' د.ع' : '';
   switch (subject) {
     case 'challenge':
-      return { title: 'دعوة لمباراة', body: (content.from || 'لاعب') + ' يدعوك لمباراة' + (content.stake ? ' بـ ' + Number(content.stake).toLocaleString('en-US') + ' د.ع' : ' مجانية') };
+      return { title: 'دعوة لمباراة', body: (content.from || 'لاعب') + ' يدعوك لمباراة' + (content.stake ? ' بـ ' + rxNum(content.stake) + ' د.ع' : ' مجانية') };
     case 'opponent_found':
       return { title: 'لقينا لك خصم!', body: (content.opponent || 'خصمك') + ' جاهز، ادخل للمباراة الآن' };
     case 'call_taken':
-      return { title: 'قبلوا تحديك', body: content.from + ' قبل ' + Number(content.points).toLocaleString('en-US') + ' نقطة على ' + content.h };
+      return { title: 'قبلوا تحديك', body: content.from + ' قبل ' + rxNum(content.points) + ' نقطة على ' + content.h };
     case 'coins':
       return { title: 'وصلك رصيد', body: 'وصلك ' + amount + (content.from ? ' من ' + content.from : '') };
     case 'order':
@@ -151,6 +151,7 @@ function pushSend(nk: nkruntime.Nakama, userId: string, title: string, body: str
           notification: { title: title, body: body },
           data: data,
           android: { priority: 'high', notification: { channel_id: 'rivalx', sound: 'default' } },
+          webpush: { headers: { TTL: '86400', Urgency: 'high' } },
         },
       }),
       5000

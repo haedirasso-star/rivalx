@@ -24,12 +24,15 @@ function rvTeam(ctx: nkruntime.Context, nk: nkruntime.Nakama): string[] {
 }
 // A message on the team's phones that one waits, at most one in half a minute. Never in the way
 // of the prediction, which is already written.
-function rvTell(ctx: nkruntime.Context, nk: nkruntime.Nakama, p: Prediction): void {
+function rvTell(ctx: nkruntime.Context, nk: nkruntime.Nakama, logger: nkruntime.Logger, p: Prediction): void {
   try {
+    var said = rxNum(p.points) + ' نقطة بسعر ' + p.price;
+    alTell(ctx, nk, logger, 'bet', 'بطاقة تنتظر قرارك', (p.legs ? 'قسيمة من ' + p.legs.length + ' مباريات' : p.h + ' × ' + p.a) + '، ' + said, p.points);
+    if (alMembers(nk).ids.length) return; // the dashboard's own notifications are on
     if (nk.localcacheGet('rv_told', 0) || !nk.localcacheGet('rx_fcm_sa', '')) return;
     nk.localcachePut('rv_told', 1, 30);
     var what = p.legs ? 'قسيمة من ' + p.legs.length + ' مباريات' : p.h + ' × ' + p.a;
-    rvTeam(ctx, nk).forEach(function (id) { pushSend(nk, id, 'توقع جديد ينتظر قرارك', what + '، ' + p.points.toLocaleString('en-US') + ' نقطة بسعر ' + p.price, { kind: 'review' }); });
+    rvTeam(ctx, nk).forEach(function (id) { pushSend(nk, id, 'توقع جديد ينتظر قرارك', what + '، ' + rxNum(p.points) + ' نقطة بسعر ' + p.price, { kind: 'review' }); });
   } catch (e) {}
 }
 // And to the player, once it is decided.

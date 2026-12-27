@@ -2,11 +2,17 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#0E0F11">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="إدارة RivalX">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/admin-apple.png">
 <meta name="robots" content="noindex,nofollow">
 <title>RivalX — لوحة التحكم</title>
 <meta name="claude:search" content="لوحة تحكم منصة تحديات الألعاب RivalX: بنك العملة UT، المستخدمون، التحديات والنزاعات، المحتوى والصور، الأدوار وسجل العمليات. واجهة داكنة عربية مع وضع تجريبي ببيانات نموذجية.">
-<link rel="icon" href="data:,">
+<link rel="icon" href="icons/admin-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Anton&display=swap" rel="stylesheet">
 <style>
@@ -31,9 +37,9 @@
   .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px}
   .brand b{font-family:var(--display);font-size:24px;letter-spacing:.5px;direction:ltr}
   .brand b span{color:var(--flare)}
-  nav button{all:unset;display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:6px;cursor:pointer;color:var(--muted);font-weight:600}
-  nav button:hover{background:var(--surface)}
-  nav button.on{background:var(--surface);color:var(--bone);box-shadow:inset -3px 0 0 var(--flare)}
+  aside nav button{all:unset;display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:6px;cursor:pointer;color:var(--muted);font-weight:600}
+  aside nav button:hover{background:var(--surface)}
+  aside nav button.on{background:var(--surface);color:var(--bone);box-shadow:inset -3px 0 0 var(--flare)}
   .who{margin-top:auto;padding:12px;border-top:1px solid var(--line);font-size:13px}
   main{padding:28px 32px;max-width:1280px;width:100%}
   h1{font-size:26px;margin:0 0 4px;font-weight:700}
@@ -99,25 +105,16 @@
   .preview .in{position:relative;padding:18px;display:flex;flex-direction:column;gap:10px;justify-content:flex-end;min-height:300px}
   .preview .ic{width:56px;height:56px;border-radius:14px;object-fit:cover;border:1px solid rgba(255,255,255,.15)}
   .preview ol{margin:0;padding-inline-start:18px;font-size:13px;color:#d9d4ca}
-  .mobilebar{display:none}
   @media (max-width:900px){
-    .app{grid-template-columns:minmax(0,1fr)}
-    html,body{overflow-x:hidden}
-    aside{min-width:0}
+    html,body{overflow-x:clip}
     [data-m]{width:auto!important;flex:1 1 120px!important}
-    aside{position:sticky;top:0;z-index:4;height:auto;flex-direction:row;align-items:center;gap:0;padding:8px 10px;background:var(--ink);border-inline-end:0;border-bottom:1px solid var(--line)}
-    .brand{padding:0 4px 0 10px}.brand .badge{display:none}
-    nav{display:flex;overflow-x:auto;gap:2px;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
-    nav button{white-space:nowrap;padding:8px 10px;font-size:14px}
-    nav button.on{box-shadow:inset 0 -3px 0 var(--flare)}
-    .who{display:none}.mobilebar{display:flex}
     .g4,.g3,.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
-    main{padding:16px}h1{font-size:22px}.v{font-size:21px}
-    .drawer .panel{width:100%;padding:16px}
+    h1{font-size:24px}.v{font-size:21px}
   }
   @media (max-width:520px){.g3,.g2{grid-template-columns:1fr}}
 </style>
 <link rel="stylesheet" href="watch.css">
+<link rel="stylesheet" href="admin.css">
 </head>
 <body>
 
@@ -134,6 +131,7 @@
     <div class="field"><label id="lPassLbl">كلمة المرور</label><div class="pw"><input id="lPass" type="password" class="ltr" autocomplete="current-password"><button type="button" class="eye" data-for="lPass">إظهار</button></div></div>
     <div class="field hide" id="fPass2"><label>تأكيد كلمة المرور</label><div class="pw"><input id="lPass2" type="password" class="ltr" autocomplete="new-password"><button type="button" class="eye" data-for="lPass2">إظهار</button></div>
       <span class="muted" style="font-size:12px">8 أحرف أو أكثر.</span></div>
+    <label class="sw" style="margin-bottom:12px"><span>ابقَ داخلاً على هذا الجهاز<small>لا تفعّلها على جهاز غيرك</small></span><input type="checkbox" id="lKeep"></label>
     <button class="btn" id="lBtn" style="width:100%">دخول</button>
     <div class="links"><a id="lFirst">نسيت كلمة المرور / عندي رمز</a><a id="lDemo">جرّب ببيانات تجريبية</a><a href="intro/index.html">مقدمة التطبيق</a></div>
     <details style="margin-top:14px"><summary class="muted" style="cursor:pointer;font-size:12px">إعدادات الخادم</summary>
@@ -145,22 +143,29 @@
 <!-- App -->
 <div id="appView" class="app hide">
   <aside>
-    <div class="brand"><b>RIVAL<span>X</span></b><span class="badge gold">ADMIN</span></div>
-    <nav id="nav"></nav>
-    <button class="btn ghost mobilebar" id="logout2" style="margin-inline-start:auto;padding:8px 10px">خروج</button>
-    <div class="who"><div id="whoName" class="ltr"></div><div id="whoRoles" class="muted"></div>
+    <div class="brand"><b>RIVAL<span>X</span></b><span class="badge gold">الإدارة</span></div>
+    <nav id="nav" aria-label="الصفحات"></nav>
+    <div class="who"><div id="whoName" class="ltr" style="overflow-wrap:anywhere"></div><div id="whoRoles" class="muted"></div>
       <button class="btn ghost" id="logout" style="margin-top:10px;width:100%">خروج</button></div>
   </aside>
+  <header class="topbar"><b>RIVAL<span>X</span></b>
+    <button id="bell" aria-label="الإشعارات"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4"/></svg><i class="n" id="bellN" style="font-style:normal" hidden></i></button>
+    <button id="menuBtn" aria-label="كل الصفحات"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></header>
+  <div>
+  <nav class="seg" id="seg" aria-label="صفحات هذا القسم"></nav>
   <main id="main"></main>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="الأقسام"></nav>
 </div>
 
-<div class="drawer" id="drawer"><div class="panel" id="drawerBody"></div></div>
+<div class="drawer" id="drawer" role="dialog" aria-modal="true"><div class="panel"><button class="close" id="drawerX" aria-label="إغلاق"></button><div id="drawerBody"></div></div></div>
 <div class="toast" id="toast"></div>
 <div class="drawer" id="dlg" style="justify-content:center;align-items:center;z-index:8"><div class="card" style="width:min(420px,92vw)">
   <p id="dlgMsg" style="margin-top:0;font-weight:600"></p><input id="dlgIn" class="ltr hide" style="width:100%;margin-bottom:12px">
   <div class="row" style="justify-content:flex-end"><button class="btn ghost" id="dlgNo">إلغاء</button><button class="btn" id="dlgYes">تأكيد</button></div></div></div>
 
 <script src="watch.js"></script>
+<script src="admin.js"></script>
 <script>
 'use strict';
 // ───────────────────────── state & API ─────────────────────────
@@ -173,9 +178,10 @@ const store = {
 const S = {
   server: store.get('rx.server') || (location.protocol === 'https:' ? '' : 'http://127.0.0.1:7350'),
   key: store.get('rx.key') || DEFAULT_KEY,
-  token: store.get('rx.token', true) || '', demo: false,
+  token: '', refresh: '', demo: false,
   me: null, content: null, contentVersion: null, cur: 'UT',
 };
+keep.load();
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Number(n || 0).toLocaleString('en-US');
@@ -210,8 +216,9 @@ async function showShot(btn, id, userId) {
     btn.replaceWith(img);
   } catch (e) { btn.disabled = false; btn.textContent = 'تعذّر التحميل'; }
 }
-async function call(id, body) {
+async function call(id, body, again) {
   if (S.demo) return DEMO.call(id, body || {});
+  if (keep.left() < 60000 && S.refresh) await keep.renew();
   const r = await fetch(`${S.server}/v2/rpc/${id}?unwrap`, {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/json' },
@@ -219,7 +226,8 @@ async function call(id, body) {
   });
   const text = await r.text();
   const data = text ? JSON.parse(text) : {};
-  if (r.status === 401) { logout(); throw new Error('انتهت الجلسة، سجّل الدخول مرة أخرى'); }
+  if (r.status === 401 && !again && (await keep.renew())) return call(id, body, true);
+  if (r.status === 401) { S.me = null; logout(); throw new Error('انتهت الجلسة، سجّل الدخول مرة أخرى'); }
   if (r.status !== 200) throw new Error(translate(data.message || ('HTTP ' + r.status)));
   return data;
 }
@@ -286,7 +294,7 @@ async function staffAuth(email, vars) {
     const data = await r.json().catch(() => ({}));
     if (r.status !== 200) throw new Error(authError(data.message || 'تعذّر الدخول'));
     Object.assign(S, { server, key, token: data.token });
-    store.set('rx.server', server); store.set('rx.key', key); store.set('rx.token', data.token, true);
+    store.set('rx.server', server); store.set('rx.key', key); store.set('rx.keep', $('#lKeep').checked ? '1' : '0'); keep.save(data.token, data.refresh_token);
     $('#lPass').value = ''; $('#lPass2').value = ''; $('#lCode').value = ''; setFirst(false);
     await boot();
   } catch (e) {
@@ -295,33 +303,37 @@ async function staffAuth(email, vars) {
   } finally { $('#lBtn').disabled = false; }
 }
 
-function logout() {
-  store.del('rx.token', true); S.token = ''; S.me = null; S.demo = false;
+async function logout() {
+  if (S.me && !S.demo) await pushOff(); // this device stops hearing about somebody who left
+  keep.clear(); S.me = null; S.demo = false; N.state = null; N.last = null;
+  clearInterval(startShell._t);
   $('#appView').classList.add('hide'); $('#loginView').classList.remove('hide');
+  $('#lKeep').checked = store.get('rx.keep') ? keep.mine() : P.installed || matchMedia('(max-width:900px)').matches;
 }
 
 // ───────────────────────── shell ─────────────────────────
 const VIEWS = [
-  { id: 'overview', label: 'نظرة عامة', icon: '◧', show: () => true },
-  { id: 'users', label: 'المستخدمون', icon: '◉', show: () => has('treasurer') || has('referee') },
-  { id: 'challenges', label: 'التحديات والنزاعات', icon: '⚑', show: () => has('referee') },
-  { id: 'support', label: 'طلبات الاتصال', icon: '☎', show: () => has('referee') },
-  { id: 'matches', label: 'المباريات الآن', icon: '▶', show: () => has('referee') },
-  { id: 'bots', label: 'لاعبو المنصة', icon: '🤖', show: () => has('owner') },
-  { id: 'profit', label: 'أرباحي', icon: '★', show: () => has('owner') },
-  { id: 'bank', label: 'البنك والميزانية', icon: '◈', show: () => true },
-  { id: 'gift', label: 'إرسال هدية', icon: '✦', show: () => has('distributor') },
-  { id: 'sales', label: 'طلبات الإيداع', icon: '₪', show: () => has('treasurer') },
-  { id: 'withdraw', label: 'طلبات السحب', icon: '⇩', show: () => has('treasurer') },
-  { id: 'verify', label: 'طلبات التوثيق', icon: '✓', show: () => has('treasurer') },
-  { id: 'transfers', label: 'التحويلات والمحافظ', icon: '⇄', show: () => has('treasurer') },
-  { id: 'bets', label: 'القسائم والتوقعات', icon: '▤', show: () => has('content') },
-  { id: 'limits', label: 'ميزانية التوقعات', icon: '◎', show: () => has('content') },
-  { id: 'races', label: 'سباق الخيل', icon: '⚑', show: () => has('content') },
-  { id: 'channel', label: 'فيديو قناة TOTV', icon: '▶', show: () => has('content') },
-  { id: 'content', label: 'المحتوى والصور', icon: '▦', show: () => has('content') },
-  { id: 'team', label: 'فريق الإدارة', icon: '⚿', show: () => has('owner') },
-  { id: 'audit', label: 'سجل العمليات', icon: '☰', show: () => has('treasurer') },
+  { id: 'overview', label: 'نظرة عامة', show: () => true },
+  { id: 'alerts', label: 'الإشعارات', show: () => true },
+  { id: 'users', label: 'المستخدمون', show: () => has('treasurer') || has('referee') },
+  { id: 'challenges', label: 'التحديات والنزاعات', show: () => has('referee') },
+  { id: 'support', label: 'طلبات الاتصال', show: () => has('referee') },
+  { id: 'matches', label: 'المباريات الآن', show: () => has('referee') },
+  { id: 'bots', label: 'لاعبو المنصة', show: () => has('owner') },
+  { id: 'profit', label: 'أرباحي', show: () => has('owner') },
+  { id: 'bank', label: 'البنك والميزانية', show: () => true },
+  { id: 'gift', label: 'إرسال هدية', show: () => has('distributor') },
+  { id: 'sales', label: 'طلبات الإيداع', show: () => has('treasurer') },
+  { id: 'withdraw', label: 'طلبات السحب', show: () => has('treasurer') },
+  { id: 'verify', label: 'طلبات التوثيق', show: () => has('treasurer') },
+  { id: 'transfers', label: 'التحويلات والمحافظ', show: () => has('treasurer') },
+  { id: 'bets', label: 'القسائم والتوقعات', show: () => has('content') },
+  { id: 'limits', label: 'ميزانية التوقعات', show: () => has('content') },
+  { id: 'races', label: 'سباق الخيل', show: () => has('content') },
+  { id: 'channel', label: 'فيديو قناة TOTV', show: () => has('content') },
+  { id: 'content', label: 'المحتوى والصور', show: () => has('content') },
+  { id: 'team', label: 'فريق الإدارة', show: () => has('owner') },
+  { id: 'audit', label: 'سجل العمليات', show: () => has('treasurer') },
 ];
 const ROLE_AR = { owner: 'المالك', treasurer: 'الخزينة', referee: 'حكم', distributor: 'موزع هدايا', content: 'محرر محتوى' };
 
@@ -333,22 +345,24 @@ async function boot() {
   $('#loginView').classList.add('hide'); $('#appView').classList.remove('hide');
   $('#whoName').textContent = S.me.email || S.me.username;
   $('#whoRoles').textContent = S.me.roles.map((r) => ROLE_AR[r] || r).join(' · ') + (S.demo ? ' · عرض تجريبي' : '');
-  $('#nav').innerHTML = VIEWS.filter((v) => v.show()).map((v) => `<button data-v="${v.id}"><span>${v.icon}</span>${v.label}${v.id === 'sales' ? '<b id="salesBadge" class="navcount" hidden></b>' : ''}${v.id === 'bets' ? '<b id="betsBadge" class="navcount" hidden></b>' : ''}${v.id === 'verify' ? '<b id="verifyBadge" class="navcount" hidden></b>' : ''}${v.id === 'withdraw' ? '<b id="wdBadge" class="navcount" hidden></b>' : ''}</button>`).join('');
-  if (has('treasurer') || has('content')) watchSales();
-  $('#nav').onclick = (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
+  startShell(); pushKeep();
   go(location.hash.slice(1) || 'overview');
 }
 
 function go(id) {
   const v = VIEWS.find((x) => x.id === id && x.show()) || VIEWS[0];
-  location.hash = v.id;
-  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === v.id));
+  // a page opened from a sheet takes the sheet's place, so Back does not open it again
+  $('#drawer').classList.remove('open');
+  if (location.hash !== '#' + v.id || history.state?.sheet) history[history.state?.sheet || !location.hash ? 'replaceState' : 'pushState'](null, '', '#' + v.id);
+  drawNav(); scrollTo(0, 0);
   $('#main').innerHTML = '<div class="empty">…</div>';
   RENDER[v.id]().catch((e) => { $('#main').innerHTML = `<div class="card accent">${esc(e.message)}</div>`; });
 }
 
-function openDrawer(html) { $('#drawerBody').innerHTML = html; $('#drawer').classList.add('open'); }
-function closeDrawer() { $('#drawer').classList.remove('open'); }
+function openDrawer(html) { $('#drawerBody').innerHTML = html; const d = $('#drawer'); if (!d.classList.contains('open')) { d.classList.add('open'); d.firstElementChild.scrollTop = 0; sheetBack(true); } }
+function closeDrawer() { if ($('#drawer').classList.contains('open')) { $('#drawer').classList.remove('open'); sheetBack(false); } }
+$('#drawerX').onclick = closeDrawer;
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#dlg').classList.contains('open')) closeDrawer(); });
 $('#drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') closeDrawer(); });
 
 const coin = (n, signed) => `<span class="mono ltr">${signed && n > 0 ? '+' : ''}${fmt(n)} <span class="muted">${esc(S.cur)}</span></span>`;
@@ -362,34 +376,32 @@ const gameName = (id) => (S.content?.games || []).find((g) => g.id === id)?.name
 const RENDER = {};
 
 RENDER.overview = async () => {
+  $('#main').innerHTML = '<div id="homeAsk"></div><h1 style="margin-bottom:14px">ينتظر قرارك</h1><div id="homeWait"></div><h2>آخر الإشعارات</h2><div id="homeNews"></div><div id="homeRest"></div>';
+  drawHome();
   const o = await call('admin_overview');
-  const b = o.bank, c = o.challenges;
-  $('#main').innerHTML = `
-    <h1>نظرة عامة</h1><p class="sub">كل شيء في المنصة الآن.</p>
-    <div class="grid g4">
-      <div class="card"><div class="k">إجمالي العملة المسكوكة</div><div class="v">${fmt(b.supply)}<small>${esc(S.cur)}</small></div></div>
-      <div class="card"><div class="k">الاحتياطي (عند المنصة)</div><div class="v">${fmt(b.reserve)}<small>${esc(S.cur)}</small></div></div>
-      <div class="card"><div class="k">عند اللاعبين</div><div class="v">${fmt(b.circulating)}<small>${esc(S.cur)}</small></div></div>
-      <div class="card"><div class="k">محجوز في التحديات</div><div class="v">${fmt(b.escrow)}<small>${esc(S.cur)}</small></div></div>
-      <div class="card"><div class="k">محجوز لطلبات السحب</div><div class="v">${fmt(b.payout || 0)}<small>${esc(S.cur)}</small></div></div>
-    </div>
-    <div class="card" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-      <div class="eq">${fmt(b.supply)} = ${fmt(b.reserve)} + ${fmt(b.escrow)} + ${fmt(b.payout || 0)} + ${fmt(b.circulating)}</div>
-      ${b.balanced ? '<span class="badge ok">✓ الحسابات متطابقة</span>' : `<span class="badge bad">✗ فرق ${fmt(b.difference)} — راجع السجل فوراً</span>`}
-    </div>
-    <div class="grid g4" style="margin-top:12px">
-      <div class="card"><div class="k">رسوم المنصة المحصلة</div><div class="v">${fmt(b.feesTotal)}<small>${esc(S.cur)}</small></div></div>
-      <div class="card"><div class="k">أرسلتها الخزينة</div><div class="v">${fmt(b.grantedTotal)}<small>${esc(S.cur)}</small></div></div>
-      <div class="card"><div class="k">مبيعات للمشاهير</div><div class="v">${fmt(b.soldIqd || 0)}<small>IQD</small></div><div class="muted">${fmt(b.soldTotal || 0)} رصيد</div></div>
-      <div class="card"><div class="k">المستخدمون</div><div class="v">${fmt(o.users.total)}</div><div class="muted" style="font-size:12px">اليوم ${fmt(o.users.today)} · محظور ${fmt(o.users.banned)}</div></div>
-      <div class="card"><div class="k">مباريات جارية الآن</div><div class="v">${fmt(o.liveMatches)}</div></div>
-    </div>
-    <h2>التحديات</h2>
-    <div class="grid g4">
-      ${['open', 'live', 'disputed', 'resolved'].map((k) => `<div class="card ${k === 'disputed' && c[k] ? 'accent' : ''}"><div class="k">${STATUS_AR[k]}</div><div class="v">${fmt(c[k] || 0)}</div></div>`).join('')}
-    </div>
+  const b = o.bank, c = o.challenges, box = $('#homeRest');
+  if (!box) return;
+  const cell = (k, v, unit = S.cur) => `<div class="card"><div class="k">${k}</div><div class="v">${fmt(v)}${unit ? `<small>${esc(unit)}</small>` : ''}</div></div>`;
+  box.innerHTML = `
+    <h2>المال الآن</h2>
+    <div class="money"><div><small>عند اللاعبين</small><b>${fmt(b.circulating)}</b></div><div><small>عند المنصة</small><b>${fmt(b.reserve)}</b></div><div><small>محجوز</small><b>${fmt(b.escrow + (b.payout || 0))}</b></div></div>
+    <div style="margin-top:10px">${b.balanced ? '<span class="badge ok">✓ الحسابات متطابقة</span>' : `<span class="badge bad">✗ فرق ${fmt(b.difference)}، راجع السجل فوراً</span>`}</div>
+    <h2>المنصة الآن</h2>
+    <div class="grid g4">${cell('المستخدمون', o.users.total, '')}${cell('سجّلوا اليوم', o.users.today, '')}${cell('مباريات جارية', o.liveMatches, '')}${cell('ينتظرون خصماً', c.open || 0, '')}</div>
+    <details class="more"><summary>كل الأرقام</summary><div class="grid g4">
+      ${cell('إجمالي العملة المسكوكة', b.supply)}${cell('محجوز في التحديات', b.escrow)}${cell('محجوز لطلبات السحب', b.payout || 0)}${cell('رسوم المنصة المحصلة', b.feesTotal)}
+      ${cell('أرسلتها الخزينة', b.grantedTotal)}${cell('مبيعات للمشاهير', b.soldIqd || 0, 'IQD')}${cell('محظورون', o.users.banned, '')}${cell('تحديات انتهت', c.resolved || 0, '')}
+    </div><div class="eq">${fmt(b.supply)} = ${fmt(b.reserve)} + ${fmt(b.escrow)} + ${fmt(b.payout || 0)} + ${fmt(b.circulating)}</div></details>
     <h2>آخر العمليات</h2>
     ${auditTable(o.recent)}`;
+};
+
+// What reached the team, and what this device should be told
+RENDER.alerts = async () => {
+  $('#main').innerHTML = '<h1 style="margin-bottom:14px">الإشعارات</h1><div id="feed"></div><h2>إشعارات هذا الجهاز</h2><div id="alertSet"></div>';
+  N.state = await call('admin_alerts', {}); N.seenWas = N.state.seen; N.items = N.state.items; N.counts = N.state.counts;
+  drawFeed(); drawAlerts();
+  if (N.state.unread) call('admin_alerts', { seen: true }).then((r) => { N.unread = 0; N.state.seen = r.seen; drawNav(); }).catch(() => {});
 };
 
 function auditTable(entries) {
@@ -826,34 +838,6 @@ function salesErr(m) {
   return m;
 }
 
-// new orders: a number on the menu and a short "cash" sound
-let _salesSeen = -1, _wdSeen = -1, _betsSeen = -1;
-function watchSales() {
-  clearInterval(watchSales._t);
-  const tick = async () => {
-    if (has('content')) try {
-      const r = await call('admin_bets', { count: true }), b = $('#betsBadge');
-      if (b) { b.textContent = r.waiting; b.hidden = !r.waiting; }
-      if (_betsSeen >= 0 && r.waiting > _betsSeen) { cashSound(); toast('بطاقة جديدة تنتظر قرارك'); }
-      if (_betsSeen >= 0 && r.waiting !== _betsSeen) RENDER.bets.fresh?.();
-      _betsSeen = r.waiting;
-    } catch (_) {}
-    try {
-      const r = await call('admin_sales', { status: 'pending' });
-      const b = $('#salesBadge'); if (b) { b.textContent = r.pending; b.hidden = !r.pending; }
-      try { const v = await call('admin_verify_list', { status: 'pending' }); const vb = $('#verifyBadge'); if (vb) { vb.textContent = v.pending; vb.hidden = !v.pending; } } catch (_) {}
-      if (_salesSeen >= 0 && r.pending > _salesSeen) { cashSound(); toast('طلب إيداع جديد بانتظار التحقق'); }
-      _salesSeen = r.pending;
-    } catch (_) {}
-    try {
-      const w = await call('admin_withdrawals', { status: 'pending' });
-      const wb = $('#wdBadge'); if (wb) { wb.textContent = w.pending; wb.hidden = !w.pending; }
-      if (_wdSeen >= 0 && w.pending > _wdSeen) { cashSound(); toast('طلب سحب جديد بانتظار التحويل'); }
-      _wdSeen = w.pending;
-    } catch (_) {}
-  };
-  tick(); watchSales._t = setInterval(tick, 30000);
-}
 function cashSound() {
   try {
     const a = new (window.AudioContext || window.webkitAudioContext)();
@@ -1303,7 +1287,7 @@ RENDER.bets = async () => {
     const decide = (b, id, yes, note) => async () => {
       const x = list.find((i) => i.id === id);
       b.disabled = true;
-      try { const d = await call('admin_bet_decide', { u: x.u, id, ok: yes, ...(note ? { note } : {}) }); toast(d.status === 'open' ? 'مقبولة، بانتظار النتيجة' : 'رُفضت ورجعت النقاط'); if (_betsSeen > 0) _betsSeen--; const nb = $('#betsBadge'); if (nb) { nb.textContent = _betsSeen; nb.hidden = _betsSeen < 1; } } catch (e) { toast(e.message, true); }
+      try { const d = await call('admin_bet_decide', { u: x.u, id, ok: yes, ...(note ? { note } : {}) }); toast(d.status === 'open' ? 'مقبولة، بانتظار النتيجة' : 'رُفضت ورجعت النقاط'); news(); } catch (e) { toast(e.message, true); }
       load();
     };
     $('#bl').querySelectorAll('[data-ok]').forEach((b) => (b.onclick = decide(b, b.dataset.ok, true)));
@@ -1644,9 +1628,15 @@ function gReady() {
   document.head.appendChild(sc);
 })();
 $('#lDemo').onclick = () => { S.demo = true; boot(); }; $('#lPass').onkeydown = $('#lPass2').onkeydown = (e) => e.key === 'Enter' && login();
-$('#logout').onclick = logout; $('#logout2').onclick = logout;
+$('#logout').onclick = logout;
 window.addEventListener('hashchange', () => S.me && go(location.hash.slice(1)));
-if (S.token) boot().catch(() => logout()); else logout();
+if (S.token || S.refresh) boot().catch((e) => {
+  if (!S.token) return logout();
+  // the server is waking up or there is no connection: stay signed in and try again
+  $('#loginView').classList.add('hide'); $('#appView').classList.remove('hide');
+  $('#main').innerHTML = `<div class="card"><h2>تعذّر الاتصال بالخادم</h2><p class="muted">${esc(e.message === 'Failed to fetch' || e.message === 'Load failed' ? 'تأكد من الإنترنت، أو انتظر نصف دقيقة حتى يصحو الخادم.' : e.message)}</p><button class="btn" id="again" style="width:100%">حاول مرة أخرى</button></div>`;
+  $('#again').onclick = () => location.reload();
+}); else logout();
 </script>
 <script>
 // Demo mode: sample data so the panel can be explored without a server. Nothing here is real.
@@ -1694,6 +1684,8 @@ const DEMO = (() => {
   const wdset = { enabled: true, minIqd: 5000, maxIqd: 1000000, dailyMax: 2000000, minAccountDays: 0, methods: [{ id: 'zaincash', label: 'زين كاش', enabled: true }, { id: 'superqi', label: 'سوبر كي', enabled: true }, { id: 'fib', label: 'FIB المصرف الأول', enabled: true }] };
   const wds = [{ id: 'WD481920337', at: Date.now() - 50 * 60000, byName: 'haider_77', email: 'haider@example.com', amount: 25000, method: 'zaincash', methodLabel: 'زين كاش', account: '07801234567', name: 'حيدر علي', status: 'pending', balanceNow: 41000, note: '', payRef: '' },
     { id: 'WD118230045', at: Date.now() - 26 * 3600000, byName: 'zahraa.k', email: 'z@example.com', amount: 10000, method: 'superqi', methodLabel: 'سوبر كي', account: '07711112222', name: 'زهراء كريم', status: 'paid', payRef: 'SQ55120', resolvedBy: 'owner', resolvedAt: Date.now() - 25 * 3600000, balanceNow: 3000, note: '' }];
+  const alset = { off: [], gameMin: 0, seen: now - 40 * 60000 };
+  const alnews = [['withdraw', 'طلب سحب: 25,000 د.ع', 'haider_77 ينتظر التحويل عبر زين كاش', 4], ['game', 'لاعب يريد يلعب الدومينو بمبلغ 5,000 د.ع', 'mustafa51 ينتظر خصماً الآن', 12], ['deposit', 'طلب إيداع: 50,000 د.ع', 'sara.k حوّل عبر سوبر كي', 31], ['bet', 'بطاقة تنتظر قرارك', 'برشلونة × ريال مدريد، 300 نقطة بسعر 2.22', 95], ['game', 'لاعب يريد يلعب الطاولي بمبلغ 1,000 د.ع', 'omar77 ينتظر خصماً الآن', 260]].map(([kind, title, body, m], i) => ({ id: 'n' + i, kind, title, body, at: now - m * 60000 }));
   const bank = { supply: 1000000, reserve: 0, escrow: 0, feesTotal: 1180, grantedTotal: 14200, returnedTotal: 300, soldTotal: 25000, soldIqd: 25000 };
   const audit = [
     { at: now - 70 * H, kind: 'mint', amount: 1000000, note: 'رصيد الموسم الأول', byName: 'rivalx_owner' },
@@ -1744,6 +1736,11 @@ const DEMO = (() => {
     channel_save: (b) => Object.assign(cvDemo, { on: !!b.on, title: b.title || '', id: b.url ? '' : b.id || '', size: b.size || cvDemo.size, url: b.url || '' }),
     content_get: () => ({ content: JSON.parse(JSON.stringify(content)), version }),
     content_set: (b) => { if (!/^[A-Z]{2,5}$/.test(b.content.currency.code)) fail('currency code: 2-5 capital letters, e.g. UT'); Object.assign(content, JSON.parse(JSON.stringify(b.content))); version = 'v' + (Number(version.slice(1)) + 1); log({ kind: 'content', note: 'content updated (' + content.games.length + ' games)' }); return { version }; },
+    admin_alerts: (b) => {
+      if (b.off) alset.off = b.off; if (b.gameMin !== undefined) alset.gameMin = b.gameMin; if (b.seen) alset.seen = Date.now();
+      return { ...alset, items: alnews, unread: alnews.filter((x) => x.at > alset.seen).length, kinds: ['deposit', 'withdraw', 'verify', 'game', 'support', 'dispute', 'bet'], devices: 0, push: true, sent: 0,
+        counts: { deposit: orders.filter((o) => o.status === 'pending').length, withdraw: wds.filter((o) => o.status === 'pending').length, bet: (S.mockBets || []).filter((x) => x.status === 'review').length, dispute: challenges.filter((x) => x.status === 'disputed').length, game: 2, verify: 0, support: 0 } };
+    },
     admin_overview: () => {
       const c = {}; challenges.forEach((x) => (c[x.status] = (c[x.status] || 0) + 1));
       return { bank: recount(), users: { total: users.length, today: 2, banned: users.filter((u) => u.banned).length }, challenges: c, liveMatches: 0, recent: audit.slice(0, 10) };

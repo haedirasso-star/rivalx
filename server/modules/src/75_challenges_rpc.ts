@@ -187,6 +187,13 @@ function rpcChallengeCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
       rxNotify(nk, inviteId, 'challenge', { id: id, game: game, stake: stake, from: ch.creatorName, invite: true }, 110, userId, true);
     } catch (e) {}
   } else arAnnounce(nk, logger, userId, { kind: 'game', id: id, from: ch.creatorName, game: game, title: String((picked.game as any).name_ar || (picked.game as any).nameAr || ''), stake: stake });
+  // the owner hears that a player wants to play this game for this much (at most one a minute from
+  // the same player); a private match and a free one are nobody else's news
+  if (!inviteId && stake > 0 && !nk.localcacheGet('al_game_' + userId, 0)) {
+    nk.localcachePut('al_game_' + userId, 1, 60);
+    var gameAr = String((picked.game as any).name_ar || game);
+    alTell(ctx, nk, logger, 'game', 'لاعب يريد يلعب ' + gameAr + ' بمبلغ ' + alMoney(stake), ch.creatorName + ' ينتظر خصماً الآن', stake);
+  }
   return JSON.stringify(chView(ch, userId, false));
 }
 
@@ -405,6 +412,7 @@ function rpcChallengeReport(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   chSave(nk, ch, loaded.version);
   var fresh = chLoad(nk, ch.id);
   ch = chApply(nk, logger, fresh.ch, fresh.version);
+  if (ch.status === 'disputed') alTell(ctx, nk, logger, 'dispute', 'نزاع يحتاج قرارك', ch.creatorName + ' و ' + ch.opponentName + ' يختلفان على مباراة بـ ' + alMoney(ch.stake), ch.stake);
   return JSON.stringify(chView(ch, userId, false));
 }
 

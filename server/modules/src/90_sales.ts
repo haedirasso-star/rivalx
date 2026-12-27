@@ -209,6 +209,7 @@ function rpcPurchaseSubmit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
     { collection: SL_ORDERS + '_by', key: key, userId: by, value: { id: id }, permissionRead: 0, permissionWrite: 0 },
   ]);
   adAudit(nk, ctx, 'purchase_order', { userId: by, username: ctx.username || '', amount: order.coins, note: id + ' · ' + iqd + ' IQD · ' + method.label });
+  alTell(ctx, nk, logger, 'deposit', 'طلب إيداع: ' + alMoney(iqd), order.byName + ' حوّل عبر ' + method.label, iqd);
   return JSON.stringify(slView(order, false));
 }
 

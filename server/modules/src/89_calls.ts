@@ -370,7 +370,7 @@ var AR_MARKETS: { [k: string]: string } = {
 function arText(c: { [k: string]: any }): { title: string; body: string } {
   var says: { [k: string]: string } = { win: 'يفوز', top2: 'يصل ضمن أول 2', top3: 'يصل ضمن أول 3' };
   if (c.kind === 'race') return { title: 'تحدي خيل جديد في الساحة', body: c.from + ': ' + (says[c.bet] ? c.h + (c.yes ? ' ' : ' لا ') + says[c.bet] : (c.yes ? 'يتحقق ' : 'لا يتحقق ') + (AR_MARKETS[c.bet] || 'توقّع') + (c.h ? ' (' + c.h + ')' : c.pick === 'odd' ? ' (فردي)' : ' (زوجي)')) + '، السعر ' + Number(c.price).toFixed(2) };
-  return { title: 'لاعب يبحث عن خصم', body: c.from + ' يريد لعب ' + (c.title || 'مباراة') + (c.stake ? ' بـ ' + Number(c.stake).toLocaleString('en-US') + ' د.ع' : ' مجاناً') };
+  return { title: 'لاعب يبحث عن خصم', body: c.from + ' يريد لعب ' + (c.title || 'مباراة') + (c.stake ? ' بـ ' + rxNum(c.stake) + ' د.ع' : ' مجاناً') };
 }
 
 function rpcArenaAlerts(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {

@@ -214,6 +214,11 @@ function rxUsername(nk, userId) {
     catch (e) { }
     return 'player';
 }
+// 25000 -> "25,000". The server's JavaScript has no toLocaleString('en-US') for numbers: it throws.
+function rxNum(n) {
+    var t = String(Math.round((Number(n) || 0) * 100) / 100).split('.');
+    return t[0].replace(/\B(?=(\d{3})+$)/g, ',') + (t[1] ? '.' + t[1] : '');
+}
 // Elo rating maths. Pure functions, no server calls, so they are unit-tested directly.
 function eloExpected(ratingA, ratingB) {
     return 1 / (1 + Math.pow(10, (ratingB - ratingA) / 400));
@@ -4347,6 +4352,13 @@ function rpcChallengeCreate(ctx, logger, nk, payload) {
     }
     else
         arAnnounce(nk, logger, userId, { kind: 'game', id: id, from: ch.creatorName, game: game, title: String(picked.game.name_ar || picked.game.nameAr || ''), stake: stake });
+    // the owner hears that a player wants to play this game for this much (at most one a minute from
+    // the same player); a private match and a free one are nobody else's news
+    if (!inviteId && stake > 0 && !nk.localcacheGet('al_game_' + userId, 0)) {
+        nk.localcachePut('al_game_' + userId, 1, 60);
+        var gameAr = String(picked.game.name_ar || game);
+        alTell(ctx, nk, logger, 'game', 'لاعب يريد يلعب ' + gameAr + ' بمبلغ ' + alMoney(stake), ch.creatorName + ' ينتظر خصماً الآن', stake);
+    }
     return JSON.stringify(chView(ch, userId, false));
 }
 function rpcChallengeList(ctx, logger, nk, payload) {
@@ -4594,6 +4606,8 @@ function rpcChallengeReport(ctx, logger, nk, payload) {
     chSave(nk, ch, loaded.version);
     var fresh = chLoad(nk, ch.id);
     ch = chApply(nk, logger, fresh.ch, fresh.version);
+    if (ch.status === 'disputed')
+        alTell(ctx, nk, logger, 'dispute', 'نزاع يحتاج قرارك', ch.creatorName + ' و ' + ch.opponentName + ' يختلفان على مباراة بـ ' + alMoney(ch.stake), ch.stake);
     return JSON.stringify(chView(ch, userId, false));
 }
 // Referee tools. Referees are the user ids listed in the RIVALX_ADMINS runtime variable.
@@ -6510,14 +6524,14 @@ function pushTopic(nk, topic, title, body, data) {
 }
 // Arabic text of the phone notification for each kind of in-app notification.
 function pushText(subject, content) {
-    var amount = content.amount ? Number(content.amount).toLocaleString('en-US') + ' د.ع' : '';
+    var amount = content.amount ? rxNum(content.amount) + ' د.ع' : '';
     switch (subject) {
         case 'challenge':
-            return { title: 'دعوة لمباراة', body: (content.from || 'لاعب') + ' يدعوك لمباراة' + (content.stake ? ' بـ ' + Number(content.stake).toLocaleString('en-US') + ' د.ع' : ' مجانية') };
+            return { title: 'دعوة لمباراة', body: (content.from || 'لاعب') + ' يدعوك لمباراة' + (content.stake ? ' بـ ' + rxNum(content.stake) + ' د.ع' : ' مجانية') };
         case 'opponent_found':
             return { title: 'لقينا لك خصم!', body: (content.opponent || 'خصمك') + ' جاهز، ادخل للمباراة الآن' };
         case 'call_taken':
-            return { title: 'قبلوا تحديك', body: content.from + ' قبل ' + Number(content.points).toLocaleString('en-US') + ' نقطة على ' + content.h };
+            return { title: 'قبلوا تحديك', body: content.from + ' قبل ' + rxNum(content.points) + ' نقطة على ' + content.h };
         case 'coins':
             return { title: 'وصلك رصيد', body: 'وصلك ' + amount + (content.from ? ' من ' + content.from : '') };
         case 'order':
@@ -6547,6 +6561,7 @@ function pushSend(nk, userId, title, body, data) {
                 notification: { title: title, body: body },
                 data: data,
                 android: { priority: 'high', notification: { channel_id: 'rivalx', sound: 'default' } },
+                webpush: { headers: { TTL: '86400', Urgency: 'high' } },
             },
         }), 5000);
         if (res.code === 200)
@@ -8024,7 +8039,7 @@ function arText(c) {
     var says = { win: 'يفوز', top2: 'يصل ضمن أول 2', top3: 'يصل ضمن أول 3' };
     if (c.kind === 'race')
         return { title: 'تحدي خيل جديد في الساحة', body: c.from + ': ' + (says[c.bet] ? c.h + (c.yes ? ' ' : ' لا ') + says[c.bet] : (c.yes ? 'يتحقق ' : 'لا يتحقق ') + (AR_MARKETS[c.bet] || 'توقّع') + (c.h ? ' (' + c.h + ')' : c.pick === 'odd' ? ' (فردي)' : ' (زوجي)')) + '، السعر ' + Number(c.price).toFixed(2) };
-    return { title: 'لاعب يبحث عن خصم', body: c.from + ' يريد لعب ' + (c.title || 'مباراة') + (c.stake ? ' بـ ' + Number(c.stake).toLocaleString('en-US') + ' د.ع' : ' مجاناً') };
+    return { title: 'لاعب يبحث عن خصم', body: c.from + ' يريد لعب ' + (c.title || 'مباراة') + (c.stake ? ' بـ ' + rxNum(c.stake) + ' د.ع' : ' مجاناً') };
 }
 function rpcArenaAlerts(ctx, logger, nk, payload) {
     var me = rxRequireUser(ctx);
@@ -8170,7 +8185,7 @@ function rpcCouponPlace(ctx, logger, nk, payload) {
         throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
     var first = Math.min.apply(null, now.legs.map(function (l) { return l.ts; }));
     var p = { id: id, match: '', ts: first, lg: '', h: 'قسيمة', a: now.legs.length + ' مباريات', market: CP.MARKET, pick: '', points: points, price: price, pays: cpPays(points, price), status: 'open', at: Date.now(), legs: now.legs };
-    return lmPlace(ctx, nk, userId, p, 'football');
+    return lmPlace(ctx, nk, logger, userId, p, 'football');
 }
 // ---------------------------------------------------------------- the reserve
 // Puts w points (or takes them back, sign -1) on every match and choice of a coupon.
@@ -8446,7 +8461,7 @@ function lmReserve(ctx, nk, sport, ev, market, pick, points, price) {
 }
 // Writes a prediction, its points and its reserve together. Another player's prediction at the
 // same moment only means trying again; the same player pressing twice does not.
-function lmPlace(ctx, nk, userId, p, sport) {
+function lmPlace(ctx, nk, logger, userId, p, sport) {
     var seen = '';
     for (var go = 0; go < 6; go++) {
         var cur = prPoints(nk, userId);
@@ -8473,7 +8488,7 @@ function lmPlace(ctx, nk, userId, p, sport) {
             continue;
         }
         if (p.status === 'review')
-            rvTell(ctx, nk, p);
+            rvTell(ctx, nk, logger, p);
         return JSON.stringify({ ok: true, points: cur.points - p.points, item: p });
     }
     throw rxError(ERR.ABORTED, 'try again');
@@ -9351,7 +9366,7 @@ function rpcPredPlace(ctx, logger, nk, payload) {
     if (open >= PR.MAX_OPEN)
         throw rxError(ERR.FAILED_PRECONDITION, 'too many open predictions');
     var p = { id: rid || nk.uuidv4(), match: m.id, ts: m.ts, lg: m.lg, h: m.h.n, a: m.a.n, market: market, pick: pick, points: points, price: price, pays: Math.floor(points * price + 1e-6), status: 'open', at: Date.now() };
-    return lmPlace(ctx, nk, userId, p, 'football');
+    return lmPlace(ctx, nk, logger, userId, p, 'football');
 }
 // Horse races for the free predictions. The staff enter a race and its runners from the public
 // programme, and the finishing order after it is run. The prices here are a suggestion: the
@@ -10681,13 +10696,17 @@ function rvTeam(ctx, nk) {
 }
 // A message on the team's phones that one waits, at most one in half a minute. Never in the way
 // of the prediction, which is already written.
-function rvTell(ctx, nk, p) {
+function rvTell(ctx, nk, logger, p) {
     try {
+        var said = rxNum(p.points) + ' نقطة بسعر ' + p.price;
+        alTell(ctx, nk, logger, 'bet', 'بطاقة تنتظر قرارك', (p.legs ? 'قسيمة من ' + p.legs.length + ' مباريات' : p.h + ' × ' + p.a) + '، ' + said, p.points);
+        if (alMembers(nk).ids.length)
+            return; // the dashboard's own notifications are on
         if (nk.localcacheGet('rv_told', 0) || !nk.localcacheGet('rx_fcm_sa', ''))
             return;
         nk.localcachePut('rv_told', 1, 30);
         var what = p.legs ? 'قسيمة من ' + p.legs.length + ' مباريات' : p.h + ' × ' + p.a;
-        rvTeam(ctx, nk).forEach(function (id) { pushSend(nk, id, 'توقع جديد ينتظر قرارك', what + '، ' + p.points.toLocaleString('en-US') + ' نقطة بسعر ' + p.price, { kind: 'review' }); });
+        rvTeam(ctx, nk).forEach(function (id) { pushSend(nk, id, 'توقع جديد ينتظر قرارك', what + '، ' + rxNum(p.points) + ' نقطة بسعر ' + p.price, { kind: 'review' }); });
     }
     catch (e) { }
 }
@@ -10911,6 +10930,7 @@ function rpcSupportCallback(ctx, logger, nk, payload) {
         },
     ]);
     logger.info('support callback requested by %s', userId);
+    alTell(ctx, nk, logger, 'support', 'طلب اتصال', acc.user.username + ': ' + problem);
     return JSON.stringify({ ok: true, id: id });
 }
 function spAll(nk) {
@@ -11161,6 +11181,7 @@ function rpcPurchaseSubmit(ctx, logger, nk, payload) {
         { collection: SL_ORDERS + '_by', key: key, userId: by, value: { id: id }, permissionRead: 0, permissionWrite: 0 },
     ]);
     adAudit(nk, ctx, 'purchase_order', { userId: by, username: ctx.username || '', amount: order.coins, note: id + ' · ' + iqd + ' IQD · ' + method.label });
+    alTell(ctx, nk, logger, 'deposit', 'طلب إيداع: ' + alMoney(iqd), order.byName + ' حوّل عبر ' + method.label, iqd);
     return JSON.stringify(slView(order, false));
 }
 function slMine(nk, userId) {
@@ -11389,6 +11410,7 @@ function rpcVerifyRequest(ctx, logger, nk, payload) {
     };
     nk.storageWrite([{ collection: VF_REQ, key: String(9999999999999 - at) + '_' + userId, userId: RX.SYSTEM_USER, value: request, permissionRead: 0, permissionWrite: 0 }]);
     vfSetMeta(nk, userId, { verifyStatus: 'pending', verifyNote: '' });
+    alTell(ctx, nk, logger, 'verify', 'طلب توثيق', request.username + ' طلب علامة التوثيق');
     return JSON.stringify({ status: 'pending' });
 }
 function rpcAdminVerifyList(ctx, logger, nk, payload) {
@@ -11674,6 +11696,7 @@ function rpcWithdrawSubmit(ctx, logger, nk, payload) {
         throw rxError(ERR.FAILED_PRECONDITION, 'wd_pending');
     }
     adAudit(nk, ctx, 'withdraw_request', { userId: userId, username: order.byName, amount: amount, note: id + ' · ' + method.label });
+    alTell(ctx, nk, logger, 'withdraw', 'طلب سحب: ' + alMoney(amount), order.byName + ' ينتظر التحويل عبر ' + method.label, amount);
     return JSON.stringify(wdView(order, false));
 }
 function rpcWithdrawMine(ctx, logger, nk, payload) {
@@ -12873,6 +12896,153 @@ function alSignal(state, view, game, data) {
     out.seen = !!(state.reviewers && state.reviewers[who]);
     return JSON.stringify(out);
 }
+// News for the team: a deposit or a withdrawal is asked for, a player looks for an opponent, a
+// prediction waits. Each is kept in one short list the dashboard shows, and sent to the phones and
+// computers where a member of the team turned notifications on in the dashboard.
+//
+// A phone's address is kept with the push tokens of the staff account (86_push); what each member
+// wants to hear, and the last time they looked, is in 'staff_push'.
+var AL = {
+    FEED: 'staff_feed', PREFS: 'staff_push', KEEP: 80,
+    // who hears what; the owner hears everything
+    ROLE: { deposit: 'treasurer', withdraw: 'treasurer', verify: 'treasurer', game: 'referee', support: 'referee', dispute: 'referee', bet: 'content' },
+};
+function alPrefs(nk, userId) {
+    var o = nk.storageRead([{ collection: AL.PREFS, key: 'prefs', userId: userId }]);
+    var v = o.length ? o[0].value : {};
+    return { off: v.off || [], gameMin: Number(v.gameMin) || 0, seen: Number(v.seen) || 0, version: o.length ? o[0].version : '*' };
+}
+function alSavePrefs(nk, userId, p) {
+    nk.storageWrite([{ collection: AL.PREFS, key: 'prefs', userId: userId, value: { off: p.off, gameMin: p.gameMin, seen: p.seen }, permissionRead: 0, permissionWrite: 0 }]);
+}
+// The accounts that turned notifications on somewhere.
+function alMembers(nk) {
+    var o = nk.storageRead([{ collection: AL.PREFS, key: 'members', userId: RX.SYSTEM_USER }]);
+    return { ids: o.length ? o[0].value['ids'] || [] : [], version: o.length ? o[0].version : '*' };
+}
+function alMember(nk, userId, on) {
+    for (var a = 0; a < 4; a++) {
+        var cur = alMembers(nk), has = rxIndexOf(cur.ids, userId) !== -1;
+        if (has === on)
+            return;
+        var ids = cur.ids.filter(function (x) { return x !== userId; });
+        if (on)
+            ids.push(userId);
+        try {
+            nk.storageWrite([{ collection: AL.PREFS, key: 'members', userId: RX.SYSTEM_USER, value: { ids: ids.slice(-60) }, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
+            return;
+        }
+        catch (e) { }
+    }
+}
+function alHears(roles, kind) {
+    return rxIndexOf(roles, 'owner') !== -1 || rxIndexOf(roles, AL.ROLE[kind]) !== -1;
+}
+function alFeed(nk) {
+    var o = nk.storageRead([{ collection: AL.FEED, key: 'list', userId: RX.SYSTEM_USER }]);
+    return { items: o.length ? o[0].value['items'] || [] : [], version: o.length ? o[0].version : '*' };
+}
+function alMoney(n) {
+    return rxNum(n || 0) + ' د.ع';
+}
+// Tells the team. It never gets in the way of what the player did, which is already saved.
+function alTell(ctx, nk, logger, kind, title, body, amount) {
+    try {
+        var item = { id: nk.uuidv4().slice(0, 8), at: Date.now(), kind: kind, title: title, body: String(body).substr(0, 180), amount: Number(amount) || 0 };
+        for (var a = 0; a < 5; a++) {
+            var f = alFeed(nk);
+            try {
+                nk.storageWrite([{ collection: AL.FEED, key: 'list', userId: RX.SYSTEM_USER, value: { items: [item].concat(f.items).slice(0, AL.KEEP) }, version: f.version, permissionRead: 0, permissionWrite: 0 }]);
+                break;
+            }
+            catch (e) { }
+        }
+        if (!nk.localcacheGet('rx_fcm_sa', ''))
+            return;
+        alMembers(nk).ids.forEach(function (id) {
+            try {
+                var p = alPrefs(nk, id);
+                if (rxIndexOf(p.off, kind) !== -1 || (kind === 'game' && item.amount < p.gameMin))
+                    return;
+                if (!alHears(rxRolesOf(ctx, nk, id), kind))
+                    return;
+                pushSend(nk, id, title, item.body, { kind: kind, id: item.id });
+            }
+            catch (e) {
+                logger.warn('team news: %s', String(e.message || e));
+            }
+        });
+    }
+    catch (e) {
+        logger.warn('team news: %s', String(e.message || e));
+    }
+}
+// How many of each kind wait for somebody.
+function alCounts(nk, roles) {
+    var ask = {
+        deposit: [SL_ORDERS, 'pending'], withdraw: [WD_COLLECTION, 'pending'], verify: [VF_REQ, 'pending'],
+        support: [SP_COLLECTION, 'open'], dispute: [CH_COLLECTION, 'disputed'], game: [CH_COLLECTION, 'open'], bet: [RV.WAIT, ''],
+    };
+    var out = {};
+    for (var k in ask) {
+        if (!alHears(roles, k))
+            continue;
+        out[k] = Number(nk.sqlQuery("SELECT COUNT(*) AS n FROM storage WHERE collection = $1 AND user_id = $2 AND ($3 = '' OR value->>'status' = $3)", [ask[k][0], RX.SYSTEM_USER, ask[k][1]])[0]['n']) || 0;
+    }
+    return out;
+}
+// {} the list, the counts and my choices. With token: this device gets the notifications;
+// forget: it does not any more. off, gameMin: what I want to hear. seen: I have looked.
+// test: one to my own devices.
+function rpcAdminAlerts(ctx, logger, nk, payload) {
+    var me = adStaff(ctx, nk), q = rxParse(payload || '{}');
+    var tokenOk = function (t) { return typeof t === 'string' && t.length >= 20 && t.length <= 4096 && /^[A-Za-z0-9_:\-]+$/.test(t); };
+    var p = alPrefs(nk, me.userId), sent = undefined;
+    if (q.token !== undefined || q.forget !== undefined) {
+        var token = q.token !== undefined ? q.token : q.forget;
+        if (!tokenOk(token))
+            throw rxError(ERR.INVALID, 'bad token');
+        for (var a = 0; a < 4; a++) {
+            var cur = pushTokens(nk, me.userId), list = cur.tokens.filter(function (t) { return t !== token; });
+            if (q.token !== undefined)
+                list.unshift(token);
+            try {
+                pushSaveTokens(nk, me.userId, list.slice(0, PUSH_MAX_TOKENS), cur.version);
+                alMember(nk, me.userId, list.length > 0);
+                break;
+            }
+            catch (e) { }
+        }
+    }
+    if (q.off !== undefined || q.gameMin !== undefined || q.seen === true) {
+        if (q.off !== undefined) {
+            if (!Array.isArray(q.off))
+                throw rxError(ERR.INVALID, 'off is a list');
+            p.off = Object.keys(AL.ROLE).filter(function (k) { return rxIndexOf(q.off, k) !== -1; });
+        }
+        if (q.gameMin !== undefined) {
+            var min = Number(q.gameMin);
+            if (!(min >= 0) || min !== Math.floor(min) || min > 1000000000)
+                throw rxError(ERR.INVALID, 'the lowest amount is a whole number');
+            p.gameMin = min;
+        }
+        if (q.seen === true)
+            p.seen = Date.now();
+        alSavePrefs(nk, me.userId, p);
+    }
+    if (q.test === true) {
+        if (nk.localcacheGet('al_test_' + me.userId, 0))
+            throw rxError(ERR.FAILED_PRECONDITION, 'wait a few seconds');
+        nk.localcachePut('al_test_' + me.userId, 1, 5);
+        sent = pushSend(nk, me.userId, 'الإشعارات تعمل', 'هكذا يصلك طلب الإيداع والسحب ومن يبحث عن خصم.', { kind: 'test', id: 'test' });
+    }
+    var items = alFeed(nk).items.filter(function (x) { return alHears(me.roles, x.kind); });
+    return JSON.stringify({
+        items: items, unread: items.filter(function (x) { return x.at > p.seen; }).length, seen: p.seen,
+        off: p.off, gameMin: p.gameMin, kinds: Object.keys(AL.ROLE).filter(function (k) { return alHears(me.roles, k); }),
+        devices: pushTokens(nk, me.userId).tokens.length, push: !!nk.localcacheGet('rx_fcm_sa', ''), counts: alCounts(nk, me.roles), sent: sent,
+    });
+}
 // Entry point. Nakama calls InitModule once when the server starts.
 // Handlers must be top-level functions passed by name (a Nakama JavaScript runtime rule).
 function InitModule(ctx, logger, nk, initializer) {
@@ -12965,6 +13135,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_user_get', rpcAdminUserGet);
     initializer.registerRpc('admin_user_ban', rpcAdminUserBan);
     initializer.registerRpc('admin_challenges', rpcAdminChallenges);
+    initializer.registerRpc('admin_alerts', rpcAdminAlerts);
     initializer.registerRpc('admin_matches', rpcAdminMatches);
     initializer.registerRpc('bank_integrity', rpcBankIntegrity);
     initializer.registerRpc('staff_list', rpcStaffList);

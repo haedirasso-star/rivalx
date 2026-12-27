@@ -60,6 +60,7 @@ function rpcVerifyRequest(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: 
   };
   nk.storageWrite([{ collection: VF_REQ, key: String(9999999999999 - at) + '_' + userId, userId: RX.SYSTEM_USER, value: request, permissionRead: 0, permissionWrite: 0 }]);
   vfSetMeta(nk, userId, { verifyStatus: 'pending', verifyNote: '' });
+  alTell(ctx, nk, logger, 'verify', 'طلب توثيق', request.username + ' طلب علامة التوثيق');
   return JSON.stringify({ status: 'pending' });
 }
 

@@ -211,6 +211,7 @@ function rpcWithdrawSubmit(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
     throw rxError(ERR.FAILED_PRECONDITION, 'wd_pending');
   }
   adAudit(nk, ctx, 'withdraw_request', { userId: userId, username: order.byName, amount: amount, note: id + ' · ' + method.label });
+  alTell(ctx, nk, logger, 'withdraw', 'طلب سحب: ' + alMoney(amount), order.byName + ' ينتظر التحويل عبر ' + method.label, amount);
   return JSON.stringify(wdView(order, false));
 }
 

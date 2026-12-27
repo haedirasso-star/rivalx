@@ -1,5 +1,5 @@
 name: Website (control panel, game images, intro)
-# Puts the finished website together (branch gh-pages) and hands it to the public repository
+# Puts the finished website together (branch site-build) and hands it to the public repository
 # rivalx-site, which serves https://totv.online/ (this project is private; its code is not there).
 # The hand-over needs the secret SITE_TOKEN: a token that may write to rivalx-site only.
 on:
@@ -59,15 +59,26 @@ jobs:
           git fetch -q --depth 1 origin config
           git show FETCH_HEAD:app.json > site/app.json
           git show FETCH_HEAD:races.json > site/races.json
-      - name: Push site/ to gh-pages
+      - name: Keep the finished site (branch site-build)
         run: |
           cd site
           touch .nojekyll
-          git init -q -b gh-pages
+          git init -q -b site-build
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
           git commit -qm "site from ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" site-build
+      - name: The old address (branch gh-pages) leads to totv.online
+        run: |
+          # pictures and files stay for older versions of the app; every page moves on
+          cp -r site /tmp/old && cd /tmp/old && rm -rf .git
+          for f in index.html app/index.html admin/index.html download/index.html 404.html; do cp "$GITHUB_WORKSPACE/tool/old_address.html" "$f"; done
+          git init -q -b gh-pages
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -qm "old address, from ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
       - name: Hand it to the public site
         env:
@@ -75,4 +86,4 @@ jobs:
         run: |
           [ -n "$TOKEN" ] || { echo "::warning::SITE_TOKEN is not set: totv.online was not renewed"; exit 0; }
           cd site && echo totv.online > CNAME && git add CNAME && git commit -q --amend --no-edit
-          git push -qf "https://x-access-token:$TOKEN@github.com/${GITHUB_REPOSITORY_OWNER}/rivalx-site.git" gh-pages
+          git push -qf "https://x-access-token:$TOKEN@github.com/${GITHUB_REPOSITORY_OWNER}/rivalx-site.git" site-build:gh-pages

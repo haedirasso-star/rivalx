@@ -85,6 +85,16 @@ jobs:
               except Exception as x: print('source page', i, 'failed', x)
           s, r = req('/v2/rpc/my_news?unwrap', {}, bearer); print('notices', s, r); assert s == 200, r
           s, r = req('/v2/rpc/admin_results?unwrap', {}, bearer); print('results desk for a player', s); assert s == 403, r
+          s, r = req('/v2/rpc/app_update?unwrap', {}, bearer); print('app update', s, r); assert s == 200, r
+          s, r = req('/v2/rpc/admin_update?unwrap', {}, bearer); print('sending updates for a player', s); assert s == 403, r
+          def head(u, m='HEAD'):
+              with urllib.request.urlopen(urllib.request.Request(u, method=m, headers={'User-Agent': 'Mozilla/5.0'}), timeout=60) as f: return f.geturl(), f.status, int(f.headers.get('Content-Length') or 0), f.headers.get('Content-Type'), f.read() if m == 'GET' else b''
+          v = json.loads(head('https://totv.online/download/version.json', 'GET')[4]); print('build on the site', v)
+          for f in v['files'].values():
+              h = head('https://totv.online/download/' + f['file'] + '?v=' + str(v['code'])); print(h[:4]); assert h[1] == 200 and h[2] == f['size'], h
+          for u in ['https://totv.online/', 'https://totv.online/app/', 'https://totv.online/admin/', 'https://totv.online/content/avatars/fox.png', 'https://haedirasso-star.github.io/rivalx/content/avatars/fox.png', 'https://www.totv.online/', 'http://totv.online/']:
+              try: print('page', u, head(u)[:4])
+              except Exception as x: print('page', u, 'FAILED', x)
           # the account made for this check goes away with it
           x = urllib.request.Request(url + '/v2/account', headers={'Authorization': bearer}, method='DELETE')
           try: print('check account removed', urllib.request.urlopen(x, timeout=30).status)

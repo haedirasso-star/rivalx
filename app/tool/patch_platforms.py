@@ -95,6 +95,10 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // the small file: only what a 64-bit phone runs, also from the plugins
+            if (project.findProperty("target-platform") == "android-arm64") {
+                excludes += listOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
+            }
         }
     }""", 1)
                 t = t.replace('signingConfig = signingConfigs.getByName("debug")',

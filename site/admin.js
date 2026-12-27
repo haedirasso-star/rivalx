@@ -132,7 +132,7 @@ const P = {
 // This device's own address for notifications, asked from Google directly. Their library keeps one
 // address for the whole site, so it would switch off the game app's notifications in this browser.
 const VAPID = 'BDOU99-h67HcA6JeFXHbSNMu7e2yNNu3RzoMj8TM4W88jITfq7ZmPvIM1Iv-4_l2LxQcYwhqby2xGpWwzjfAnG4';
-const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const urlB64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 async function gAsk(url, body, headers) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': FB.apiKey, ...headers }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error('تعذّر الاتصال بخدمة الإشعارات (' + r.status + ')');
@@ -143,8 +143,8 @@ async function deviceToken() {
   const key = Uint8Array.from(atob(VAPID.replace(/-/g, '+').replace(/_/g, '/') + '='), (c) => c.charCodeAt(0));
   const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
   const id = crypto.getRandomValues(new Uint8Array(17)); id[0] = 0x70 | (id[0] & 15);
-  const inst = await gAsk(`https://firebaseinstallations.googleapis.com/v1/projects/${FB.projectId}/installations`, { fid: b64(id).slice(0, 22), authVersion: 'FIS_v2', appId: FB.appId, sdkVersion: 'w:0.6.9' });
-  const out = await gAsk(`https://fcmregistrations.googleapis.com/v1/projects/${FB.projectId}/registrations`, { web: { endpoint: sub.endpoint, auth: b64(sub.getKey('auth')), p256dh: b64(sub.getKey('p256dh')) } }, { 'x-goog-firebase-installations-auth': 'FIS ' + inst.authToken.token });
+  const inst = await gAsk(`https://firebaseinstallations.googleapis.com/v1/projects/${FB.projectId}/installations`, { fid: urlB64(id).slice(0, 22), authVersion: 'FIS_v2', appId: FB.appId, sdkVersion: 'w:0.6.9' });
+  const out = await gAsk(`https://fcmregistrations.googleapis.com/v1/projects/${FB.projectId}/registrations`, { web: { endpoint: sub.endpoint, auth: urlB64(sub.getKey('auth')), p256dh: urlB64(sub.getKey('p256dh')) } }, { 'x-goog-firebase-installations-auth': 'FIS ' + inst.authToken.token });
   return out.token;
 }
 async function pushOn(b) {

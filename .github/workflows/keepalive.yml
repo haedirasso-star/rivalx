@@ -19,3 +19,9 @@ jobs:
             *onrender.com*) curl -fsS -m 90 -o /dev/null -w "health %{http_code} in %{time_total}s\n" "$url/healthcheck" || echo "server not answering yet";;
             *) echo "app.json server is '$url' (not the Render server): nothing to ping";;
           esac
+      # the app's signing key lives in the Actions cache, which drops what nobody asks for in a week
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.rxkey
+          key: rivalx-signing-key-v1
+          fail-on-cache-miss: true

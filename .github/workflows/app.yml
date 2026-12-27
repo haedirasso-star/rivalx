@@ -42,7 +42,7 @@ jobs:
         run: |
           mkdir -p ~/.rxkey
           if [ -n "$KS" ]; then echo "$KS" | base64 -d > ~/.rxkey/rivalx.jks; echo "source=secret" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         if: steps.key.outputs.source != 'secret'
         with:
           path: ~/.rxkey
@@ -51,10 +51,9 @@ jobs:
         env:
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'rivalx-release' }}
         run: |
-          if [ ! -s ~/.rxkey/rivalx.jks ]; then
-            keytool -genkeypair -v -keystore ~/.rxkey/rivalx.jks -alias rivalx -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=RivalX, O=RivalX, C=IQ"
-          fi
+          # never a new key: phones refuse an update signed with another one
+          test -s ~/.rxkey/rivalx.jks || { echo "::error::the signing key is not there; do not make a new one"; exit 1; }
+          keytool -list -v -keystore ~/.rxkey/rivalx.jks -storepass "$KS_PASS" | grep -q "3F:14:C1:72:6F:6C:2F:76:B2:D9:50:F6:6F:9D:7D:6D" || { echo "::error::another signing key"; exit 1; }
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=rivalx\nkeyPassword=%s\n' "$HOME/.rxkey/rivalx.jks" "$KS_PASS" "$KS_PASS" > android/key.properties
           keytool -list -v -keystore ~/.rxkey/rivalx.jks -storepass "$KS_PASS" | grep -m1 SHA256 || true
       - run: flutter pub get

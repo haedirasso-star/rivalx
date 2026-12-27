@@ -68,6 +68,10 @@ jobs:
           for q in [q for q in r['races'] if q['ts'] > time.time()]: print('race', q['id'], time.strftime('%H:%M', time.gmtime(q['ts'])), q['name'], '|', q['px'] or 'no PMU price', '|', [(h['n'], h['win'], 'out' if h['out'] else '') for h in q['runners']][:5])
           s, r = req('/v2/rpc/push_register?unwrap', {'token': 'smoke-test-token-that-reaches-nobody'}, bearer); print('phone notifications', s, r)
           s, r = req('/v2/rpc/results_home?unwrap', {}, bearer); print('results', s, {k: len(r.get(k, [])) for k in ['football', 'races', 'winners']}); assert s == 200, r
+          over = sorted([m for m in ms if m['st'] in ('FT', 'AET', 'PEN')], key=lambda m: -m['ts'])[:3]
+          print('finished matches in the list', len(over), [(m['id'], m.get('gh'), m.get('ga')) for m in over])
+          for m in over:
+              s, r = req('/v2/rpc/feed_get?unwrap', {'path': f"m/{m['id']}.json"}, bearer); d = r.get('d') or {}; print('result page', m['id'], s, d.get('st'), d.get('detail'), d.get('score'), r.get('message', ''))
           s, r = req('/v2/rpc/my_news?unwrap', {}, bearer); print('notices', s, r); assert s == 200, r
           s, r = req('/v2/rpc/admin_results?unwrap', {}, bearer); print('results desk for a player', s); assert s == 403, r
           # the account made for this check goes away with it

@@ -225,3 +225,37 @@ function rpcMyNews(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunti
   }
   return JSON.stringify({ items: items, unread: fresh });
 }
+
+// ---------------------------------------------------------------- the source of a match page
+
+// The feed takes its match pages from ESPN, under the same id. Its own site refuses servers, so
+// the score and the goals are read there, in the shape of the feed's page (scripts/details.mjs).
+// Ids of six or nine digits are ESPN's; the seven-digit ones belong to another service.
+function rsSource(ctx: nkruntime.Context, nk: nkruntime.Nakama, id: string): any {
+  if (!/^(\d{6}|\d{9})$/.test(id)) return null;
+  var env = ctx.env || {}, dev = env['RIVALX_DEV'] === '1' && env['RIVALX_FEED_BASE'];
+  try {
+    var res = nk.httpRequest((dev ? env['RIVALX_FEED_BASE'] + '/espn' : 'https://site.api.espn.com/apis/site/v2/sports/soccer/all') + '/summary?event=' + id, 'get', { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' }, '', 8000);
+    return res.code === 200 ? rsPageOf(id, JSON.parse(res.body)) : null;
+  } catch (e) {
+    return null;
+  }
+}
+function rsPageOf(id: string, s: any): any {
+  var head = (s && s.header) || {}, comp = (head.competitions || [])[0] || {}, status = comp.status || {}, type = status.type || {};
+  if (String(head.id || comp.id || '') !== id) return null;
+  var side = function (w: string): any { return (comp.competitors || []).filter(function (c: any) { return c.homeAway === w; })[0] || null; };
+  var home = side('home'), away = side('away');
+  if (!home || !away || !type.state) return null;
+  var num = function (v: any): number | null { var n = Number(v !== null && typeof v === 'object' ? v.value : v); return v === undefined || v === null || v === '' || isNaN(n) ? null : n; };
+  var hid = String(home.id || (home.team || {}).id || '');
+  var ev: any[] = [];
+  (s.keyEvents || []).forEach(function (e: any) {
+    var t = (String((e.type || {}).type || '') + ' ' + String((e.type || {}).text || '')).toLowerCase();
+    var k = /own.?goal/.test(t) ? 'og' : /penalty.*(miss|saved)/.test(t) ? 'pm' : /goal|penalty.*scored/.test(t) ? 'goal' : /red|second yellow/.test(t) ? 'red' : /yellow/.test(t) ? 'yellow' : /substitution/.test(t) ? 'sub' : '';
+    if (!k) return;
+    var ps = (e.participants || []).map(function (p: any) { return String((p.athlete || {}).displayName || ''); });
+    ev.push({ min: String((e.clock || {}).displayValue || ''), t: k, s: e.team && e.team.id ? (String(e.team.id) === hid ? 'h' : 'a') : '', p: ps[0] || '', p2: ps[1] || undefined });
+  });
+  return { id: Number(id), st: String(type.state), detail: String(type.shortDetail || type.detail || ''), clock: String(status.displayClock || ''), score: [num(home.score), num(away.score)], ev: ev };
+}

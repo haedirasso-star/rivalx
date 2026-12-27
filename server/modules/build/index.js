@@ -9100,12 +9100,19 @@ function prFeed(ctx, nk, path, keepSec, trim, as) {
                 nk.storageWrite([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER, value: { at: Date.now(), d: d }, permissionRead: 0, permissionWrite: 0 }]);
                 return d;
             }
-            // a result read once stays known after its page is taken down: a lost prediction cannot wait it out
             if (res.code === 404 && bases.length === 1)
-                return had.length ? had[0].value['d'] : null;
+                break;
         }
         catch (e) { }
     }
+    // a match page the feed does not give to servers is read where the feed itself reads it
+    var one = /^m\/(\d+)\.json$/.exec(path), page = one ? rsSource(ctx, nk, one[1]) : null;
+    if (page) {
+        var told = trim(page);
+        nk.storageWrite([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER, value: { at: Date.now(), d: told }, permissionRead: 0, permissionWrite: 0 }]);
+        return told;
+    }
+    // a result read once stays known after its page is taken down: a lost prediction cannot wait it out
     return had.length ? had[0].value['d'] : null;
 }
 // The football pages of the web app: a browser may not read the feed itself, so it comes
@@ -10934,6 +10941,43 @@ function rpcMyNews(ctx, logger, nk, payload) {
         items.push({ id: rows[i]['id'], kind: rows[i]['subject'], status: c.status || '', ref: c.id || '', title: t.title, body: t.body, at: at, fresh: isNew });
     }
     return JSON.stringify({ items: items, unread: fresh });
+}
+// ---------------------------------------------------------------- the source of a match page
+// The feed takes its match pages from ESPN, under the same id. Its own site refuses servers, so
+// the score and the goals are read there, in the shape of the feed's page (scripts/details.mjs).
+// Ids of six or nine digits are ESPN's; the seven-digit ones belong to another service.
+function rsSource(ctx, nk, id) {
+    if (!/^(\d{6}|\d{9})$/.test(id))
+        return null;
+    var env = ctx.env || {}, dev = env['RIVALX_DEV'] === '1' && env['RIVALX_FEED_BASE'];
+    try {
+        var res = nk.httpRequest((dev ? env['RIVALX_FEED_BASE'] + '/espn' : 'https://site.api.espn.com/apis/site/v2/sports/soccer/all') + '/summary?event=' + id, 'get', { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' }, '', 8000);
+        return res.code === 200 ? rsPageOf(id, JSON.parse(res.body)) : null;
+    }
+    catch (e) {
+        return null;
+    }
+}
+function rsPageOf(id, s) {
+    var head = (s && s.header) || {}, comp = (head.competitions || [])[0] || {}, status = comp.status || {}, type = status.type || {};
+    if (String(head.id || comp.id || '') !== id)
+        return null;
+    var side = function (w) { return (comp.competitors || []).filter(function (c) { return c.homeAway === w; })[0] || null; };
+    var home = side('home'), away = side('away');
+    if (!home || !away || !type.state)
+        return null;
+    var num = function (v) { var n = Number(v !== null && typeof v === 'object' ? v.value : v); return v === undefined || v === null || v === '' || isNaN(n) ? null : n; };
+    var hid = String(home.id || (home.team || {}).id || '');
+    var ev = [];
+    (s.keyEvents || []).forEach(function (e) {
+        var t = (String((e.type || {}).type || '') + ' ' + String((e.type || {}).text || '')).toLowerCase();
+        var k = /own.?goal/.test(t) ? 'og' : /penalty.*(miss|saved)/.test(t) ? 'pm' : /goal|penalty.*scored/.test(t) ? 'goal' : /red|second yellow/.test(t) ? 'red' : /yellow/.test(t) ? 'yellow' : /substitution/.test(t) ? 'sub' : '';
+        if (!k)
+            return;
+        var ps = (e.participants || []).map(function (p) { return String((p.athlete || {}).displayName || ''); });
+        ev.push({ min: String((e.clock || {}).displayValue || ''), t: k, s: e.team && e.team.id ? (String(e.team.id) === hid ? 'h' : 'a') : '', p: ps[0] || '', p2: ps[1] || undefined });
+    });
+    return { id: Number(id), st: String(type.state), detail: String(type.shortDetail || type.detail || ''), clock: String(status.displayClock || ''), score: [num(home.score), num(away.score)], ev: ev };
 }
 // Predictions that wait for a look by the team before they count, and the list of all of them
 // for the dashboard.

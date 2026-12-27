@@ -12,7 +12,7 @@ const files = {
   '/matches.json': { matches: ids.map((id, i) => ({ id, lg: 1, ts: i === 3 ? kick + 7200 : kick, st: 'NS', h: { id: 41 + i, n: names[i], ar: 'أ' + i }, a: { id: 71 + i, n: names[i].split(' ')[0] + ' B', ar: 'ب' + i } })) },
   '/standings/1.json': { groups: [] }, '/live/live.json': { games: [] },
 };
-const feed = http.createServer((q, r) => { const f = files[q.url.split('?')[0]]; r.writeHead(f ? 200 : 404); r.end(f ? JSON.stringify(f) : ''); }).listen(8899);
+const feed = http.createServer((q, r) => { const f = files[q.url.startsWith('/espn/') ? q.url : q.url.split('?')[0]]; r.writeHead(f ? 200 : 404); r.end(f ? JSON.stringify(f) : ''); }).listen(8899);
 
 const T = await treasurer(), P = [];
 for (const k of 'abcd') P.push(await player(`rs${k}_${tag}@rivalx.test`, `rs${k}_${tag}`));
@@ -53,7 +53,8 @@ await has(C, /مقبولة/, no_(yes));
 ok('a slip accepted or refused by the team is told too');
 
 files[`/m/${ids[0]}.json`] = { st: 'post', detail: 'FT', score: [2, 1], ev: [{ t: 'goal', s: 'h', min: "9'" }, { t: 'goal', s: 'a', min: "50'" }, { t: 'goal', s: 'h', min: "88'" }] };
-files[`/m/${ids[1]}.json`] = { st: 'post', detail: 'FT', score: [1, 0], ev: [{ t: 'goal', s: 'h', min: "9'" }] };
+// this one the feed keeps from servers: its source answers instead
+files[`/espn/summary?event=${ids[1]}`] = { header: { id: ids[1], competitions: [{ status: { type: { state: 'post', shortDetail: 'FT' } }, competitors: [{ id: '42', homeAway: 'home', score: '1' }, { id: '72', homeAway: 'away', score: '0' }] }] }, keyEvents: [{ type: { text: 'Goal - Header', type: 'goal---header' }, clock: { displayValue: "9'" }, team: { id: '42' }, participants: [{ athlete: { displayName: 'X' } }] }] };
 files[`/m/${ids[2]}.json`] = { st: 'post', detail: 'Postponed', score: [0, 0], ev: [] };
 // nobody opens the app: only the notices are looked at, and they judge nothing
 const until = Date.now() + 330000;

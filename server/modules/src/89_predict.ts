@@ -70,10 +70,17 @@ function prFeed(ctx: nkruntime.Context, nk: nkruntime.Nakama, path: string, keep
         nk.storageWrite([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER, value: { at: Date.now(), d: d }, permissionRead: 0, permissionWrite: 0 }]);
         return d;
       }
-      // a result read once stays known after its page is taken down: a lost prediction cannot wait it out
-      if (res.code === 404 && bases.length === 1) return had.length ? had[0].value['d'] : null;
+      if (res.code === 404 && bases.length === 1) break;
     } catch (e) {}
   }
+  // a match page the feed does not give to servers is read where the feed itself reads it
+  var one = /^m\/(\d+)\.json$/.exec(path), page = one ? rsSource(ctx, nk, one[1]) : null;
+  if (page) {
+    var told = trim(page);
+    nk.storageWrite([{ collection: PR.FEED_CACHE, key: key, userId: RX.SYSTEM_USER, value: { at: Date.now(), d: told }, permissionRead: 0, permissionWrite: 0 }]);
+    return told;
+  }
+  // a result read once stays known after its page is taken down: a lost prediction cannot wait it out
   return had.length ? had[0].value['d'] : null;
 }
 

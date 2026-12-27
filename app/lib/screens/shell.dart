@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../sports/points.dart';
 import '../sports/sports_screen.dart';
 import '../widgets/active_game.dart';
+import '../widgets/app_update.dart';
 import '../widgets/arena_news.dart';
 import '../widgets/guest_gate.dart';
 import '../widgets/nav_bar.dart';
@@ -30,7 +31,13 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // never over a game being played
+    if (state == AppLifecycleState.resumed && mounted && (ModalRoute.of(context)?.isCurrent ?? false)) unawaited(Updater.look(context));
+  }
+
   int _index = 0;
   StreamSubscription? _notes, _down, _touched;
 
@@ -54,6 +61,11 @@ class _ShellState extends State<Shell> {
       // the line stays open: after a drop it is opened again, slower and slower while offline
       _down = app.socketDown.listen((_) => _keepOpen());
       _keepOpen();
+      WidgetsBinding.instance.addObserver(this);
+      // a newer version, once the first page has settled
+      unawaited(Future.delayed(const Duration(seconds: 2), () {
+        if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) unawaited(Updater.look(context));
+      }));
       // a touched phone notification opens the arena
       _touched = RxFirebase.opened.stream.listen((m) {
         if (!mounted) return;
@@ -169,6 +181,7 @@ class _ShellState extends State<Shell> {
   @override
   void dispose() {
     NavTo.page.removeListener(_asked);
+    WidgetsBinding.instance.removeObserver(this);
     _notes?.cancel();
     _down?.cancel();
     _touched?.cancel();

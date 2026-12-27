@@ -4,7 +4,8 @@
 
 // Images live on the RivalX website (GitHub Pages, folder site/content). The dashboard can
 // point any image to another https address.
-var CT_BASE = 'https://haedirasso-star.github.io/rivalx/content/';
+var CT_BASE = 'https://totv.online/content/';
+var CT_OLD = 'https://haedirasso-star.github.io/rivalx/content/'; // saved content may still name it
 var CT_IMG = CT_BASE + 'games/';
 var CT_AVATARS = ['fox', 'cat', 'bear', 'panda', 'robot', 'alien', 'ninja', 'astronaut', 'owl', 'tiger', 'frog', 'penguin'];
 
@@ -320,7 +321,7 @@ function ctValidate(c: { [k: string]: any }): void {
 function rpcContentGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   rxRequireUser(ctx);
   var c = ctLoad(nk);
-  var out = JSON.stringify({ content: c.value, version: c.version });
+  var out = JSON.stringify({ content: c.value, version: c.version }).split(CT_OLD).join(CT_BASE);
   // A test server can serve the built-in images itself (RIVALX_CONTENT_BASE=https://.../content/).
   var base = (ctx.env && ctx.env['RIVALX_CONTENT_BASE']) || '';
   if (c.version === '*' && base.indexOf('https://') === 0) out = out.split(CT_BASE).join(base);

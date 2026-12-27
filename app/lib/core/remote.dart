@@ -27,11 +27,12 @@ class RemoteConfig {
 
   static const sources = [
     'https://raw.githubusercontent.com/haedirasso-star/rivalx/config/app.json',
-    'https://haedirasso-star.github.io/rivalx/app.json',
+    'https://totv.online/app.json',
   ];
 
   /// Where the built-in pictures were published first; rewritten to [media] when set.
-  static const pagesBase = 'https://haedirasso-star.github.io/rivalx/';
+  static const pagesBase = 'https://totv.online/';
+  static const _oldBase = 'https://haedirasso-star.github.io/rivalx/';
 
   static Map<String, dynamic> data = const {};
   static const _kCache = 'remote_config_v1';
@@ -48,6 +49,7 @@ class RemoteConfig {
 
   /// A picture or video address, moved to the media server when one is set.
   static String mediaUrl(String url) {
+    if (url.startsWith(_oldBase)) url = pagesBase + url.substring(_oldBase.length);
     final m = media;
     if (m.isEmpty || !url.startsWith(pagesBase)) return url;
     return m + url.substring(pagesBase.length);

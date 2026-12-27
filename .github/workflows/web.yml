@@ -1,7 +1,7 @@
 name: Web app (iPhone)
 # Builds the same app for the browser (added to the iPhone's home screen from Safari), opens it
 # in WebKit at an iPhone's size against the real server as a visitor, and keeps pictures of it.
-# On main the result goes to the release "web-app"; pages.yml serves it at /rivalx/app/.
+# On main the result goes to the release "web-app"; pages.yml serves it at totv.online/app/.
 on:
   push:
     paths: ["app/**", ".github/workflows/web.yml"]
@@ -35,7 +35,7 @@ jobs:
           cp web_shell/* web/ && cp branding/web/Icon-*.png web/icons/ && cp branding/web/favicon.png web/
           cp branding/ios/Icon-App-60x60@3x.png web/icons/apple-180.png
           flutter pub get
-          flutter build web --release --no-web-resources-cdn --pwa-strategy=none --base-href /rivalx/app/ \
+          flutter build web --release --no-web-resources-cdn --pwa-strategy=none --base-href /app/ \
             --dart-define=RX_HOST=rivalx-server.onrender.com --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY="$RX_KEY"
           sed -i "s/__VERSION__/${GITHUB_SHA::10}/g" build/web/sw.js build/web/index.html
           sed -i "s/\"mainJsPath\":\"main.dart.js\"/\"mainJsPath\":\"main.dart.js?v=${GITHUB_SHA::10}\"/" build/web/flutter_bootstrap.js
@@ -48,17 +48,17 @@ jobs:
           du -sh build/web; ls -l build/web
       - name: May the browser read the football feed?
         run: |
-          for u in https://cdn.totv.app/matches.json https://cdn.totv.app/logos/t10000362.png https://cdn.totv.app/live/live.json https://cdn.totv.app/tlive/main/live.m3u8 https://haedirasso-star.github.io/rivalx/content/avatars/fox.png https://raw.githubusercontent.com/haedirasso-star/rivalx/config/app.json; do
-            echo "$u"; curl -s -m 20 -A "Mozilla/5.0" -H "Origin: https://haedirasso-star.github.io" -o /dev/null -D - "$u" | grep -iE "^HTTP|access-control-allow-origin" || true
+          for u in https://cdn.totv.app/matches.json https://cdn.totv.app/logos/t10000362.png https://cdn.totv.app/live/live.json https://cdn.totv.app/tlive/main/live.m3u8 https://totv.online/content/avatars/fox.png https://raw.githubusercontent.com/haedirasso-star/rivalx/config/app.json; do
+            echo "$u"; curl -s -m 20 -A "Mozilla/5.0" -H "Origin: https://totv.online" -o /dev/null -D - "$u" | grep -iE "^HTTP|access-control-allow-origin" || true
           done
       - name: Open it like an iPhone (WebKit)
         env:
           LIVE: "1"
-          OLD: https://haedirasso-star.github.io/rivalx/app/
+          OLD: https://totv.online/app/
           TABLE: ${{ contains(github.event.head_commit.message, '[table]') && '1' || '' }}
           RX_KEY: ${{ secrets.RX_SERVER_KEY || 'rvx_688211901afc60456103ad4dea834506' }}
         run: |
-          mkdir -p /tmp/www/rivalx /tmp/shots && cp -r app/build/web /tmp/www/rivalx/app
+          mkdir -p /tmp/www /tmp/shots && cp -r app/build/web /tmp/www/app
           (cd /tmp/www && python3 -m http.server 8080 >/dev/null 2>&1 &)
           mkdir -p /tmp/pw && cp app/tool/web_look.mjs /tmp/pw/ && mkdir -p /tmp/pw/x/tool /tmp/pw/x/web_shell && cp app/tool/web_update* /tmp/pw/x/tool/ && cp app/web_shell/sw.js app/web_shell/index.html /tmp/pw/x/web_shell/ && cd /tmp/pw && npm init -y >/dev/null && npm i playwright >/dev/null
           npx playwright install --with-deps webkit chromium >/dev/null
@@ -77,5 +77,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd app/build/web && zip -qr /tmp/web-app.zip .)
-          gh release view web-app -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create web-app -R "$GITHUB_REPOSITORY" --title "Web app (iPhone)" --notes "Built by web.yml, served at /rivalx/app/." --prerelease
+          gh release view web-app -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create web-app -R "$GITHUB_REPOSITORY" --title "Web app (iPhone)" --notes "Built by web.yml, served at totv.online/app/." --prerelease
           gh release upload web-app /tmp/web-app.zip -R "$GITHUB_REPOSITORY" --clobber

@@ -6606,7 +6606,8 @@ function rxNotify(nk, userId, subject, content, code, sender, persistent) {
 // so it changes without an app update.
 // Images live on the RivalX website (GitHub Pages, folder site/content). The dashboard can
 // point any image to another https address.
-var CT_BASE = 'https://haedirasso-star.github.io/rivalx/content/';
+var CT_BASE = 'https://totv.online/content/';
+var CT_OLD = 'https://haedirasso-star.github.io/rivalx/content/'; // saved content may still name it
 var CT_IMG = CT_BASE + 'games/';
 var CT_AVATARS = ['fox', 'cat', 'bear', 'panda', 'robot', 'alien', 'ninja', 'astronaut', 'owl', 'tiger', 'frog', 'penguin'];
 var CT_LAUNCH = {
@@ -6943,7 +6944,7 @@ function ctValidate(c) {
 function rpcContentGet(ctx, logger, nk, payload) {
     rxRequireUser(ctx);
     var c = ctLoad(nk);
-    var out = JSON.stringify({ content: c.value, version: c.version });
+    var out = JSON.stringify({ content: c.value, version: c.version }).split(CT_OLD).join(CT_BASE);
     // A test server can serve the built-in images itself (RIVALX_CONTENT_BASE=https://.../content/).
     var base = (ctx.env && ctx.env['RIVALX_CONTENT_BASE']) || '';
     if (c.version === '*' && base.indexOf('https://') === 0)
@@ -7681,6 +7682,57 @@ function rpcStaffDisable(ctx, logger, nk, payload) {
     stWrite(nk, email, rec.value, rec.version);
     adAudit(nk, ctx, 'staff', { note: (off ? 'disabled ' : 'enabled ') + email });
     return JSON.stringify({ email: email, disabled: off });
+}
+// Updates of the Android app: every build waits on the site, and reaches the players only once
+// the owner sends it from the dashboard. The app asks here when it opens.
+var UP = { KEY: 'update', SITES: ['https://totv.online/download/', 'https://cdn.totv.app/rivalx/'] };
+function upRead(nk) {
+    var r = nk.storageRead([{ collection: 'content', key: UP.KEY, userId: RX.SYSTEM_USER }]);
+    return r.length ? { now: r[0].value.now || null, version: r[0].version } : { now: null, version: '*' };
+}
+// {now: null | {code, name, notes, force, files: {arm64: {file, size}, all: {file, size}}, sites}}
+function rpcAppUpdate(ctx, logger, nk, payload) {
+    rxRequireUser(ctx);
+    var kept = String(nk.localcacheGet('app_update', '') || '');
+    if (!kept) {
+        var now = upRead(nk).now;
+        kept = JSON.stringify({ now: now, sites: UP.SITES });
+        nk.localcachePut('app_update', kept, 300);
+    }
+    return kept;
+}
+// {} what the players are offered; {send: {code, name, notes, force, files}} offers a build;
+// {stop: true} offers nothing any more.
+function rpcAdminUpdate(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'owner');
+    var q = rxParse(payload || '{}'), cur = upRead(nk), now = cur.now;
+    if (q.send || q.stop === true) {
+        now = null;
+        if (q.send) {
+            var s = q.send, code = Number(s.code), files = {};
+            if (!(code > 0) || code !== Math.floor(code) || code > 100000000)
+                throw rxError(ERR.INVALID, 'which build?');
+            if (cur.now && code < Number(cur.now.code))
+                throw rxError(ERR.INVALID, 'an older build cannot replace a newer one');
+            ['arm64', 'all'].forEach(function (k) {
+                var f = (s.files || {})[k] || {}, size = Number(f.size);
+                // a name only, from the two sites of the app: nothing sent here can point anywhere else
+                if (!/^RivalX[A-Za-z0-9_.-]{0,40}\.apk$/.test(String(f.file)) || !(size > 1000000) || size > 300000000 || size !== Math.floor(size))
+                    throw rxError(ERR.INVALID, 'the files of this build are not right');
+                files[k] = { file: String(f.file), size: size };
+            });
+            now = { code: code, name: String(s.name || '').substr(0, 20), notes: String(s.notes || '').trim().substr(0, 600), force: s.force === true, files: files, at: Date.now() };
+        }
+        try {
+            nk.storageWrite([{ collection: 'content', key: UP.KEY, userId: RX.SYSTEM_USER, value: { now: now }, version: cur.version, permissionRead: 0, permissionWrite: 0 }]);
+        }
+        catch (e) {
+            throw rxError(ERR.ABORTED, 'try again');
+        }
+        nk.localcacheDelete('app_update');
+        adAudit(nk, ctx, 'content', { note: now ? 'app update ' + now.name + ' (' + now.code + ')' + (now.force ? ' required' : '') : 'app update stopped' });
+    }
+    return JSON.stringify({ now: now });
 }
 // Horse calls between players, in the arena: one player says a horse will (or will not) win or
 // arrive in the first two or three, or that a combined bet will come in, at a price; the others take the opposite side, all of it or a part.
@@ -13470,6 +13522,8 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('coupon_place', rpcCouponPlace);
     initializer.registerRpc('admin_bets', rpcAdminBets);
     initializer.registerRpc('admin_bet_decide', rpcAdminBetDecide);
+    initializer.registerRpc('app_update', rpcAppUpdate);
+    initializer.registerRpc('admin_update', rpcAdminUpdate);
     initializer.registerRpc('results_home', rpcResultsHome);
     initializer.registerRpc('admin_results', rpcAdminResults);
     initializer.registerRpc('my_news', rpcMyNews);

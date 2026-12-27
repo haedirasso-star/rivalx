@@ -5,6 +5,8 @@ class RxConfig {
   static const host = String.fromEnvironment('RX_HOST', defaultValue: '10.0.2.2');
   static const port = int.fromEnvironment('RX_PORT', defaultValue: 7350);
   static const ssl = bool.fromEnvironment('RX_SSL', defaultValue: false);
+  /// The number of this build, for updates (0 in development).
+  static const build = int.fromEnvironment('RX_BUILD');
   static const serverKey = String.fromEnvironment('RX_KEY', defaultValue: 'defaultkey');
 
   /// Cloudflare Turnstile site key for the "not a robot" check. The default is Cloudflare's

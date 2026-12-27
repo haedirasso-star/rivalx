@@ -3,6 +3,7 @@
 'use strict';
 
 const ICON = {
+  update: 'M12 4v10M8 10l4 4 4-4M5 20h14',
   results: 'M8 4h8v6a4 4 0 01-8 0zM8 6H4c0 3 1.5 5 4 5M16 6h4c0 3-1.5 5-4 5M12 14v4M8 20h8',
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', bell: 'M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4', inbox: 'M4 13l2.5-8h11L20 13v6H4zM4 13h5l1 3h4l1-3h5',
   sales: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M4 20h16', withdraw: 'M12 15V4M7.5 8.5L12 4l4.5 4.5M4 20h16', verify: 'M12 3l7.5 3v5.5c0 4.5-3 7.800-7.5 9.5-4.5-1.700-7.5-5-7.5-9.5V6zM8.5 12l2.5 2.5 4.5-5',
@@ -32,7 +33,7 @@ const GROUPS = [
   { id: 'sport', label: 'البطاقات', icon: 'bets', views: ['bets', 'results', 'races', 'limits'] },
   { id: 'play', label: 'اللعب', icon: 'challenges', views: ['challenges', 'matches', 'bots'] },
   { id: 'money', label: 'المال', icon: 'bank', views: ['bank', 'profit', 'transfers', 'gift'] },
-  { id: 'sys', label: 'الإدارة', icon: 'users', views: ['users', 'team', 'content', 'channel', 'audit'] },
+  { id: 'sys', label: 'الإدارة', icon: 'users', views: ['update', 'users', 'team', 'content', 'channel', 'audit'] },
 ];
 const N = { counts: {}, items: [], unread: 0, last: null, last_view: {}, state: null };
 const viewOf = (id) => VIEWS.find((v) => v.id === id);

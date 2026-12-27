@@ -84,7 +84,7 @@ jobs:
           for i in $(seq 1 30); do curl -sf "$URL/healthcheck" && break; sleep 2; done
           echo "URL=$URL" >> "$GITHUB_ENV"
           echo "::notice::RivalX test server: $URL"
-          printf '{"server":"%s","key":"%s"}' "$URL" "$SERVER_KEY" > site/config.json
+          printf '{"server":"%s","key":"%s"}' "$URL" "$SERVER_KEY" > site/admin/config.json
 
       - name: Publish the address and build the app for it
         env:

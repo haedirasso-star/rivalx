@@ -19,7 +19,7 @@ class SportsData {
   static const backup = 'https://haedirasso-star.github.io/totv-sports';
 
   /// The badges kept beside the web app, for when the feed is closed.
-  static const badges = 'https://haedirasso-star.github.io/rivalx/app/feed';
+  static const badges = 'https://totv.online/app/feed';
   static const liveStates = {'1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE', 'INT'};
   static const doneStates = {'FT', 'AET', 'PEN'};
 

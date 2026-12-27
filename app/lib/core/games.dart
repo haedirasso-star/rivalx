@@ -67,7 +67,7 @@ class GameMode {
   int get players => (raw['players'] as num?)?.toInt() ?? 2;
 }
 
-const _img = 'https://haedirasso-star.github.io/rivalx/content/games/';
+const _img = 'https://totv.online/content/games/';
 
 Map<String, dynamic> _builtin(String id, String ar, String en) => {
       'id': id,

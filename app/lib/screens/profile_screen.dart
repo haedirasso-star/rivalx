@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_state.dart';
+import '../core/config.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../core/update.dart';
+import '../widgets/app_update.dart';
 import '../widgets/auth_fields.dart';
 import '../widgets/common.dart';
 import 'bets_screen.dart';
@@ -307,6 +310,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ]),
           ),
           const SizedBox(height: RxSpace.xl),
+          if (canUpdate && RxConfig.build > 0) ...[
+            Panel(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                key: const ValueKey('up_check'),
+                onTap: () async {
+                  try {
+                    final had = await Updater.look(context, now: true);
+                    if (!had && context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.t('up_latest'))));
+                  } catch (e) {
+                    if (context.mounted) showError(context, e);
+                  }
+                },
+                title: Text(s.t('up_check'), style: RxText.body(15, weight: FontWeight.w800)),
+                trailing: Text('0.2.${RxConfig.build - 10000}', style: RxText.mono(13, color: RxColors.muted)),
+              ),
+            ),
+            const SizedBox(height: RxSpace.l),
+          ],
           // sign out: a red row, like the rest of the settings
           Panel(
             padding: EdgeInsets.zero,

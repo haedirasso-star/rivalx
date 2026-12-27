@@ -74,16 +74,21 @@ jobs:
             IP=$(getent ahostsv4 "$VPS_HOST" | awk 'NR==1{print $1}')
             RX_HOST="rivalx.${IP//./-}.sslip.io"
           fi
+          # one number for both files, above every earlier build, so either installs over the other
+          CODE=$((10000 + ${{ github.run_number }}))
+          echo "CODE=$CODE" >> "$GITHUB_ENV"
           echo "Building for server: ${RX_HOST:-(local development)}"
           echo "RX_HOST_USED=$RX_HOST" >> "$GITHUB_ENV"
           if [ -n "$RX_HOST" ]; then
-            flutter build apk --release --obfuscate --split-debug-info=build/symbols --build-name=0.2.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=RX_HOST=$RX_HOST --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY=$RX_KEY
-            # a small APK for modern (64-bit) phones: about a third of the size, downloads reliably
-            flutter build apk --release --obfuscate --split-debug-info=build/symbols --split-per-abi --target-platform android-arm64 --build-name=0.2.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=RX_HOST=$RX_HOST --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY=$RX_KEY
+            D="--dart-define=RX_HOST=$RX_HOST --dart-define=RX_PORT=443 --dart-define=RX_SSL=true --dart-define=RX_KEY=$RX_KEY"
           else
-            flutter build apk --release --obfuscate --split-debug-info=build/symbols --split-per-abi --target-platform android-arm64 --build-name=0.2.${{ github.run_number }} --build-number=${{ github.run_number }}
-            flutter build apk --release --obfuscate --split-debug-info=build/symbols --build-name=0.2.${{ github.run_number }} --build-number=${{ github.run_number }}
+            D=""
           fi
+          B="--release --obfuscate --split-debug-info=build/symbols --build-name=0.2.${{ github.run_number }} --build-number=$CODE --dart-define=RX_BUILD=$CODE $D"
+          # a small file for 64-bit phones: less than half the size
+          flutter build apk $B --target-platform android-arm64
+          cp build/app/outputs/flutter-apk/app-release.apk RivalX-arm64.apk
+          flutter build apk $B
       - uses: actions/upload-artifact@v4 # to read crash reports of this build
         with:
           name: symbols
@@ -99,7 +104,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk RivalX.apk
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk RivalX-arm64.apk
           # check: a valid, signed APK (all schemes) that installs; the build stops if not
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           for f in RivalX.apk RivalX-arm64.apk; do
@@ -111,6 +115,10 @@ jobs:
             gh release create latest-android -R "$GITHUB_REPOSITORY" --title "RivalX Android (latest build)" --notes "Built automatically from main." --prerelease
           ls -l RivalX.apk RivalX-arm64.apk
           sha256sum RivalX.apk RivalX-arm64.apk
-          gh release upload latest-android RivalX.apk RivalX-arm64.apk -R "$GITHUB_REPOSITORY" --clobber
-          echo "::notice::Small (64-bit phones): https://github.com/$GITHUB_REPOSITORY/releases/download/latest-android/RivalX-arm64.apk"
-          echo "::notice::Download: https://github.com/$GITHUB_REPOSITORY/releases/download/latest-android/RivalX.apk"
+          # what the site and the dashboard read about this build
+          jq -n --argjson code "$CODE" --arg name "0.2.${{ github.run_number }}" --arg at "$(date -u +%FT%TZ)" --argjson a "$(stat -c %s RivalX-arm64.apk)" --argjson u "$(stat -c %s RivalX.apk)" \
+            '{code: $code, name: $name, at: $at, files: {arm64: {file: "RivalX-arm64.apk", size: $a}, all: {file: "RivalX.apk", size: $u}}}' > version.json
+          cat version.json
+          for f in RivalX.apk RivalX-arm64.apk; do "$BT/aapt2" dump badging "$f" | grep -q "versionCode='$CODE'"; done
+          "$BT/aapt2" dump badging RivalX-arm64.apk | grep "native-code" | grep -vqE "armeabi|x86"
+          gh release upload latest-android RivalX.apk RivalX-arm64.apk version.json -R "$GITHUB_REPOSITORY" --clobber

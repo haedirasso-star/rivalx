@@ -19,6 +19,7 @@ import 'package:rivalx/discs/discs_screen.dart';
 import 'package:rivalx/discs/table_view.dart';
 import 'package:rivalx/domino/controller.dart';
 import 'package:rivalx/domino/table_screen.dart';
+import 'package:rivalx/widgets/app_update.dart';
 import 'package:rivalx/widgets/arena_news.dart';
 import 'package:rivalx/widgets/live_video.dart';
 import 'package:rivalx/widgets/common.dart' show RxButton;
@@ -717,6 +718,8 @@ void main() {
     await t.tap(find.byKey(const ValueKey('rs_tab_2')));
     await run(t, 300);
     await shoot(t, 'results_winners');
+    await t.pumpWidget(const SizedBox());
+    await page(UpdateScreen(AppUpdate(10162, '0.2.162', 'إشعار بكل بطاقة تربحها\nصفحة النتائج والفائزين', false, 20571824, const [])), 'update');
     await t.pumpWidget(const SizedBox());
     await page(const NewsScreen(), 'news');
     await t.pumpWidget(const SizedBox());

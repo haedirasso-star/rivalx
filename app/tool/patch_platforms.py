@@ -14,7 +14,7 @@ if man.exists():
     if "android.permission.INTERNET" not in s:
         s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
     # voice chat between players (WebRTC)
-    for perm in ("RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "BLUETOOTH_CONNECT", "POST_NOTIFICATIONS"):
+    for perm in ("RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "BLUETOOTH_CONNECT", "POST_NOTIFICATIONS", "REQUEST_INSTALL_PACKAGES"):
         if f"android.permission.{perm}" not in s:
             s = s.replace("<application", f'<uses-permission android:name="android.permission.{perm}"/>\n    <application', 1)
     if "usesCleartextTraffic" not in s:
@@ -23,6 +23,21 @@ if man.exists():
     if "android:roundIcon" not in s:
         s = s.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"', 1)
     s = re.sub(r'android:label="[^"]*"', 'android:label="RivalX"', s, count=1)
+    # updates from inside the app: the downloaded file is handed to Android's installer
+    if "rxupdate" not in s:
+        s = s.replace("</application>", '''    <provider
+            android:name="app.rivalx.rivalx.UpdateFiles"
+            android:authorities="${applicationId}.rxupdate"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/rx_update"/>
+        </provider>
+    </application>''', 1)
+    xml = ROOT / "android/app/src/main/res/xml"
+    xml.mkdir(parents=True, exist_ok=True)
+    (xml / "rx_update.xml").write_text('<?xml version="1.0" encoding="utf-8"?>\n<paths><cache-path name="update" path="update/"/></paths>\n')
+    act = next((ROOT / "android/app/src/main/kotlin").rglob("MainActivity.kt"))
+    act.write_text((ROOT / "tool/MainActivity.kt").read_text())
     man.write_text(s)
     res = ROOT / "android/app/src/main/res"
     for d in (B / "android").iterdir():

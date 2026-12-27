@@ -1,6 +1,6 @@
 name: Website (control panel, game images, intro)
 # Publishes the site/ folder to the gh-pages branch, served at
-# https://haedirasso-star.github.io/rivalx/
+# https://totv.online/ (the download page; /app/ iPhone, /admin/ dashboard)
 on:
   push:
     branches: [main]
@@ -28,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download latest-android -R "$GITHUB_REPOSITORY" -p RivalX.apk -D site/download --clobber || echo "::warning::no APK in the release yet"
+          gh release download latest-android -R "$GITHUB_REPOSITORY" -p 'RivalX*.apk' -p version.json -D site/download --clobber || echo "::warning::no APK in the release yet"
           ls -l site/download/RivalX.apk || true
       - name: Browser previews of game designs (site/preview/<game>/)
         env:
@@ -50,6 +50,12 @@ jobs:
           else
             echo "::warning::no web app yet"
           fi
+      - name: The front page, and the app's online settings
+        run: |
+          # the download page is the front page too, from the same file
+          sed 's#<head>#<head><base href="/download/">#' site/download/index.html > site/index.html
+          grep -q '<base href="/download/">' site/index.html
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/config/app.json" -o site/app.json
       - name: Push site/ to gh-pages
         run: |
           cd site

@@ -18,7 +18,7 @@ if (!process.env.LIVE) await p.route('**/v2/rpc/feed_get*', async (r) => {
   const x = await fetch('https://cdn.totv.app/' + path, { headers: { 'user-agent': 'Mozilla/5.0' } });
   await r.fulfill({ status: x.ok ? 200 : 404, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(x.ok ? { d: await x.json() } : { code: 5, message: 'not found' }) });
 });
-await p.goto('http://localhost:8080/rivalx/app/');
+await p.goto('http://localhost:8080/app/');
 await p.waitForFunction(() => !document.getElementById('start'), null, { timeout: 90000 });
 await p.waitForSelector('#install', { timeout: 30000 });
 await shot('1_install');
@@ -82,7 +82,7 @@ if (process.env.TABLE) { // a free table on the real server with a test account:
   const ac = await a.newContext({ ...devices['Pixel 7'], locale: 'ar', serviceWorkers: 'block' });
   const ap = await ac.newPage();
   ap.on('pageerror', (e) => bad.push('page: android ' + e.message));
-  await ap.goto('http://localhost:8080/rivalx/app/');
+  await ap.goto('http://localhost:8080/app/');
   await ap.waitForSelector('#getapp', { timeout: 30000 });
   await ap.waitForTimeout(25000);
   await ap.screenshot({ path: out + '8_android.png' });

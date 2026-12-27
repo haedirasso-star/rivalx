@@ -196,8 +196,10 @@ function clSweep(nk: nkruntime.Nakama, logger: nkruntime.Logger): Call[] {
       open.push(c);
       continue;
     }
+    var judged = false;
     try {
       c = clChange(nk, c.id, function (x: Call) {
+        judged = false;
         if (x.st === 'done') return null;
         x.ts = ts;
         var add: { [u: string]: number } = {};
@@ -214,9 +216,11 @@ function clSweep(nk: nkruntime.Nakama, logger: nkruntime.Logger): Call[] {
           else if ((verdict === 'won') === x.yes) up(x.by, t.held + t.put - clFee(t.put));
           else up(t.u, t.put + t.held - clFee(t.held));
         }
+        judged = x.st === 'done';
         return { add: add, verdict: verdict, race: race };
       });
       if (c.st !== 'done') open.push(c);
+      else if (judged) rsCall(nk, c, verdict, race);
     } catch (e) {
       logger.warn('call %s: %s', all[i].id, String((e as any).message || e));
     }
@@ -291,6 +295,7 @@ function rpcCallCreate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
   var add: { [u: string]: number } = {};
   add[me] = -points;
   if (!clCommit(nk, c, '*', add, '', null)) throw rxError(ERR.ABORTED, 'try again');
+  rsSoon(nk, c.ts * 1000);
   arAnnounce(nk, logger, me, { kind: 'race', id: c.id, from: c.name, h: c.h, n: c.n, bet: c.kind, pick: c.pick || '', yes: c.yes, price: c.price, points: c.cover });
   return JSON.stringify({ ok: true, call: clView(c, me), points: prPoints(nk, me).points, slip: clSlips(c, '', null)[0].slip });
 }

@@ -172,7 +172,7 @@ function prPriceBase(ctx: nkruntime.Context, nk: nkruntime.Nakama, m: any, marke
 }
 
 // Judges what can be judged for one player, and gives today's points.
-function prCatchUp(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, userId: string): { list: Prediction[]; points: number; gave: number } {
+function prCatchUp(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, userId: string, away?: boolean): { list: Prediction[]; points: number; gave: number } {
   var objs = nk.storageList(userId, PR.LIST, 100).objects || [];
   var now = Date.now();
   // still in review at the kick-off: it does not count, the points come back
@@ -240,6 +240,7 @@ function prCatchUp(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunti
       p.status = 'open'; // another phone of the same player got there first
       continue;
     }
+    rsSlip(nk, userId, p);
     if (out === 'won') {
       try {
         nk.leaderboardRecordWrite(PR.BOARD, userId, rxUsername(nk, userId), p.pays - p.points, 1);
@@ -250,7 +251,7 @@ function prCatchUp(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunti
   }
   var gave = 0;
   var cur = prPoints(nk, userId);
-  if (cur.day < prDay()) {
+  if (cur.day < prDay() && !away) { // the day's present waits for the player
     try {
       nk.storageWrite([prPointsWrite(userId, cur.points + PR.DAILY, prDay(), cur.version)]);
       gave = PR.DAILY;

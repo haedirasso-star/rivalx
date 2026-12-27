@@ -112,6 +112,7 @@ function pushTopic(nk: nkruntime.Nakama, topic: string, title: string, body: str
 // Arabic text of the phone notification for each kind of in-app notification.
 function pushText(subject: string, content: { [k: string]: any }): { title: string; body: string } | null {
   var amount = content.amount ? rxNum(content.amount) + ' د.ع' : '';
+  if ((subject === 'slip' || subject === 'prize') && content.title) return { title: String(content.title), body: String(content.body || '') };
   switch (subject) {
     case 'challenge':
       return { title: 'دعوة لمباراة', body: (content.from || 'لاعب') + ' يدعوك لمباراة' + (content.stake ? ' بـ ' + rxNum(content.stake) + ' د.ع' : ' مجانية') };

@@ -23,7 +23,8 @@ void main() {
   GoalAlerts.init(rxMessenger);
   // a phone notification that arrives while the app is open shows as a banner
   RxFirebase.foreground.stream.listen((m) {
-    if (m.data['kind'] == 'arena') return; // the arena's own bar shows it
+    // these come over the open line as well, and are shown from there
+    if (const {'arena', 'slip', 'prize'}.contains(m.data['kind'])) return;
     final n = m.notification;
     if (n == null) return;
     rxMessenger.currentState?.showSnackBar(SnackBar(

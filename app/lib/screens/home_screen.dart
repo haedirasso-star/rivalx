@@ -16,6 +16,7 @@ import '../widgets/totv_live.dart';
 import 'arena_screen.dart';
 import 'challenge_screen.dart';
 import 'game_screen.dart';
+import 'news_screen.dart';
 import 'search_screen.dart';
 
 const ballIcon = 'assets/home/football_icon.jpg';
@@ -323,7 +324,8 @@ class _Header extends StatelessWidget {
               ]),
             ),
           ),
-        const SizedBox(width: 10),
+        if (!app.isGuest) ...[const SizedBox(width: 8), const NewsBell()],
+        const SizedBox(width: 8),
         Tap(label: s.t('nav_me'), onTap: onProfile, child: Avatar(name: app.username, avatar: app.avatar, size: 44, ring: RxColors.line)),
       ]),
     );

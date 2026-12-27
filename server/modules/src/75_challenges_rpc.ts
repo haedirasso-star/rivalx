@@ -39,6 +39,7 @@ function chSettleAtomic(nk: nkruntime.Nakama, logger: nkruntime.Logger, ch: Chal
     if (cur.length && cur[0].version !== version) throw rxError(ERR.ABORTED, 'challenge changed, try again');
     throw e;
   }
+  rsGame(nk, ch, winnerId);
 }
 
 // Apply any decision that is due (agreement, timeout). Saves first, then moves coins,

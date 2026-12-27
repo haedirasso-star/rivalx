@@ -13,7 +13,8 @@ import 'challenge_screen.dart';
 
 /// "My bets": every game the player entered, what each one won or lost, and the honest total.
 class BetsScreen extends StatefulWidget {
-  const BetsScreen({super.key});
+  const BetsScreen({super.key, this.kind = 'all'});
+  final String kind;
   @override
   State<BetsScreen> createState() => _BetsScreenState();
 }
@@ -22,7 +23,7 @@ class _BetsScreenState extends State<BetsScreen> {
   List<Map<String, dynamic>>? _items;
   Map<String, dynamic> _sum = const {};
   String _filter = 'all';
-  String _kind = 'all';
+  late String _kind = widget.kind;
 
   /// Which part of the app a bet belongs to.
   static String _kindOf(String game) => const {'tawla', 'domino', 'cards51', 'discs3', 'ludo'}.contains(game) ? 'casino' : (game == 'football' ? 'sport' : 'video');
@@ -31,6 +32,7 @@ class _BetsScreenState extends State<BetsScreen> {
   void initState() {
     super.initState();
     Future.microtask(_load);
+    if (_kind == 'sport') Future.microtask(_loadPoints);
   }
 
   Future<void> _load() async {

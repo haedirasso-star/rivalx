@@ -328,6 +328,7 @@ const VIEWS = [
   { id: 'verify', label: 'طلبات التوثيق', show: () => has('treasurer') },
   { id: 'transfers', label: 'التحويلات والمحافظ', show: () => has('treasurer') },
   { id: 'bets', label: 'القسائم والتوقعات', show: () => has('content') },
+  { id: 'results', label: 'النتائج والفائزون', show: () => has('content') },
   { id: 'limits', label: 'ميزانية التوقعات', show: () => has('content') },
   { id: 'races', label: 'سباق الخيل', show: () => has('content') },
   { id: 'channel', label: 'فيديو قناة TOTV', show: () => has('content') },
@@ -1301,6 +1302,28 @@ RENDER.bets = async () => {
   await load();
 };
 
+// Results of matches and races, and who won: the same page the players see
+RENDER.results = async () => {
+  let r = await call('admin_results'), tab = 'football';
+  const who = (w) => `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;padding-top:8px"><div style="min-width:0"><b style="overflow-wrap:anywhere">${esc(w.name)}</b><div class="muted mono ltr" style="font-size:12px">No. ${esc(w.no)}</div></div><b class="ltr" style="color:var(--win)">+${fmt(w.pays)}</b></div>`;
+  const foot = (g) => `<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:8px"><span class="muted" style="font-size:13px">${g.slips ? `${fmt(g.slips)} بطاقة · فاز ${fmt(g.won)} · أُضيف لهم ${fmt(g.paid)} نقطة` : 'لا بطاقات عليه'}</span>${g.top.map(who).join('')}</div>`;
+  const card = {
+    football: (g) => `<div class="card" style="margin-bottom:10px"><div class="muted ltr" style="font-size:12px">${when(g.ts)}</div><b style="font-size:17px;overflow-wrap:anywhere">${esc(g.h)} ${esc(g.score)} ${esc(g.a)}</b>${foot(g)}</div>`,
+    races: (g) => `<div class="card" style="margin-bottom:10px"><div class="muted" style="font-size:12px">${esc(g.track)} · <span class="ltr">${when(g.ts)}</span></div><b style="font-size:17px">${esc(g.name)}</b>${g.arr.slice(0, 3).map((x, i) => `<div>${i + 1}. <span class="ltr">${x.n} · ${esc(x.h)}</span></div>`).join('')}${foot(g)}</div>`,
+    winners: (w) => `<div class="card" style="margin-bottom:10px"><div class="muted" style="font-size:13px;white-space:pre-line">${esc(w.what)}</div>${who(w)}</div>`,
+  };
+  const draw = () => {
+    $('#main').innerHTML = `<h1>النتائج والفائزون</h1><p class="sub">آخر ${r.days} أيام، وتظهر للاعبين كما هي هنا. يحسم الخادم البطاقات وحده كل دقيقتين، ويصل كل لاعب إشعار برقم بطاقته. الأرقام نقاط مجانية.</p>
+      ${r.push ? '' : '<div class="card accent" style="margin-bottom:12px"><b>إشعارات الهاتف متوقفة</b><p class="muted" style="margin:6px 0 0">تظهر للاعبين داخل التطبيق فقط، حتى تضيف <span class="mono ltr">FIREBASE_SERVICE_ACCOUNT</span> في Render.</p></div>'}
+      <div class="card row" style="justify-content:space-between;margin-bottom:12px"><span>بانتظار النتيجة <b>${fmt(r.waiting)}</b>${r.late ? ` · متأخرة <b>${fmt(r.late)}</b>` : ''}</span><button class="btn sec" id="rsNow">احسم الآن</button></div>
+      <div class="row" style="margin-bottom:12px">${[['football', 'كرة القدم'], ['races', 'سباق الخيل'], ['winners', 'الفائزون']].map(([k, l]) => `<button class="btn ${k === tab ? '' : 'ghost'}" data-rt="${k}">${l}</button>`).join('')}</div>
+      ${r[tab].map(card[tab]).join('') || '<div class="card"><p class="muted">لا نتائج بعد.</p></div>'}`;
+    $('#main').querySelectorAll('[data-rt]').forEach((b) => (b.onclick = () => { tab = b.dataset.rt; draw(); }));
+    $('#rsNow').onclick = async (e) => { e.target.disabled = true; try { r = await call('admin_results', { now: true }); toast('تم فحص النتائج'); } catch (x) { toast(x.message, true); } draw(); };
+  };
+  draw();
+};
+
 // The prize budget of the free predictions: a switch, a budget and a cap for each sport
 RENDER.limits = async (data) => {
   const { sports, odds, canEdit } = data || await call('admin_limits');
@@ -1721,6 +1744,8 @@ const DEMO = (() => {
       { id: 'b3', u: 'u3', name: 'haedir', type: 'race', status: 'open', why: '', h: 'Dame Blanche', a: 'Prix de Paris', market: 'race_win', pick: '4', yes: true, points: 500, price: 2, pays: 0, ts: now / 1000 + 5400, at: now - 200000, takers: ['Noor'] },
       { id: 'b4', u: 'u2', name: 'Noor', type: 'single', status: 'back', why: 'late', h: 'فريق هـ', a: 'فريق و', market: 'btts', pick: 'Yes', points: 9000, price: 1.8, pays: 16200, ts: now / 1000 - 7200, at: now - 9000000 }]);
       return { items: l.filter((x) => (!b.status || x.status === b.status) && (!b.type || x.type === b.type)), more: false, waiting: l.filter((x) => x.status === 'review').length, review: 10000 }; },
+    admin_results: () => { const t = now / 1000 - 9000, w = { name: 'Ali_Star', no: '98181559021', points: 300, pays: 664, price: 2.21, what: 'فريق أ 2 - 1 فريق ب' };
+      return { days: 3, waiting: 3, late: 0, push: true, football: [{ id: '1', ts: t, h: 'فريق أ', a: 'فريق ب', score: '2 - 1', slips: 4, won: 1, paid: 664, top: [w] }], races: [{ id: 'r', ts: t, name: 'Prix de Paris', track: 'Vincennes', arr: [{ n: 4, h: 'Horse D', j: '' }, { n: 1, h: 'Horse A', j: '' }, { n: 7, h: 'Horse G', j: '' }], slips: 0, won: 0, paid: 0, top: [] }], winners: [w] }; },
     admin_bet_decide: (b) => { const x = S.mockBets.find((i) => i.id === b.id); x.status = b.ok ? 'open' : 'back'; x.why = b.ok ? '' : 'refused'; x.note = b.note || ''; return { status: x.status, why: x.why }; },
     admin_limits: () => { const l = (S.mockLimits ||= { football: { on: true, budget: 1000000, cap: 100000, net: -42300, held: 187400, count: 2, coupons: { n: 12, put: 8400, worst: 96300 }, events: [{ id: '1', name: 'فريق أ - فريق ب', ts: now / 1000 + 7200, worst: 98200, n: 41, put: 61500 }, { id: '2', name: 'فريق ج - فريق د', ts: now / 1000 + 14400, worst: 89200, n: 33, put: 40200 }] }, race: { on: true, waiting: 7, matched: 18400 } }); l.football.free = Math.max(0, l.football.budget + l.football.net - l.football.held); return { sports: l, odds: (S.mockOdds ||= { on: true, exact: true, auto: true, review: 10000, every: true, cut: 3, left: 84210, at: now }), canEdit: true }; },
     admin_limits_set: (b) => { api.admin_limits(); if (b.cap > b.budget) fail('the cap is over the budget'); const x = S.mockLimits[b.sport]; for (const k of ['on', 'budget', 'cap']) if (b[k] !== undefined) x[k] = b[k]; if (b.reset) x.net = 0; if (b.exact !== undefined) S.mockOdds.exact = b.exact; if (b.auto !== undefined) S.mockOdds.auto = b.auto; if (b.review !== undefined) S.mockOdds.review = b.review; if (b.every !== undefined) S.mockOdds.every = b.every; if (b.cut !== undefined) S.mockOdds.cut = b.cut; return api.admin_limits(); },

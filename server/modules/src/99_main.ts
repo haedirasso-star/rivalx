@@ -116,6 +116,9 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('coupon_place', rpcCouponPlace);
   initializer.registerRpc('admin_bets', rpcAdminBets);
   initializer.registerRpc('admin_bet_decide', rpcAdminBetDecide);
+  initializer.registerRpc('results_home', rpcResultsHome);
+  initializer.registerRpc('admin_results', rpcAdminResults);
+  initializer.registerRpc('my_news', rpcMyNews);
   initializer.registerRpc('races_home', rpcRacesHome);
   initializer.registerRpc('race_place', rpcRacePlace);
   initializer.registerRpc('race_quote', rpcRaceQuote);
@@ -187,6 +190,13 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
     matchSignal: cardsMatchSignal,
   });
   initializer.registerMatchmakerMatched(rxMatchmakerMatched);
+  // the clock that judges the slips of players who are away
+  try {
+    nk.leaderboardCreate(RS.CLOCK, true, 'descending' as nkruntime.SortOrder, 'set' as nkruntime.Operator, '*/2 * * * *', {}, false);
+  } catch (e) {
+    logger.warn('results clock: %s', String(e));
+  }
+  initializer.registerLeaderboardReset(rsClock);
 
   logger.info('RivalX modules loaded');
 }

@@ -26,6 +26,7 @@ part 'calls.dart';
 part 'coupon.dart';
 part 'predict.dart';
 part 'races.dart';
+part 'results.dart';
 
 // The football section follows the app's black or white, with blue for what can be tapped.
 Color get _bg => RxColors.ink;
@@ -194,7 +195,16 @@ class SportsScreen extends StatelessWidget {
             foregroundColor: _text,
             titleSpacing: 16,
             title: Text(s.t('nav_sport'), style: _disp(22)),
-            actions: const [PointsPill(), SizedBox(width: 14)],
+            actions: [
+              IconButton(
+                key: const ValueKey('sport_results'),
+                tooltip: s.t('rs_title'),
+                icon: Icon(Icons.emoji_events_outlined, size: 25, color: _text),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ResultsScreen(tab: horses ? 1 : 0))),
+              ),
+              const PointsPill(),
+              const SizedBox(width: 14),
+            ],
           ),
           body: Column(children: [
             Padding(

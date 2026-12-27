@@ -35,15 +35,6 @@ function rvTell(ctx: nkruntime.Context, nk: nkruntime.Nakama, logger: nkruntime.
     rvTeam(ctx, nk).forEach(function (id) { pushSend(nk, id, 'توقع جديد ينتظر قرارك', what + '، ' + rxNum(p.points) + ' نقطة بسعر ' + p.price, { kind: 'review' }); });
   } catch (e) {}
 }
-// And to the player, once it is decided.
-function rvAnswer(nk: nkruntime.Nakama, userId: string, p: Prediction): void {
-  try {
-    var what = p.legs ? 'قسيمتك من ' + p.legs.length + ' مباريات' : p.h + ' × ' + p.a, why: { [k: string]: string } = { price: 'تغيّر السعر', limit: 'تجاوز الحد المسموح', match: 'خطأ في المباراة أو وقتها' };
-    if (p.status === 'open') pushSend(nk, userId, 'توقعك مقبول', what + '، بانتظار النتيجة', { kind: 'pred' });
-    else pushSend(nk, userId, 'رجعت نقاطك', what + ': ' + (why[p.note || ''] || (p.why === 'late' ? 'لم تُراجع قبل البداية' : 'لم تقبلها الإدارة')), { kind: 'pred' });
-  } catch (e) {}
-}
-
 // Takes a prediction that never counted out of the reserve: the writes for the same storageWrite.
 function rvRelease(nk: nkruntime.Nakama, p: Prediction): nkruntime.StorageWriteRequest[] {
   var cur = lmState(nk, 'football'), st = cur.st, writes: nkruntime.StorageWriteRequest[] = [];
@@ -99,6 +90,8 @@ function rvDecide(nk: nkruntime.Nakama, userId: string, id: string, ok: boolean,
     try {
       nk.storageDelete([{ collection: RV.WAIT, key: id, userId: RX.SYSTEM_USER }]);
     } catch (e) {}
+    if (p.status === 'open') rsSoon(nk, p.ts * 1000);
+    rsSlip(nk, userId, p); // the player hears it, whoever decided
     return p;
   }
   throw rxError(ERR.ABORTED, 'try again');
@@ -193,6 +186,5 @@ function rpcAdminBetDecide(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   var p = rvDecide(nk, u, id, q.ok, 'refused', q.note ? String(q.note) : '');
   if (!p) throw rxError(ERR.FAILED_PRECONDITION, 'it was already decided');
   adAudit(nk, ctx, 'limits', { userId: u, username: rxUsername(nk, u), note: 'prediction ' + id.substr(0, 8) + ': ' + (p.status === 'open' ? 'accepted' : 'points returned' + (p.note ? ' (' + p.note + ')' : '')) });
-  rvAnswer(nk, u, p);
   return JSON.stringify({ status: p.status, why: p.why || '', note: p.note || '' });
 }

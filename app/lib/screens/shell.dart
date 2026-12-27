@@ -8,6 +8,7 @@ import '../core/config.dart';
 import '../core/firebase.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../sports/points.dart';
 import '../sports/sports_screen.dart';
 import '../widgets/active_game.dart';
 import '../widgets/arena_news.dart';
@@ -17,6 +18,7 @@ import 'arena_screen.dart';
 import 'bets_screen.dart';
 import 'challenge_screen.dart';
 import 'home_screen.dart';
+import 'news_screen.dart';
 import 'profile_screen.dart';
 import 'wallet_screen.dart';
 
@@ -54,7 +56,13 @@ class _ShellState extends State<Shell> {
       _keepOpen();
       // a touched phone notification opens the arena
       _touched = RxFirebase.opened.stream.listen((m) {
-        if (mounted && (m.data['kind'] == 'arena' || m.data['kind'] == 'call_taken')) go(m.data['kind'] == 'arena' ? 1 : 3);
+        if (!mounted) return;
+        final kind = '${m.data['kind'] ?? ''}';
+        if (kind == 'arena' || kind == 'call_taken') {
+          go(kind == 'arena' ? 1 : 3);
+        } else if (const {'slip', 'prize', 'coins', 'withdraw', 'order', 'verify'}.contains(kind)) {
+          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NewsScreen()));
+        }
       });
       if (Uri.base.queryParameters['open'] == 'arena') go(1);
     });
@@ -115,6 +123,26 @@ class _ShellState extends State<Shell> {
       HapticFeedback.heavyImpact();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${c['from']} ${context.s.t('cl_they_took')} ${c['points']} · ${c['h']}')));
       unawaited(Calls.instance.load(app).then((_) {}, onError: (_) {}));
+      return;
+    }
+    if (n['code'] == 140) {
+      // a slip was judged, accepted or given back
+      final c = n['content'] as Map<String, dynamic>;
+      HapticFeedback.heavyImpact();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 6),
+        content: Text('${c['title'] ?? ''}\n${c['body'] ?? ''}'.trim()),
+        action: SnackBarAction(label: context.s.t('nw_open'), onPressed: () => mounted ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NewsScreen())) : null),
+      ));
+      unawaited(News.load(app).then((_) {}, onError: (_) {}));
+      unawaited(Points.instance.load(app).then((_) {}, onError: (_) {}));
+      unawaited(Calls.instance.load(app).then((_) {}, onError: (_) {}));
+      return;
+    }
+    if (n['code'] == 141) {
+      // the end of the game itself shows the prize
+      unawaited(News.load(app).then((_) {}, onError: (_) {}));
+      app.refreshProfile();
       return;
     }
     if (n['code'] == 120) {

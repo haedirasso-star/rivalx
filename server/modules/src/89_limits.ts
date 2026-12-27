@@ -152,6 +152,7 @@ function lmPlace(ctx: nkruntime.Context, nk: nkruntime.Nakama, logger: nkruntime
     } catch (e) {
       continue;
     }
+    rsSoon(nk, p.ts * 1000);
     if (p.status === 'review') rvTell(ctx, nk, logger, p);
     return JSON.stringify({ ok: true, points: cur.points - p.points, item: p });
   }

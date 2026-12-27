@@ -33,6 +33,7 @@ import 'package:rivalx/screens/arena_screen.dart';
 import 'package:rivalx/screens/bets_screen.dart';
 import 'package:rivalx/screens/game_screen.dart';
 import 'package:rivalx/screens/home_screen.dart';
+import 'package:rivalx/screens/news_screen.dart';
 import 'package:rivalx/screens/search_screen.dart';
 import 'package:rivalx/screens/shell.dart';
 import 'package:rivalx/sports/live_odds.dart';
@@ -258,6 +259,26 @@ Future<Map<String, dynamic>> fake(String id, Map<String, dynamic>? p) async {
       return p!['price'] == 1.593
           ? {'changed': true, 'price': 1.612}
           : {'ok': true, 'points': 850, 'item': {'id': 'n', 'h': 'لاتسيو', 'a': 'إنتر', 'market': '1x2', 'pick': 'Home', 'points': 1000, 'price': 1.612, 'pays': 1612, 'status': 'open', 'ts': 1798288200}};
+    case 'my_news':
+      return {'unread': 2, 'items': [
+        {'id': 'n1', 'kind': 'slip', 'status': 'won', 'title': 'مبروك، بطاقتك ربحت', 'body': 'أضفنا 664 نقطة إلى رصيدك من بطاقة رقم 98181559021\nبرشلونة 2 - 1 ريال مدريد', 'at': _now - 60000, 'fresh': true},
+        {'id': 'n2', 'kind': 'prize', 'status': 'won', 'title': 'مبروك، ربحت الدومينو', 'body': 'أضفنا 9,000 د.ع إلى رصيدك من الدومينو ضد Ali_Star، بطاقة رقم 4F2A91C0', 'at': _now - 3600000, 'fresh': true},
+        {'id': 'n3', 'kind': 'slip', 'status': 'lost', 'title': 'ظهرت نتيجة بطاقتك', 'body': 'بطاقة رقم 98181540038 لم تربح هذه المرة\nقسيمة من 3 مباريات', 'at': _now - 7200000, 'fresh': false},
+        {'id': 'n4', 'kind': 'slip', 'status': 'back', 'title': 'رجعت نقاطك', 'body': 'أعدنا 300 نقطة إلى رصيدك من بطاقة رقم 98181522017، تغيّر السعر\nأرسنال × توتنهام', 'at': _now - 9200000, 'fresh': false},
+      ]};
+    case 'results_home':
+      final win = {'name': 'Ali_Star', 'no': '98181559021', 'points': 300, 'pays': 664, 'price': 2.21, 'what': 'برشلونة 2 - 1 ريال مدريد', 'me': false};
+      return {
+        'days': 3,
+        'football': [
+          {'id': '77', 'ts': _now ~/ 1000 - 9000, 'h': 'برشلونة', 'a': 'ريال مدريد', 'score': '2 - 1', 'slips': 4, 'won': 2, 'paid': 1204, 'top': [win, {...win, 'name': 'haedir', 'no': '98181560114', 'pays': 540, 'me': true}]},
+          {'id': '78', 'ts': _now ~/ 1000 - 9900, 'h': 'أستون فيلا', 'a': 'ليدز يونايتد', 'score': '0 - 0', 'slips': 1, 'won': 0, 'paid': 0, 'top': []},
+        ],
+        'races': [
+          {'id': 'r9', 'ts': _now ~/ 1000 - 7200, 'name': 'Prix de Paris', 'no': 4, 'track': 'Vincennes', 'arr': [{'n': 4, 'h': 'Dame Blanche', 'j': 'E. Raffin'}, {'n': 1, 'h': 'Idao de Tillard', 'j': 'C. Duvaldestin'}, {'n': 7, 'h': 'Hokkaido Jiel', 'j': 'F. Nivard'}], 'slips': 2, 'won': 1, 'paid': 950, 'top': [{...win, 'pays': 950}]},
+        ],
+        'winners': [win, {...win, 'name': 'haedir', 'no': '98181560114', 'pays': 540, 'me': true}, {...win, 'name': 'Noor', 'what': 'قسيمة من 3 مباريات', 'pays': 2210}],
+      };
     case 'pred_home':
       return {
         'points': 1850,
@@ -689,6 +710,16 @@ void main() {
       await t.pumpWidget(const SizedBox());
       await run(t, 300);
     }
+    await page(const ResultsScreen(), 'results');
+    await t.tap(find.byKey(const ValueKey('rs_tab_1')));
+    await run(t, 300);
+    await shoot(t, 'results_races');
+    await t.tap(find.byKey(const ValueKey('rs_tab_2')));
+    await run(t, 300);
+    await shoot(t, 'results_winners');
+    await t.pumpWidget(const SizedBox());
+    await page(const NewsScreen(), 'news');
+    await t.pumpWidget(const SizedBox());
     await page(const BetsScreen(), 'bets_kinds');
     await t.tap(find.byKey(const ValueKey('bets_kind_sport')));
     await run(t, 300);

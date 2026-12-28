@@ -62,16 +62,13 @@
   // inside the dashboard (?watch=game) the app only shows one table: the dashboard hands it the
   // match as the server sends it, and nothing can be played from here
   const framed = window.parent !== window ? new URLSearchParams(location.search).get('watch') || '' : '';
-  const tell = (m) => window.parent.postMessage(m, location.origin);
+  // The two pages are of the same site, so the dashboard calls rx.table itself; another site
+  // that put this page in a frame could reach neither.
   const watch = (onData) => {
-    if (!framed) return '';
-    addEventListener('message', (e) => {
-      if (e.origin === location.origin && e.source === window.parent && e.data && e.data.rxTable) onData(e.data.rxTable);
-    });
-    setTimeout(() => tell({ rxWatch: 'ready' }), 0);
+    if (framed) window.rx.table = onData;
     return framed;
   };
-  const unwatch = () => framed && tell({ rxWatch: 'close' });
+  const unwatch = () => { try { if (framed) window.parent.rxCloseTable(); } catch (_) {} };
 
   // on an iPhone the app is installed from Safari's share menu: show how, once
   const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;

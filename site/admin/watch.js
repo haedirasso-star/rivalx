@@ -5,7 +5,7 @@
 /* global call, esc, gameName, coin, has, challengeDrawer, closeDrawer, userDrawer, fmt */
 const Watch = (() => {
   let timer = 0, open = false, id = '', row = null, seenKey = '', pair = null, last = null, late = 0;
-  let frame = null, ready = false, sent = '', sentAt = 0, overSent = false;
+  let frame = null, sent = '', sentAt = 0, overSent = false;
   const el = (q) => document.querySelector(q);
   const SUIT = ['♠', '♥', '♦', '♣'], RANK = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
   const suit = (c) => Math.floor((c % 52) / 13), rank = (c) => (c % 52) % 13;
@@ -141,8 +141,11 @@ const Watch = (() => {
     frame.style.cssText = `width:${vw * g}px;height:${vh * g}px;top:0;left:${(W - vw * k) / 2}px;transform:scale(${s})`;
   }
   function feed(v) {
-    if (!ready || !frame || !v || !v.table) return;
-    const put = (op, data) => frame.contentWindow.postMessage({ rxTable: JSON.stringify({ op, data }) }, location.origin);
+    if (!frame || !v || !v.table) return;
+    let show = null;
+    try { show = frame.contentWindow.rx.table; } catch (_) {} // still loading
+    if (!show) return;
+    const put = (op, data) => show(JSON.stringify({ op, data }));
     const now = JSON.stringify({ ...v.table, deadlineIn: 0 });
     if (now !== sent || Date.now() - sentAt > 5000) {
       if (!overSent) put(v.tableOp, v.table);
@@ -169,11 +172,9 @@ const Watch = (() => {
     fit();
   }
   addEventListener('resize', () => open && fit());
-  addEventListener('message', (e) => {
-    if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow || !e.data) return;
-    if (e.data.rxWatch === 'ready') { ready = true; sent = ''; overSent = false; feed(last); }
-    if (e.data.rxWatch === 'close') close();
-  });
+  window.rxCloseTable = () => setTimeout(close, 0); // the way back inside the table
+  // the first view goes in as soon as the app is ready, not at the next question to the server
+  setInterval(() => { if (open && frame && !sent) feed(last); }, 300);
 
   // ---- drawing
   function player(v, s) {
@@ -260,14 +261,14 @@ const Watch = (() => {
     open = false;
     clearTimeout(timer);
     if (frame) frame.remove();
-    frame = null; ready = false;
+    frame = null;
     el('#watch').classList.remove('open');
     document.body.style.overflow = '';
   }
 
   function show(matchId, info) {
     if (frame) frame.remove();
-    frame = null; ready = false; sent = ''; overSent = false;
+    frame = null; sent = ''; overSent = false;
     id = matchId; row = { ...(info || {}) }; seenKey = ''; pair = null; last = null; late = 0; open = true;
     clearTimeout(timer);
     let w = el('#watch');

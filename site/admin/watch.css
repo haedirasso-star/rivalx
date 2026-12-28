@@ -65,6 +65,7 @@
 #wStage.full iframe{pointer-events:auto}
 #wStage.full .wgrow{display:none}
 #wStage.full .wshrink{display:block;position:absolute;inset-inline-end:12px;bottom:calc(12px + env(safe-area-inset-bottom))}
+#wStage.full.turned .wshrink{bottom:auto;top:50%;inset-inline-end:4px;transform:translateY(-50%) rotate(90deg)}
 #wSeats{display:grid;gap:10px}
 .wd.xs{border-radius:4px;vertical-align:middle;margin:0 1px}.wd.xs u{width:20px;height:20px;padding:3px}
 .wlog li span>b.up{color:#4ade80}.wlog li span>b.down{color:#ff6b5a}

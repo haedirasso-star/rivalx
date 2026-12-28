@@ -130,6 +130,7 @@ const Watch = (() => {
     if (full) {
       // a wide table on an upright phone is turned to fill the screen
       const W = innerWidth, H = innerHeight, turn = !upright() && H > W;
+      st.classList.toggle('turned', turn);
       const w = turn ? H : W, h = turn ? W : H, k = Math.min(1, w / (upright() ? 360 : 700));
       st.style.height = '';
       frame.style.cssText = `width:${w / k}px;height:${h / k}px;left:0;top:0;transform:${turn ? `translateX(${W}px) rotate(90deg) ` : ''}scale(${k})`;

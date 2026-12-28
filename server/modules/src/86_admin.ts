@@ -184,6 +184,7 @@ function rpcAdminUserGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     username: user.username,
     email: acc.email,
     emailVerified: priv['emailVerified'] === true,
+    emailProof: String(priv['proof'] || ''), // '' = made while the server gave its codes away: never proven
     phone: priv['phone'] || '',
     createdAt: user.createTime,
     banned: banned.length > 0 && banned[0]['b'] === true,

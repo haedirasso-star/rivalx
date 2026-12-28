@@ -36,7 +36,7 @@ exec "$NAKAMA" --config "$DATA/rivalx.yml" \
   --runtime.env "RIVALX_CONTENT=${RIVALX_CONTENT:-}" \
   --runtime.env "RIVALX_SETUP_HASH=${RIVALX_SETUP_HASH:-}" \
   --runtime.env "RIVALX_OWNER_EMAIL=${RIVALX_OWNER_EMAIL:-}" \
-  --runtime.env "RIVALX_DEV=${RIVALX_DEV:-0}" \
+  --runtime.env "RIVALX_DEV=0" \
   --runtime.env "RIVALX_LEDGER_KEY=${RIVALX_LEDGER_KEY:-}" \
   --runtime.env "TURNSTILE_SECRET=${TURNSTILE_SECRET:-}" \
   --runtime.env "ODDS_API_KEY=${ODDS_API_KEY:-}" \

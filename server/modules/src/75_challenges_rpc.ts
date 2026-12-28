@@ -248,6 +248,9 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   rxRequireVerified(nk, userId);
   if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES) throw rxError(ERR.PERMISSION, 'trust score too low');
 
+  // no money, no match: checked before the table is opened
+  if (rxBalance(nk, userId) < ch.stake) throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
+
   var room = challengeRoomCode(nk);
   ch.status = 'live';
   ch.opponentId = userId;
@@ -268,7 +271,6 @@ function rpcChallengeAccept(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
     });
     ch.reportDeadline = ch.acceptedAt + 6 * 3600 * 1000;
   }
-  if (rxBalance(nk, userId) < ch.stake) throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
   try {
     // the stake and the accepted challenge in one transaction: if two people accept at the
     // same moment, the second one fails and pays nothing
@@ -343,6 +345,9 @@ function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
     else if (!exactOnly && chNearStake(c.stake, stake)) near.push(c);
     else if (!exactOnly) far.push(c);
   }
+  // somebody who cannot pay (or may not play) must not touch the others' challenges
+  if (rxBalance(nk, userId) < stake) throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
+  if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES) throw rxError(ERR.PERMISSION, 'trust score too low');
   far.sort(function (a, b) {
     var d = Math.abs(a.stake - stake) - Math.abs(b.stake - stake);
     return d !== 0 ? d : a.createdAt - b.createdAt;

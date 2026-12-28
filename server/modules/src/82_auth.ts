@@ -33,7 +33,8 @@ function axEmailOk(e: string): boolean {
 
 function axVerifyCaptcha(ctx: nkruntime.Context, nk: nkruntime.Nakama, logger: nkruntime.Logger, token: string): boolean {
   var secret = (ctx.env && ctx.env['TURNSTILE_SECRET']) || '';
-  if (!secret) return axDev(ctx);
+  // without the robot check the code sent to the mailbox is what keeps robots out
+  if (!secret) return axDev(ctx) || !!ctx.env['RESEND_API_KEY'];
   if (!token) return false;
   try {
     var res = nk.httpRequest(
@@ -206,6 +207,14 @@ function axBeforeEmail(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
     if (!/^[A-Za-z0-9_\.]{3,20}$/.test(name)) throw rxError(ERR.INVALID, 'bad_username');
     if (!axStrongPassword(String(acc.password || ''))) throw rxError(ERR.INVALID, 'weak_password');
     if (axUserIdByEmail(nk, id)) throw rxError(ERR.ALREADY_EXISTS, 'email_taken');
+    if (!axDev(ctx)) {
+      // no e-mail service, no code: such an account could never be opened, so it is not made
+      if (!ctx.env['RESEND_API_KEY']) throw rxError(ERR.FAILED_PRECONDITION, 'التسجيل الآن بحساب Google فقط: ارجع واضغط زر Google');
+      var ip = 'ax_ip_' + String(ctx.clientIp || '?');
+      var made = Number(nk.localcacheGet(ip, 0)) || 0;
+      if (made >= 5) throw rxError(ERR.FAILED_PRECONDITION, 'حسابات كثيرة من نفس المكان، حاول بعد ساعة');
+      nk.localcachePut(ip, made + 1, 3600);
+    }
     if (!axVerifyCaptcha(ctx, nk, logger, String(vars['captcha'] || ''))) throw rxError(ERR.PERMISSION, 'captcha_failed');
   } else if (!acc.password) {
     throw rxError(ERR.INVALID, 'enter your password');
@@ -258,6 +267,7 @@ function rpcEmailVerify(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   axCheckCode(nk, userId, 'verify', String(req.code || ''));
   var a = axAccount(nk, userId);
   a.value['emailVerified'] = true;
+  if (!axDev(ctx)) a.value['proof'] = 'code'; // the code really went through the mailbox
   axSaveAccount(nk, userId, a.value, a.version);
   return JSON.stringify({ emailVerified: true });
 }
@@ -308,8 +318,9 @@ function axAfterGoogle(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
   // Google already checked the email
   try {
     var acc = axAccount(nk, ctx.userId);
-    if (acc.value['emailVerified'] !== true) {
+    if (acc.value['emailVerified'] !== true || acc.value['proof'] !== 'google') {
       acc.value['emailVerified'] = true;
+      acc.value['proof'] = 'google';
       axSaveAccount(nk, ctx.userId, acc.value, acc.version);
     }
   } catch (e) {

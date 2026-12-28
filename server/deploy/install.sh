@@ -43,7 +43,7 @@ if [ ! -f .env ]; then
     echo "RIVALX_CONTENT="
     echo "RIVALX_SETUP_HASH="
     echo "RIVALX_OWNER_EMAIL="
-    echo "RIVALX_DEV=1"
+    echo "RIVALX_DEV=0"
     echo "TURNSTILE_SECRET="
     echo "RESEND_API_KEY="
     echo "EMAIL_FROM="

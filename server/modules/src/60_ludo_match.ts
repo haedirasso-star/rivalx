@@ -320,7 +320,9 @@ function rxMatchmakerMatched(
   if (matches.length < 2) return;
   var game = matches[0].properties['game'];
   var stake = parseInt(matches[0].properties['stake'] || '0', 10);
-  if (game !== 'ludo' || !rxStakeAllowed(stake)) {
+  // the app has no ludo: for dinars the matchmaker is a door around the challenges and their rules
+  var dev = !!ctx.env && ctx.env['RIVALX_DEV'] === '1';
+  if (game !== 'ludo' || !rxStakeAllowed(stake) || (stake !== 0 && !dev)) {
     logger.warn('matchmaker: unsupported game=%s stake=%d', game, stake);
     return;
   }

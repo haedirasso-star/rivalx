@@ -15,6 +15,33 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerBeforeAuthenticateGoogle(axBeforeGoogle); // Google account (Firebase project RivalX)
   initializer.registerAfterAuthenticateGoogle(axAfterGoogle);
   initializer.registerBeforeAuthenticateCustom(stBeforeCustom); // dashboard staff only
+  // the ready-made doors nobody needs (81_doors)
+  initializer.registerBeforeLinkApple(drShut);
+  initializer.registerBeforeLinkCustom(drShut);
+  initializer.registerBeforeLinkDevice(drShut);
+  initializer.registerBeforeLinkEmail(drShut);
+  initializer.registerBeforeLinkFacebook(drShut);
+  initializer.registerBeforeLinkFacebookInstantGame(drShut);
+  initializer.registerBeforeLinkGameCenter(drShut);
+  initializer.registerBeforeLinkGoogle(drShut);
+  initializer.registerBeforeLinkSteam(drShut);
+  initializer.registerBeforeUnlinkApple(drShut);
+  initializer.registerBeforeUnlinkCustom(drShut);
+  initializer.registerBeforeUnlinkDevice(drShut);
+  initializer.registerBeforeUnlinkEmail(drShut);
+  initializer.registerBeforeUnlinkFacebook(drShut);
+  initializer.registerBeforeUnlinkFacebookInstantGame(drShut);
+  initializer.registerBeforeUnlinkGameCenter(drShut);
+  initializer.registerBeforeUnlinkGoogle(drShut);
+  initializer.registerBeforeUnlinkSteam(drShut);
+  initializer.registerBeforeAuthenticateApple(drShut);
+  initializer.registerBeforeAuthenticateFacebook(drShut);
+  initializer.registerBeforeAuthenticateFacebookInstantGame(drShut);
+  initializer.registerBeforeAuthenticateGameCenter(drShut);
+  initializer.registerBeforeAuthenticateSteam(drShut);
+  initializer.registerBeforeUpdateAccount(drShut);
+  initializer.registerBeforeListMatches(drShut);
+  initializer.registerBeforeDeleteAccount(drBeforeDelete);
   initializer.registerRpc('account_status', rpcAccountStatus);
   initializer.registerRpc('email_resend', rpcEmailResend);
   initializer.registerRpc('email_verify', rpcEmailVerify);

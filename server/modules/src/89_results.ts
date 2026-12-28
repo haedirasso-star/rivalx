@@ -80,8 +80,27 @@ function rsSoon(nk: nkruntime.Nakama, at: number): void {
   if (due && at < due) nk.localcachePut('rs_due', at);
 }
 // Every two minutes, from the reset of an empty board: the runtime has no other timer.
+// Challenges judged by the players' own reports: time decides even when nobody opens them, and
+// the team hears of the ones that need a referee.
+function rsLate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama): void {
+  var due = chFind(nk, "value->>'status' = 'live' AND COALESCE(value->>'matchId', '') = '' AND (value->>'reportDeadline')::bigint < $1", [Date.now()], 50);
+  for (var i = 0; i < due.length; i++) {
+    try {
+      var ch = chApply(nk, logger, due[i].ch, due[i].version);
+      if (ch.status === 'disputed') alTell(ctx, nk, logger, 'dispute', 'نتيجة تحتاج قرارك', ch.creatorName + ' و ' + ch.opponentName + ': واحد فقط كتب النتيجة، مباراة بـ ' + alMoney(ch.stake), ch.stake);
+    } catch (e) {
+      logger.warn('late challenge %s: %s', due[i].ch.id, String((e as any).message || e));
+    }
+  }
+}
+
 function rsClock(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, board: nkruntime.Leaderboard, reset: number): void {
   if (board.id !== RS.CLOCK) return;
+  try {
+    rsLate(ctx, logger, nk);
+  } catch (e) {
+    logger.warn('late challenges: %s', String((e as any).message || e));
+  }
   try {
     if (Number(nk.localcacheGet('rs_due', 0)) > Date.now() || nk.localcacheGet('rs_busy', 0)) return;
     nk.localcachePut('rs_busy', 1, 110);

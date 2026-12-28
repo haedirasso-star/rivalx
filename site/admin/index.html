@@ -449,7 +449,7 @@ async function userDrawer(id) {
         <div style="margin-top:8px">${u.verified ? `<span class="badge ok">✓ مطابق لسجل ${u.ledgerEntries} حركة</span>` : `<span class="badge bad">✗ لا يطابق السجل (${fmt(u.ledgerSum)})</span>`}</div></div>
       <div class="card"><div class="k">الحساب</div>
         <div class="ltr" style="margin-top:6px">${esc(u.email)}</div>
-        <div style="margin-top:4px">${u.emailVerified ? '<span class="badge ok">البريد مؤكد</span>' : '<span class="badge gold">البريد غير مؤكد</span>'} ${u.banned ? '<span class="badge bad">محظور</span>' : ''}</div>
+        <div style="margin-top:4px">${u.emailVerified && u.emailProof === '' ? '<span class="badge gold">بريد غير مثبت (تسجيل قديم)</span>' : u.emailVerified ? '<span class="badge ok">البريد مؤكد</span>' : '<span class="badge gold">البريد غير مؤكد</span>'} ${u.banned ? '<span class="badge bad">محظور</span>' : ''}</div>
         <div class="muted" style="font-size:13px;margin-top:6px">الهاتف: <span class="ltr">${esc(u.phone || '—')}</span> · الثقة ${u.trust}/100</div>
         <div class="muted" style="font-size:13px">الأدوار: ${u.roles.length ? u.roles.map((r) => ROLE_AR[r] || r).join('، ') : '—'}</div>
         <div class="muted" style="font-size:13px">رقم المحفظة: <span class="mono ltr">${esc(u.walletId || '—')}</span> ${u.frozen ? '<span class="badge bad">مجمّدة</span>' : ''}</div></div>

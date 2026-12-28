@@ -166,8 +166,12 @@ test('one report before the deadline: wait', () => {
   const d = S.challengeEvaluate(live({ reports: { A: { winnerId: 'A' } } }), 500);
   assert.strictEqual(d.action, 'none');
 });
-test('one report after the deadline: the report stands', () => {
-  const d = S.challengeEvaluate(live({ reports: { B: { winnerId: 'B' } } }), 1001);
+test('one report "I won" after the deadline: a referee looks, nobody is paid for being first', () => {
+  assert.strictEqual(S.challengeEvaluate(live({ reports: { B: { winnerId: 'B' } } }), 1001).action, 'dispute');
+});
+test('one report "I lost" after the deadline: it is believed', () => {
+  const d = S.challengeEvaluate(live({ reports: { A: { winnerId: 'B' } } }), 1001);
+  assert.strictEqual(d.winnerId, 'B');
   assert.strictEqual(d.action, 'resolve');
   assert.strictEqual(d.by, 'single_report');
 });

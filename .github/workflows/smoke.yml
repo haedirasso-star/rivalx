@@ -28,16 +28,19 @@ jobs:
                   with urllib.request.urlopen(r, timeout=60) as res: return res.status, json.loads(res.read() or b'{}')
               except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b'{}')
           tag = str(int(time.time()))
-          email = f'smoke{tag}@rivalx.test'
-          s, b = req('/v2/account/authenticate/email?create=true&username=smoke' + tag, {'email': email, 'password': 'Sm0ke!Test' + tag, 'vars': {'captcha': ''}}, basic)
-          print('sign-up', s, b.get('message', 'ok')); assert s == 200, b
+          # nobody gets an account with an invented e-mail, and no code ever comes back in a reply
+          s, b = req('/v2/account/authenticate/email?create=true&username=smoke' + tag, {'email': f'smoke{tag}@rivalx.test', 'password': 'Sm0ke!Test' + tag, 'vars': {'captcha': ''}}, basic)
+          print('sign-up with an invented e-mail', s, b.get('message', 'made'))
+          if s == 200:
+              s, r = req('/v2/rpc/email_resend?unwrap', {}, 'Bearer ' + b['token']); assert 'devCode' not in r, 'THE CODE IS IN THE REPLY'
+          s, b = req('/v2/account/authenticate/device?create=true', {'id': 'rxg_smoke' + tag.rjust(27, '0')}, basic)
+          print('visitor', s, b.get('message', 'ok')); assert s == 200, b
           bearer = 'Bearer ' + b['token']
-          s, st = req('/v2/rpc/account_status?unwrap', {}, bearer); print('account', s, st)
-          s, r = req('/v2/rpc/email_resend?unwrap', {}, bearer); print('code sent', s, 'dev code' if r.get('devCode') else r)
-          if r.get('devCode'):
-              s, v = req('/v2/rpc/email_verify?unwrap', {'code': r['devCode']}, bearer); print('verify', s, v)
-          for rpc in ['profile_get', 'wallet_info', 'bot_offer', 'challenge_list']:
+          for rpc in ['profile_get', 'bot_offer', 'challenge_list']:
               s, r = req(f'/v2/rpc/{rpc}?unwrap', {}, bearer); print(rpc, s, str(r)[:160]); assert s == 200, r
+          for rpc, body in [('wallet_info', {}), ('challenge_quick', {'game': 'tawla', 'mode': 'single', 'stake': 10000}), ('challenge_create', {'game': 'tawla', 'mode': 'single', 'stake': 10000})]:
+              s, r = req(f'/v2/rpc/{rpc}?unwrap', body, bearer); print('closed to a visitor:', rpc, s, r.get('message')); assert s != 200, r
+          s, r = req('/v2/account/link/custom', {'id': 'staff:smoke@rivalx.test'}, bearer); print('staff id door', s, r.get('message')); assert s == 403, r
           s, r = req('/v2/rpc/content_get?unwrap', {}, bearer); mins = {g['id']: g.get('min_stake') for g in r['content']['games']}; print('lowest entries', s, mins); assert all(mins.values()), mins
           s, r = req('/v2/rpc/active_match?unwrap', {}, bearer); print('active match', s, r); assert s == 200, r
           s, r = req('/v2/rpc/channel_get?unwrap', {}, bearer); print('channel video', s, r); assert s == 200, r
@@ -60,8 +63,6 @@ jobs:
               s, q = req('/v2/rpc/coupon_quote?unwrap', {'legs': [{'match': k, 'market': '1x2', 'pick': 'Home'} for k in far]}, bearer); print('coupon of two', s, q); assert s == 200, q
               s, b2 = req('/v2/rpc/coupon_place?unwrap', {'rid': 'x', 'points': 10, 'legs': []}, bearer); print('a bad coupon', s, b2.get('message')); assert s != 200
           s, b3 = req('/v2/rpc/admin_bets?unwrap', {}, bearer); print('dashboard list for a player', s, b3.get('message')); assert s == 403, b3
-          s, r = req('/v2/rpc/challenge_quick?unwrap', {'game': 'tawla', 'mode': 'single', 'stake': 0}, bearer); print('free tawla search', s, str(r)[:160])
-          if s == 200 and r.get('challenge'): req('/v2/rpc/challenge_cancel?unwrap', {'id': r['challenge']['id']}, bearer)
           s, g = req('/v2/account/authenticate/google?create=true', {'token': 'x.y.z'}, basic); print('google guard', s, g.get('message')); assert s != 200
           s, r = req('/v2/rpc/races_home?unwrap', {}, bearer); assert s == 200, r
           for q in [q for q in r['races'] if q['ts'] <= time.time()][-6:]: print('past', q['id'], q['name'], q['st'], q['order'])

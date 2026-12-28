@@ -77,6 +77,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
     final s = context.s;
     final mismatch = _confirm.text.isNotEmpty && _confirm.text != _password.text;
     return AuthScaffold(title: s.t('create_account'), subtitle: s.t('tagline'), children: [
+      GoogleButton(onDone: () => goAfterAuth(context)),
+      const SizedBox(height: RxSpace.l),
       AuthField(label: s.t('username'), controller: _username, autofill: const [AutofillHints.newUsername]),
       AuthField(label: s.t('email'), controller: _email, keyboard: TextInputType.emailAddress, autofill: const [AutofillHints.email]),
       AuthField(label: s.t('phone_optional'), controller: _phone, keyboard: TextInputType.phone, autofill: const [AutofillHints.telephoneNumber]),

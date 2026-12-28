@@ -71,6 +71,9 @@ jobs:
       - name: Dashboard staff (separate from players, setup code, invites, lockout)
         working-directory: server/modules
         run: node test/staff.mjs
+      - name: Holes (an empty wallet, ghost matches, the ready-made calls)
+        working-directory: server/modules
+        run: node test/holes.mjs
       - name: Domino (search, server-dealt match over websockets, anti-cheat, payout)
         working-directory: server/modules
         run: node test/domino.mjs
@@ -117,11 +120,12 @@ jobs:
           docker build -f server/render/Dockerfile -t rivalx-render .
           docker run -d --name render --network host \
             -e DATABASE_URL="postgresql://nakama:test@127.0.0.1:5432/render?sslmode=disable&channel_binding=require" \
-            -e PORT=7360 -e SERVER_KEY=k -e HTTP_KEY=h -e SESSION_KEY=s -e REFRESH_KEY=r -e CONSOLE_PASSWORD=c \
+            -e PORT=7360 -e RIVALX_DEV=1 -e SERVER_KEY=k -e HTTP_KEY=h -e SESSION_KEY=s -e REFRESH_KEY=r -e CONSOLE_PASSWORD=c \
             rivalx-render
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:7360/healthcheck && break; sleep 2; done
           curl -sf http://127.0.0.1:7360/healthcheck
           docker logs render 2>&1 | grep "RivalX modules loaded"
+          cd server/modules && RX_URL=http://127.0.0.1:7360 RX_KEY=k node test/live_auth.mjs  # as on the real server
       - if: failure()
         run: |
           tail -40 /tmp/nakama.log 2>/dev/null || docker logs nakama 2>&1 | tail -40

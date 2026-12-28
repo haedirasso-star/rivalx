@@ -2573,7 +2573,9 @@ function rxMatchmakerMatched(ctx, logger, nk, matches) {
         return;
     var game = matches[0].properties['game'];
     var stake = parseInt(matches[0].properties['stake'] || '0', 10);
-    if (game !== 'ludo' || !rxStakeAllowed(stake)) {
+    // the app has no ludo: for dinars the matchmaker is a door around the challenges and their rules
+    var dev = !!ctx.env && ctx.env['RIVALX_DEV'] === '1';
+    if (game !== 'ludo' || !rxStakeAllowed(stake) || (stake !== 0 && !dev)) {
         logger.warn('matchmaker: unsupported game=%s stake=%d', game, stake);
         return;
     }
@@ -2594,6 +2596,7 @@ function rxMatchmakerMatched(ctx, logger, nk, matches) {
 var TB = { AWAY_MS: 180000, OP_RESIGN: 91, OP_PHONE: 92 };
 // Tests shorten the wait with RIVALX_AWAY_MS (only on a development server).
 function tbInit(ctx, state) {
+    state.matchId = ctx.matchId || '';
     var env = ctx.env || {};
     var ms = env['RIVALX_DEV'] === '1' ? parseInt(env['RIVALX_AWAY_MS'] || '0', 10) : 0;
     state.awayMax = ms > 0 ? ms : TB.AWAY_MS;
@@ -2697,7 +2700,11 @@ function tbSettle(nk, logger, state, winnerId, reason) {
     try {
         var loaded = chLoad(nk, state.challengeId);
         var ch = loaded.ch;
-        if (ch.status === 'live') {
+        // Only the match both players paid for decides. A match opened for somebody whose entry was
+        // then refused still knows the challenge, and must never touch its money.
+        if (ch.status === 'live' && ch.matchId !== state.matchId)
+            logger.warn('match %s is not the match of challenge %s: nothing is paid', state.matchId || '?', ch.id);
+        else if (ch.status === 'live') {
             ch.status = winnerId ? 'resolved' : 'void';
             if (winnerId)
                 ch.winnerId = winnerId;
@@ -4124,9 +4131,13 @@ function challengeEvaluate(ch, now) {
         return { action: 'dispute', winnerId: '', by: '' };
     }
     if (now > ch.reportDeadline) {
-        // Only one player reported and the other stayed silent: the report stands.
-        if (a || b)
-            return { action: 'resolve', winnerId: (a || b).winnerId, by: 'single_report' };
+        // Only one player reported and the other stayed silent. Silence proves nothing: whoever wrote
+        // first would win other people's money, so a referee looks at the evidence. Saying "I lost" is enough.
+        if (a || b) {
+            var said = a ? ch.creatorId : ch.opponentId;
+            var win = (a || b).winnerId;
+            return win === said ? { action: 'dispute', winnerId: '', by: '' } : { action: 'resolve', winnerId: win, by: 'single_report' };
+        }
         if (now > ch.reportDeadline + RX.VOID_AFTER_MS)
             return { action: 'void', winnerId: '', by: 'no_reports' };
     }
@@ -4419,6 +4430,9 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
     rxRequireVerified(nk, userId);
     if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES)
         throw rxError(ERR.PERMISSION, 'trust score too low');
+    // no money, no match: checked before the table is opened
+    if (rxBalance(nk, userId) < ch.stake)
+        throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
     var room = challengeRoomCode(nk);
     ch.status = 'live';
     ch.opponentId = userId;
@@ -4439,8 +4453,6 @@ function rpcChallengeAccept(ctx, logger, nk, payload) {
         });
         ch.reportDeadline = ch.acceptedAt + 6 * 3600 * 1000;
     }
-    if (rxBalance(nk, userId) < ch.stake)
-        throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
     try {
         // the stake and the accepted challenge in one transaction: if two people accept at the
         // same moment, the second one fails and pays nothing
@@ -4528,6 +4540,11 @@ function rpcChallengeQuick(ctx, logger, nk, payload) {
         else if (!exactOnly)
             far.push(c);
     }
+    // somebody who cannot pay (or may not play) must not touch the others' challenges
+    if (rxBalance(nk, userId) < stake)
+        throw rxError(ERR.FAILED_PRECONDITION, 'not enough coins');
+    if (rxTrust(nk, userId).trust < RX.TRUST_MIN_FOR_CHALLENGES)
+        throw rxError(ERR.PERMISSION, 'trust score too low');
     far.sort(function (a, b) {
         var d = Math.abs(a.stake - stake) - Math.abs(b.stake - stake);
         return d !== 0 ? d : a.createdAt - b.createdAt;
@@ -4947,6 +4964,29 @@ function rpcGames(ctx, logger, nk, payload) {
     }
     return JSON.stringify({ games: games, stakes: RX.ALLOWED_STAKES, rakePercent: RX.RAKE_PERCENT });
 }
+// Nakama's own doors. Every account and every dinar goes through our own calls; the ready-made
+// ones the app never uses stay shut, because each was a way around a rule:
+//   - link:     a player could take a staff id or put any e-mail on the account without a code,
+//   - update:   any name or picture, past the rules of profile_update,
+//   - delete:   an account with money in it could vanish, and the bank no longer added up,
+//   - matches:  the ready-made list shows matches to people who have no business in them,
+//   - other sign-ins (Apple, Facebook, Steam...) never prove an e-mail.
+function drShut(ctx, logger, nk, data) {
+    throw rxError(ERR.PERMISSION, 'not available');
+}
+// An account may be removed only when nobody's money hangs on it.
+function drBeforeDelete(ctx, logger, nk) {
+    var userId = rxRequireUser(ctx);
+    if (stIsStaff(nk, userId) || botIsBot(nk, userId))
+        throw rxError(ERR.PERMISSION, 'not available');
+    if (rxBalance(nk, userId) > 0)
+        throw rxError(ERR.FAILED_PRECONDITION, 'withdraw your balance first');
+    if (chFind(nk, "value->>'status' IN ('open', 'live', 'disputed') AND (value->>'creatorId' = $1 OR value->>'opponentId' = $1)", [userId], 1).length)
+        throw rxError(ERR.FAILED_PRECONDITION, 'finish your matches first');
+    var held = nk.storageRead([{ collection: WD_COLLECTION + '_open', key: 'open', userId: userId }]);
+    if (held.length && held[0].value['id'])
+        throw rxError(ERR.FAILED_PRECONDITION, 'a withdrawal is waiting');
+}
 // Accounts: email + username + strong password, "not a robot" check (Cloudflare Turnstile),
 // email verification by 6-digit code, password reset by email code, login with email or username.
 // Phone is optional and never verified. Device / anonymous sign-in is turned off.
@@ -4976,8 +5016,9 @@ function axEmailOk(e) {
 }
 function axVerifyCaptcha(ctx, nk, logger, token) {
     var secret = (ctx.env && ctx.env['TURNSTILE_SECRET']) || '';
+    // without the robot check the code sent to the mailbox is what keeps robots out
     if (!secret)
-        return axDev(ctx);
+        return axDev(ctx) || !!ctx.env['RESEND_API_KEY'];
     if (!token)
         return false;
     try {
@@ -5142,6 +5183,16 @@ function axBeforeEmail(ctx, logger, nk, data) {
             throw rxError(ERR.INVALID, 'weak_password');
         if (axUserIdByEmail(nk, id))
             throw rxError(ERR.ALREADY_EXISTS, 'email_taken');
+        if (!axDev(ctx)) {
+            // no e-mail service, no code: such an account could never be opened, so it is not made
+            if (!ctx.env['RESEND_API_KEY'])
+                throw rxError(ERR.FAILED_PRECONDITION, 'التسجيل الآن بحساب Google فقط: ارجع واضغط زر Google');
+            var ip = 'ax_ip_' + String(ctx.clientIp || '?');
+            var made = Number(nk.localcacheGet(ip, 0)) || 0;
+            if (made >= 5)
+                throw rxError(ERR.FAILED_PRECONDITION, 'حسابات كثيرة من نفس المكان، حاول بعد ساعة');
+            nk.localcachePut(ip, made + 1, 3600);
+        }
         if (!axVerifyCaptcha(ctx, nk, logger, String(vars['captcha'] || '')))
             throw rxError(ERR.PERMISSION, 'captcha_failed');
     }
@@ -5192,6 +5243,8 @@ function rpcEmailVerify(ctx, logger, nk, payload) {
     axCheckCode(nk, userId, 'verify', String(req.code || ''));
     var a = axAccount(nk, userId);
     a.value['emailVerified'] = true;
+    if (!axDev(ctx))
+        a.value['proof'] = 'code'; // the code really went through the mailbox
     axSaveAccount(nk, userId, a.value, a.version);
     return JSON.stringify({ emailVerified: true });
 }
@@ -5248,8 +5301,9 @@ function axAfterGoogle(ctx, logger, nk, session, request) {
     // Google already checked the email
     try {
         var acc = axAccount(nk, ctx.userId);
-        if (acc.value['emailVerified'] !== true) {
+        if (acc.value['emailVerified'] !== true || acc.value['proof'] !== 'google') {
             acc.value['emailVerified'] = true;
+            acc.value['proof'] = 'google';
             axSaveAccount(nk, ctx.userId, acc.value, acc.version);
         }
     }
@@ -6344,6 +6398,7 @@ function rpcAdminUserGet(ctx, logger, nk, payload) {
         username: user.username,
         email: acc.email,
         emailVerified: priv['emailVerified'] === true,
+        emailProof: String(priv['proof'] || ''), // '' = made while the server gave its codes away: never proven
         phone: priv['phone'] || '',
         createdAt: user.createTime,
         banned: banned.length > 0 && banned[0]['b'] === true,
@@ -10893,9 +10948,30 @@ function rsSoon(nk, at) {
         nk.localcachePut('rs_due', at);
 }
 // Every two minutes, from the reset of an empty board: the runtime has no other timer.
+// Challenges judged by the players' own reports: time decides even when nobody opens them, and
+// the team hears of the ones that need a referee.
+function rsLate(ctx, logger, nk) {
+    var due = chFind(nk, "value->>'status' = 'live' AND COALESCE(value->>'matchId', '') = '' AND (value->>'reportDeadline')::bigint < $1", [Date.now()], 50);
+    for (var i = 0; i < due.length; i++) {
+        try {
+            var ch = chApply(nk, logger, due[i].ch, due[i].version);
+            if (ch.status === 'disputed')
+                alTell(ctx, nk, logger, 'dispute', 'نتيجة تحتاج قرارك', ch.creatorName + ' و ' + ch.opponentName + ': واحد فقط كتب النتيجة، مباراة بـ ' + alMoney(ch.stake), ch.stake);
+        }
+        catch (e) {
+            logger.warn('late challenge %s: %s', due[i].ch.id, String(e.message || e));
+        }
+    }
+}
 function rsClock(ctx, logger, nk, board, reset) {
     if (board.id !== RS.CLOCK)
         return;
+    try {
+        rsLate(ctx, logger, nk);
+    }
+    catch (e) {
+        logger.warn('late challenges: %s', String(e.message || e));
+    }
     try {
         if (Number(nk.localcacheGet('rs_due', 0)) > Date.now() || nk.localcacheGet('rs_busy', 0))
             return;
@@ -13498,6 +13574,33 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerBeforeAuthenticateGoogle(axBeforeGoogle); // Google account (Firebase project RivalX)
     initializer.registerAfterAuthenticateGoogle(axAfterGoogle);
     initializer.registerBeforeAuthenticateCustom(stBeforeCustom); // dashboard staff only
+    // the ready-made doors nobody needs (81_doors)
+    initializer.registerBeforeLinkApple(drShut);
+    initializer.registerBeforeLinkCustom(drShut);
+    initializer.registerBeforeLinkDevice(drShut);
+    initializer.registerBeforeLinkEmail(drShut);
+    initializer.registerBeforeLinkFacebook(drShut);
+    initializer.registerBeforeLinkFacebookInstantGame(drShut);
+    initializer.registerBeforeLinkGameCenter(drShut);
+    initializer.registerBeforeLinkGoogle(drShut);
+    initializer.registerBeforeLinkSteam(drShut);
+    initializer.registerBeforeUnlinkApple(drShut);
+    initializer.registerBeforeUnlinkCustom(drShut);
+    initializer.registerBeforeUnlinkDevice(drShut);
+    initializer.registerBeforeUnlinkEmail(drShut);
+    initializer.registerBeforeUnlinkFacebook(drShut);
+    initializer.registerBeforeUnlinkFacebookInstantGame(drShut);
+    initializer.registerBeforeUnlinkGameCenter(drShut);
+    initializer.registerBeforeUnlinkGoogle(drShut);
+    initializer.registerBeforeUnlinkSteam(drShut);
+    initializer.registerBeforeAuthenticateApple(drShut);
+    initializer.registerBeforeAuthenticateFacebook(drShut);
+    initializer.registerBeforeAuthenticateFacebookInstantGame(drShut);
+    initializer.registerBeforeAuthenticateGameCenter(drShut);
+    initializer.registerBeforeAuthenticateSteam(drShut);
+    initializer.registerBeforeUpdateAccount(drShut);
+    initializer.registerBeforeListMatches(drShut);
+    initializer.registerBeforeDeleteAccount(drBeforeDelete);
     initializer.registerRpc('account_status', rpcAccountStatus);
     initializer.registerRpc('email_resend', rpcEmailResend);
     initializer.registerRpc('email_verify', rpcEmailVerify);

@@ -23,11 +23,13 @@ interface TableState {
   awayUsed?: number[];
   bothMs?: number;
   lastTick?: number;
+  matchId?: string; // this match, as the challenge knows it
   unpaid?: { winnerId: string; reason: string; tries: number };
 }
 
 // Tests shorten the wait with RIVALX_AWAY_MS (only on a development server).
 function tbInit(ctx: nkruntime.Context, state: TableState): void {
+  state.matchId = ctx.matchId || '';
   var env = ctx.env || {};
   var ms = env['RIVALX_DEV'] === '1' ? parseInt(env['RIVALX_AWAY_MS'] || '0', 10) : 0;
   state.awayMax = ms > 0 ? ms : TB.AWAY_MS;
@@ -128,7 +130,10 @@ function tbSettle(nk: nkruntime.Nakama, logger: nkruntime.Logger, state: TableSt
   try {
     var loaded = chLoad(nk, state.challengeId);
     var ch = loaded.ch;
-    if (ch.status === 'live') {
+    // Only the match both players paid for decides. A match opened for somebody whose entry was
+    // then refused still knows the challenge, and must never touch its money.
+    if (ch.status === 'live' && ch.matchId !== state.matchId) logger.warn('match %s is not the match of challenge %s: nothing is paid', state.matchId || '?', ch.id);
+    else if (ch.status === 'live') {
       ch.status = winnerId ? 'resolved' : 'void';
       if (winnerId) ch.winnerId = winnerId;
       ch.resolvedBy = 'server:' + reason;

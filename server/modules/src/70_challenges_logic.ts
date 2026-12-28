@@ -55,8 +55,13 @@ function challengeEvaluate(ch: Challenge, now: number): ChallengeDecision {
     return { action: 'dispute', winnerId: '', by: '' };
   }
   if (now > ch.reportDeadline) {
-    // Only one player reported and the other stayed silent: the report stands.
-    if (a || b) return { action: 'resolve', winnerId: (a || b).winnerId, by: 'single_report' };
+    // Only one player reported and the other stayed silent. Silence proves nothing: whoever wrote
+    // first would win other people's money, so a referee looks at the evidence. Saying "I lost" is enough.
+    if (a || b) {
+      var said = a ? ch.creatorId : ch.opponentId;
+      var win = (a || b).winnerId;
+      return win === said ? { action: 'dispute', winnerId: '', by: '' } : { action: 'resolve', winnerId: win, by: 'single_report' };
+    }
     if (now > ch.reportDeadline + RX.VOID_AFTER_MS) return { action: 'void', winnerId: '', by: 'no_reports' };
   }
   return none;

@@ -59,13 +59,27 @@
 
   const file = (parts, type) => URL.createObjectURL(new Blob(parts, { type }));
 
+  // inside the dashboard (?watch=game) the app only shows one table: the dashboard hands it the
+  // match as the server sends it, and nothing can be played from here
+  const framed = window.parent !== window ? new URLSearchParams(location.search).get('watch') || '' : '';
+  const tell = (m) => window.parent.postMessage(m, location.origin);
+  const watch = (onData) => {
+    if (!framed) return '';
+    addEventListener('message', (e) => {
+      if (e.origin === location.origin && e.source === window.parent && e.data && e.data.rxTable) onData(e.data.rxTable);
+    });
+    setTimeout(() => tell({ rxWatch: 'ready' }), 0);
+    return framed;
+  };
+  const unwatch = () => framed && tell({ rxWatch: 'close' });
+
   // on an iPhone the app is installed from Safari's share menu: show how, once
   const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const how = () => {
     let seen = false;
     try { seen = localStorage.getItem('rx_install') === '1'; } catch (_) {}
-    if (standalone || !iPhone || seen) return;
+    if (framed || standalone || !iPhone || seen) return;
     const share = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4CA6FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg>';
     const safari = !/CriOS|FxiOS|EdgiOS|FBAN|FBAV|Instagram|Snapchat|TikTok/i.test(navigator.userAgent);
     const box = el(`<div class="sheet" id="install" role="dialog" aria-modal="true"><div><h2>ثبّت RivalX على الآيفون</h2>${safari ? '' : '<p>افتح هذه الصفحة في Safari أولاً.</p>'}<ol><li>اضغط زر المشاركة ${share}</li><li>اختر «إضافة إلى الشاشة الرئيسية»</li><li>اضغط «إضافة»، ثم افتح RivalX من شاشتك</li></ol><button class="x" type="button">أكمل في المتصفح</button></div></div>`);
@@ -75,7 +89,7 @@
 
   // Android has a real app: a bar on top offers it (closed for a week when dismissed)
   const android = () => {
-    if (!/Android/i.test(navigator.userAgent)) return;
+    if (framed || !/Android/i.test(navigator.userAgent)) return;
     let until = 0;
     try { until = Number(localStorage.getItem('rx_getapp')) || 0; } catch (_) {}
     if (Date.now() < until) return;
@@ -124,6 +138,6 @@
     setTimeout(how, 3500); // after the intro
   };
 
-  window.rx = { google, captcha, sound, file, ready, push, pushState };
+  window.rx = { google, captcha, sound, file, ready, push, pushState, watch, unwatch };
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 })();

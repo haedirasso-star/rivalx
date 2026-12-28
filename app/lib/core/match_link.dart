@@ -37,7 +37,7 @@ class MatchLink extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Talking to the other player; made the first time it is asked for.
   VoiceChat? get voice {
-    if (DominoSfx.silent || _closed) return null;
+    if (DominoSfx.silent || _closed || app.watching) return null;
     return _voice ??= VoiceChat(app: app, matchId: matchId, me: app.userId)..start();
   }
 
@@ -71,6 +71,10 @@ class MatchLink extends ChangeNotifier with WidgetsBindingObserver {
   /// Sits at the table, trying again until it works or the game turns out to be over.
   Future<void> _sit() async {
     if (_working || _closed) return;
+    if (app.watching) {
+      online = everOnline = true;
+      return;
+    }
     _working = true;
     var tries = 0;
     while (!_closed && !done && !online) {

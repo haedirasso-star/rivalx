@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app_state.dart';
+import 'core/watch.dart';
 import 'core/browser.dart';
 import 'core/firebase.dart';
 import 'core/i18n.dart';
@@ -19,6 +20,14 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final state = AppState();
+  if (kIsWeb) {
+    final table = watchTable(state);
+    if (table != null) {
+      runApp(AppScope(state: state, child: RivalXApp(home: table)));
+      WidgetsBinding.instance.addPostFrameCallback((_) => browserReady());
+      return;
+    }
+  }
   SportsData.relay = (path) async => (await state.rpc('feed_get', {'path': path}))['d'];
   GoalAlerts.init(rxMessenger);
   // a phone notification that arrives while the app is open shows as a banner

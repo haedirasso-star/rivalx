@@ -4007,8 +4007,6 @@ function lvSendWatchers(dispatcher, state, op, view) {
     var list = [];
     for (var k in state.watchers || {})
         list.push(state.watchers[k]);
-    if (!list.length)
-        return;
     var pub = {};
     for (var f in view)
         pub[f] = view[f];
@@ -4021,7 +4019,10 @@ function lvSendWatchers(dispatcher, state, op, view) {
     pub.legal = [];
     pub.spectator = true;
     pub.watchers = list.length;
-    dispatcher.broadcastMessage(op, JSON.stringify(pub), list);
+    var text = JSON.stringify(pub);
+    state.shown = { op: op, view: text }; // the dashboard draws the same table from this
+    if (list.length)
+        dispatcher.broadcastMessage(op, text, list);
 }
 // The match label: what the "live now" list shows.
 function lvLabel(game, state, challengeId, live) {
@@ -13257,6 +13258,12 @@ function alSignal(state, view, game, data) {
     out.gone = [];
     for (var s = 0; s < state.players.length; s++)
         out.gone.push(!!state.leftAt[state.players[s]]);
+    // the table exactly as a spectator's app receives it: the dashboard opens the app's own table
+    if (state.shown) {
+        out.table = rxParse(state.shown.view);
+        out.table.deadlineIn = out.deadlineIn;
+        out.tableOp = state.shown.op;
+    }
     out.trail = state.trail ? state.trail.list.slice(-120) : [];
     out.away = state.trail ? state.trail.away : [0, 0];
     out.seen = !!(state.reviewers && state.reviewers[who]);

@@ -1,9 +1,11 @@
-// The referee's look at one match: the whole table with both hands open, every move with the
-// time it took, and signs worth a second look. The players are not told in the match; the
+// The referee's look at one match: the app's own table as the players see it (the web app in a
+// frame, read only, fed from here), both hands open, every move with the time it took, the
+// throws, and signs worth a second look. Until the app has loaded a plain drawing stands in. The players are not told in the match; the
 // server writes each look to the audit log.
 /* global call, esc, gameName, coin, has, challengeDrawer, closeDrawer, userDrawer, fmt */
 const Watch = (() => {
-  let timer = 0, open = false, id = '', row = null, seenKey = '', pair = null, last = null, late = 0, tab = 'table';
+  let timer = 0, open = false, id = '', row = null, seenKey = '', pair = null, last = null, late = 0;
+  let frame = null, ready = false, sent = '', sentAt = 0, overSent = false;
   const el = (q) => document.querySelector(q);
   const SUIT = ['♠', '♥', '♦', '♣'], RANK = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
   const suit = (c) => Math.floor((c % 52) / 13), rank = (c) => (c % 52) % 13;
@@ -15,6 +17,7 @@ const Watch = (() => {
   const face = (n) => `<u>${[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => `<em class="${PIPS[n].includes(i) ? 'on' : ''}"></em>`).join('')}</u>`;
   const tile = (t, cls = '') => `<i class="wt ${cls}">${face(t[0])}${face(t[1])}</i>`;
   const die = (n) => `<i class="wd">${face(n)}</i>`;
+  const dice = (d) => (d || []).map((n) => `<i class="wd xs">${face(n)}</i>`).join('');
   const byOrder = (h) => [...h].sort((a, b) => (a >= 104 ? 999 : suit(a) * 13 + rank(a)) - (b >= 104 ? 999 : suit(b) * 13 + rank(b)));
 
   // ---- the hands and the table of each game
@@ -78,10 +81,10 @@ const Watch = (() => {
       swap: () => 'بدّل الجوكر بـ ' + card(m.card, 'xs'),
       play: () => 'لعب ' + tile(m.tile, 'xs'),
       pass: () => 'باص',
-      roll: () => `رمى ${m.dice.join(' و ')}`, blocked: () => `رمى ${m.dice.join(' و ')} ولا حركة له`,
+      roll: () => `رمى ${dice(m.dice)}`, blocked: () => `رمى ${dice(m.dice)} ولا حركة له`,
       move: () => `${m.from === 25 ? 'من البار' : m.from} ← ${m.to <= 0 ? 'خارج' : m.to}${m.hit ? '، وضرب حجراً' : ''}`,
       undo: () => 'تراجع عن حركته', confirm: () => 'أنهى دوره',
-      throw: () => `رمى ${(m.dice || []).join(' و ')}${m.gain ? ` (${m.gain > 0 ? '+' : ''}${m.gain})` : ''}`,
+      throw: () => `رمى ${dice(m.dice)}${m.gain ? ` <b class="ltr ${m.gain > 0 ? 'up' : 'down'}">${m.gain > 0 ? '+' : ''}${m.gain}</b>` : ' بلا نتيجة'}`,
     }[m.k];
     return what ? what() : esc(m.k);
   }
@@ -101,6 +104,77 @@ const Watch = (() => {
     return out;
   }
 
+  // the throws of each player, counted
+  function throws(v) {
+    if (v.game !== 'discs3' && v.game !== 'tawla') return '';
+    const all = (v.trail || []).filter((m) => ['throw', 'roll', 'blocked'].includes(m.k) && (m.dice || []).length >= 2);
+    if (!all.length) return '';
+    const row = (s) => {
+      const mine = all.filter((m) => m.seat === s), n = (f) => mine.filter(f).length;
+      const cells = [['رميات', mine.length], ['متشابهة', n((m) => m.dice[0] === m.dice[1])]];
+      if (v.game === 'discs3') cells.push(['رابحة', n((m) => m.gain > 0)], ['خاسرة', n((m) => m.gain < 0)]);
+      else cells.push(['بلا حركة', n((m) => m.k === 'blocked')]);
+      return `<div class="wthrow"><b class="ltr">${esc(v.names[s])}</b><span class="wlast">${mine.slice(-4).reverse().map((m) => `<span>${dice(m.dice.slice(0, 2))}</span>`).join('') || '—'}</span>
+        <div>${cells.map(([k, x]) => `<span>${k} <b>${x}</b></span>`).join('')}</div></div>`;
+    };
+    return `<div class="wcard"><small>الرميات، والأحدث أولاً</small>${row(0)}${row(1)}</div>`;
+  }
+
+  // ---- the app's own table
+  const upright = () => row.game === 'discs3';
+  function fit() {
+    const st = el('#wStage');
+    if (!st || !frame) return;
+    const full = st.classList.contains('full');
+    const vw = upright() ? 430 : 900, vh = upright() ? 760 : 440;
+    if (full) {
+      // a wide table on an upright phone is turned to fill the screen
+      const W = innerWidth, H = innerHeight, turn = !upright() && H > W;
+      const w = turn ? H : W, h = turn ? W : H, k = Math.min(1, w / (upright() ? 360 : 700));
+      st.style.height = '';
+      frame.style.cssText = `width:${w / k}px;height:${h / k}px;left:0;top:0;transform:${turn ? `translateX(${W}px) rotate(90deg) ` : ''}scale(${k})`;
+      return;
+    }
+    const W = st.clientWidth, H = innerHeight * (innerWidth <= 820 ? 0.74 : upright() ? 0.8 : 0.62);
+    const k = Math.min(W / vw, H / vh, 1.5), s = Math.min(k, 1), g = Math.max(k, 1);
+    st.style.height = `${vh * k}px`;
+    frame.style.cssText = `width:${vw * g}px;height:${vh * g}px;top:0;left:${(W - vw * k) / 2}px;transform:scale(${s})`;
+  }
+  function feed(v) {
+    if (!ready || !frame || !v || !v.table) return;
+    const put = (op, data) => frame.contentWindow.postMessage({ rxTable: JSON.stringify({ op, data }) }, location.origin);
+    const now = JSON.stringify({ ...v.table, deadlineIn: 0 });
+    if (now !== sent || Date.now() - sentAt > 5000) {
+      if (!overSent) put(v.tableOp, v.table);
+      sent = now; sentAt = Date.now();
+    }
+    // the end is told once, after the last move
+    if (v.ended && v.result && !overSent) { overSent = true; put(v.tableOp + 3, v.result); }
+    const st = el('#wStage');
+    if (st && !st.classList.contains('live')) { st.classList.add('live'); fit(); }
+  }
+  function openFrame(v) {
+    if (frame || !v.table) return;
+    row.game = v.game;
+    frame = document.createElement('iframe');
+    frame.title = 'الطاولة كما يراها اللاعبون';
+    frame.src = `../app/?watch=${encodeURIComponent(v.game)}`;
+    el('#wStage').prepend(frame);
+    fit();
+  }
+  function full(on) {
+    const st = el('#wStage');
+    if (!st) return;
+    st.classList.toggle('full', on);
+    fit();
+  }
+  addEventListener('resize', () => open && fit());
+  addEventListener('message', (e) => {
+    if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow || !e.data) return;
+    if (e.data.rxWatch === 'ready') { ready = true; sent = ''; overSent = false; feed(last); }
+    if (e.data.rxWatch === 'close') close();
+  });
+
   // ---- drawing
   function player(v, s) {
     const turn = !v.ended && v.turn === s, won = v.result && v.result.winnerSeat === s;
@@ -117,15 +191,21 @@ const Watch = (() => {
     const s = signs(v);
     const pr = pair && !v.bots[0] && !v.bots[1]
       ? `<div class="wcard"><small>بينهما من قبل</small>${pair.games ? `${pair.games} مباراة: ${esc(v.names[0])} فاز ${pair.wins[0]}، ${esc(v.names[1])} فاز ${pair.wins[1]}<br>صافي ${esc(v.names[0])}: <b class="ltr">${pair.net[0] > 0 ? '+' : ''}${fmt(pair.net[0])}</b>` : 'أول مباراة بينهما'}</div>` : '';
-    el('#wBody').innerHTML = `<div class="wtable">${player(v, 1)}<div class="wfelt">${table(v)}</div>${player(v, 0)}</div>
-      <div class="wlog">
+    if (!el('#wStage')) {
+      el('#wBody').innerHTML = `<div class="wtable"><div id="wStage"><div class="wfelt"></div><button class="wgrow" type="button" aria-label="ملء الشاشة"></button><button class="btn sec wshrink" type="button">تصغير</button></div><div id="wSeats"></div></div><div class="wlog"></div>`;
+      el('.wgrow').onclick = () => full(true);
+      el('.wshrink').onclick = () => full(false);
+    }
+    el('.wfelt').innerHTML = table(v);
+    el('#wSeats').innerHTML = player(v, 1) + player(v, 0);
+    el('.wlog').innerHTML = `
         ${v.ended ? `<div class="wcard end">${v.result && v.result.winnerSeat >= 0 ? `انتهت: فاز <b class="ltr">${esc(v.names[v.result.winnerSeat])}</b>` : 'انتهت بلا فائز ورجعت المبالغ'}</div>` : ''}
         ${s.length ? `<div class="wcard warn"><small>للمراجعة، وليست دليلاً وحدها</small>${s.map((x) => `<div>${x}</div>`).join('')}</div>` : ''}
+        ${throws(v)}
         ${pr}
         <h3>الحركات</h3>
         <ol>${log.map((m) => `<li class="${m.k === 'away' || m.k === 'back' ? 'mark' : m.k === 'round' ? 'round' : 's' + m.seat}"><time class="ltr">${new Date(m.at - t0).toLocaleTimeString('en-GB')}</time>
-          <span>${m.seat === undefined ? '' : `<b class="ltr">${esc(v.names[m.seat])}</b> `}${say(v, m)}</span>${m.ms ? `<em class="ltr">${(m.ms / 1000).toFixed(1)}s</em>` : ''}</li>`).join('') || '<li class="round"><span>لا حركات بعد</span></li>'}</ol>
-      </div>`;
+          <span>${m.seat === undefined ? '' : `<b class="ltr">${esc(v.names[m.seat])}</b> `}${say(v, m)}</span>${m.ms ? `<em class="ltr">${(m.ms / 1000).toFixed(1)}s</em>` : ''}</li>`).join('') || '<li class="round"><span>لا حركات بعد</span></li>'}</ol>`;
   }
 
   function clocks() {
@@ -151,7 +231,10 @@ const Watch = (() => {
         paint(v);
         if (el('.wlog')) el('.wlog').scrollTop = y;
       }
+      openFrame(v);
+      feed(v);
       clocks();
+      // the frame may still be loading: it gets the last view when it is ready
       if (v.ended) return;
     } catch (e) {
       if (!open || asked !== id) return;
@@ -176,12 +259,16 @@ const Watch = (() => {
   function close() {
     open = false;
     clearTimeout(timer);
+    if (frame) frame.remove();
+    frame = null; ready = false;
     el('#watch').classList.remove('open');
     document.body.style.overflow = '';
   }
 
   function show(matchId, info) {
-    id = matchId; row = info || {}; seenKey = ''; pair = null; last = null; late = 0; open = true;
+    if (frame) frame.remove();
+    frame = null; ready = false; sent = ''; overSent = false;
+    id = matchId; row = { ...(info || {}) }; seenKey = ''; pair = null; last = null; late = 0; open = true;
     clearTimeout(timer);
     let w = el('#watch');
     if (!w) {
@@ -197,6 +284,9 @@ const Watch = (() => {
     el('#wJudge').onclick = () => { const c = last && last.challengeId; close(); if (c) challengeDrawer(c); };
     tick();
   }
-  document.addEventListener('keydown', (e) => e.key === 'Escape' && open && close());
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !open) return;
+    if (el('#wStage.full')) full(false); else close();
+  });
   return { show, close };
 })();

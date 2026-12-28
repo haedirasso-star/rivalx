@@ -14,6 +14,10 @@ external JSString _file(JSArray<JSUint8Array> parts, JSString type);
 external JSPromise<JSString?> _push(JSString options, JSBoolean ask);
 @JS('rx.pushState')
 external JSString _pushState();
+@JS('rx.watch')
+external JSString _watch(JSFunction onData);
+@JS('rx.unwatch')
+external void _unwatch();
 @JS('rx.ready')
 external void _ready();
 
@@ -29,6 +33,13 @@ void browserSound(String asset, double volume) => _sound(asset.toJS, volume.toJS
 
 /// An address for a file held in memory.
 String browserFile(List<Uint8List> parts, String type) => _file([for (final p in parts) p.toJS].toJS, type.toJS).toDart;
+
+/// Opened inside the dashboard to look at a match: the game's id ('' = the normal app). Every
+/// view the dashboard hands over goes to [onData].
+String browserWatch(void Function(String json) onData) => _watch(((JSString j) => onData(j.toDart)).toJS).toDart;
+
+/// The way back was pressed at a watched table: the dashboard closes it.
+void browserUnwatch() => _unwatch();
 
 /// The app drew its first page: the start picture can go.
 void browserReady() => _ready();

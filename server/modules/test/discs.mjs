@@ -51,7 +51,7 @@ await fund(T, A, 500);
 await fund(T, B, 500);
 
 // Pairs A and B, plays the whole match through the server and returns the challenge and A's result.
-async function game(stake) {
+async function game(stake, look) {
   const qa = await rpc(A, 'challenge_quick', { game: 'discs3', mode: 'single', stake });
   assert.strictEqual(qa.matched, false);
   const qb = await rpc(B, 'challenge_quick', { game: 'discs3', mode: 'single', stake });
@@ -71,7 +71,7 @@ async function game(stake) {
       st.last = body;
       if (body.myTurn && st.acted !== body.moves) {
         st.acted = body.moves;
-        s.raw({ match_data_send: { match_id: ch.matchId, op_code: '52', data: b64({}) } });
+        setTimeout(() => s.raw({ match_data_send: { match_id: ch.matchId, op_code: '52', data: b64({}) } }), look ? 500 : 0);
       }
     });
     await s.send({ match_join: { match_id: ch.matchId } });
@@ -80,7 +80,10 @@ async function game(stake) {
   const pa = await play(A);
   const pb = await play(B);
   const t0 = Date.now();
-  while (!(pa.st.over && pb.st.over) && Date.now() - t0 < 120000) await sleep(200);
+  while (!(pa.st.over && pb.st.over) && Date.now() - t0 < 120000) {
+    if (look) await look(ch, pa.st).catch(() => {});
+    await sleep(200);
+  }
   assert(pa.st.over && pb.st.over, 'the game finished');
   assert.strictEqual(pa.st.over.reason, 'finished');
   assert([0, 1].includes(pa.st.over.winnerSeat));
@@ -92,7 +95,23 @@ async function game(stake) {
   return { ch, over: pa.st.over, seatA: pa.st.last.seat };
 }
 
-const free = await game(0);
+// the dashboard looks on while they play: it gets the table a spectator's app would draw
+const looks = [];
+const free = await game(0, async (ch) => looks.push(await rpc(T, 'admin_match_view', { matchId: ch.matchId })));
+const seen = looks.filter((v) => v.table);
+assert(seen.length > 2, 'the dashboard sees the table');
+for (const v of seen) {
+  assert.strictEqual(v.tableOp, 51);
+  assert(v.table.spectator && v.table.started, 'read only');
+  assert.deepStrictEqual(v.table.names, v.names);
+  assert(v.table.avatars.length === 2 && v.table.owner.length === 3);
+}
+const threw = seen.filter((v) => v.table.moves > 0 && v.trail.length);
+assert(threw.length, 'throws are seen');
+for (const v of threw) if (v.table.moves === v.moves) assert.deepStrictEqual(v.table.dice, v.trail[v.trail.length - 1].dice, 'the dice on the table are the dice in the list');
+assert(new Set(threw.map((v) => v.table.moves)).size > 1, 'it follows the game');
+assert.strictEqual(looks[0].table?.watchers || 0, 0, 'the players are not told');
+ok('the dashboard gets the very table the app draws, throw by throw, without the players being told');
 assert.strictEqual(free.over.prize, 0);
 assert.strictEqual((await rpc(A, 'profile_get')).coins, 500, 'no dinars moved');
 assert.strictEqual((await rpc(B, 'profile_get')).coins, 500, 'no dinars moved');

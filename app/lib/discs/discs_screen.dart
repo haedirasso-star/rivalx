@@ -75,12 +75,16 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   int _need = 1;
   int _seenMoves = -1;
   String _rivalName = '';
+  bool _spectator = false; // looking on: seat 0 is a player, not me
+  String _seatName = '', _seatAvatar = '';
   String _rivalAvatar = '';
   bool _started = false;
   Map<String, dynamic>? _over;
   bool _waitingThrow = false;
 
   bool get _online => widget.online != null;
+  String get _myName => _spectator ? _seatName : widget.myName;
+  String get _myAvatar => _spectator ? _seatAvatar : widget.myAvatar;
 
   @override
   void initState() {
@@ -111,6 +115,15 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     final names = (v['names'] as List?) ?? const ['', ''];
     final avatars = (v['avatars'] as List?) ?? const ['', ''];
     _rivalName = '${names.length > 1 ? names[1 - _seat] : ''}';
+    _spectator = v['spectator'] == true;
+    _seatName = '${names.length > 1 ? names[_seat] : ''}';
+    _seatAvatar = '${avatars.length > 1 ? avatars[_seat] : ''}';
+    // dinar games: the platform's players are marked as such
+    final bots = (v['bots'] as List?) ?? const [];
+    if (bots.length > 1) {
+      if (bots[1 - _seat] == true) _rivalName = '🤖 $_rivalName';
+      if (bots[_seat] == true) _seatName = '🤖 $_seatName';
+    }
     _rivalAvatar = '${avatars.length > 1 ? avatars[1 - _seat] : ''}';
     _started = v['started'] == true;
     if (!_started) return;
@@ -286,7 +299,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   /// A game on the server is never left by a stray tap.
   Future<void> _back() async {
     final link = widget.online?.link;
-    if (link != null && _over == null && !await askToLeave(context, link)) return;
+    if (link != null && _over == null && !_spectator && !await askToLeave(context, link)) return;
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -318,7 +331,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    final myTurn = _e.phase == 'roll' && _e.turn == 0 && !_busy && !_waitingThrow && (!_online || _started);
+    final myTurn = !_spectator && _e.phase == 'roll' && _e.turn == 0 && !_busy && !_waitingThrow && (!_online || _started);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (did, _) {
@@ -339,7 +352,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
               IconButton(onPressed: _back, icon: const BackButtonIcon(), color: RxDark.bone),
               Expanded(child: Text(s.t('game_discs3'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.display(18))),
               GameAudioBar(link: widget.online?.link),
-              if (_online) ...[const SizedBox(width: 6), MicButton(link: widget.online!.link, size: 38)],
+              if (_online && !_spectator) ...[const SizedBox(width: 6), MicButton(link: widget.online!.link, size: 38)],
               const SizedBox(width: 8),
               if (_need > 1) Directionality(textDirection: TextDirection.ltr, child: Text('${_e.wins[0]} - ${_e.wins[1]}', style: RxTextDark.score(16))),
               const SizedBox(width: 10),
@@ -354,13 +367,13 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
               ),
             ]);
             final bot = _Player(name: _online ? _rivalName : widget.botName, avatar: _online ? _rivalAvatar : 'robot', discs: _shown.where((o) => o == 1).length, active: _e.phase == 'roll' && _e.turn == 1 || _shaker == 1);
-            final me = _Player(name: widget.myName, avatar: widget.myAvatar, discs: _shown.where((o) => o == 0).length, active: myTurn || _shaker == 0, me: true);
+            final me = _Player(name: _myName, avatar: _myAvatar, discs: _shown.where((o) => o == 0).length, active: (_spectator ? _e.phase == 'roll' && _e.turn == 0 : myTurn) || _shaker == 0, me: !_spectator);
             final table = LayoutBuilder(builder: (context, box) {
               // a tall table, 1 : 1.4
               _side = box.maxWidth < box.maxHeight / DiscsGeom.aspect ? box.maxWidth : box.maxHeight / DiscsGeom.aspect;
               return Center(child: _table());
             });
-            final throwButton = ThrowButton(
+            final Widget throwButton = _spectator ? const SizedBox.shrink() : ThrowButton(
               label: s.t('ds_throw'),
               enabled: myTurn,
               busy: _waitingThrow,
@@ -402,7 +415,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
           ),
         // online the server starts the next round by itself after a few seconds
         if (!_busy && _e.phase == 'round_over')
-          Positioned.fill(child: _Overlay(won: _e.roundWinner == 0, title: _e.roundWinner == 0 ? s.t('cd_round_won') : s.t('cd_round_lost'), wins: _e.wins, button: _online ? null : s.t('cd_next_round'), onTap: _online ? null : _nextRound)),
+          Positioned.fill(child: _Overlay(won: _e.roundWinner == 0, title: _spectator ? '${s.t('end_winner')}: ${_e.roundWinner == 0 ? _seatName : _rivalName}' : (_e.roundWinner == 0 ? s.t('cd_round_won') : s.t('cd_round_lost')), wins: _e.wins, button: _online ? null : s.t('cd_next_round'), onTap: _online ? null : _nextRound)),
         if (_online && _over == null) Positioned.fill(child: TableWatch(link: widget.online!.link)),
         if (_online ? !_busy && _queue.isEmpty && _over != null : !_busy && _e.phase == 'match_over') Positioned.fill(child: _end()),
       ]),
@@ -417,8 +430,9 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     return MatchEnd(
       result: DominoResult(won: w < 0 ? null : w == _seat, reason: '${o?['reason'] ?? 'finished'}', scores: const [], prize: n('prize'), stake: n('stake')),
       me: 0,
-      names: [widget.myName, _online ? _rivalName : widget.botName],
-      avatars: [widget.myAvatar, _online ? _rivalAvatar : 'robot'],
+      spectator: _spectator,
+      names: [_myName, _online ? _rivalName : widget.botName],
+      avatars: [_myAvatar, _online ? _rivalAvatar : 'robot'],
       scores: (_online ? _need : widget.need) > 1 ? _e.wins : const [],
       game: 'discs3',
       matchId: widget.online?.matchId,
@@ -440,7 +454,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
       result: _result,
       resultSeat: _resultSeat,
       resultColor: _resultColor,
-      resultName: _resultSeat == 0 ? context.s.t('ds_you') : (_online ? _rivalName : widget.botName),
+      resultName: _resultSeat == 0 ? (_spectator ? _seatName : context.s.t('ds_you')) : (_online ? _rivalName : widget.botName),
       resultKey: '$_result$_resultSeat${_e.moves}',
     );
   }}

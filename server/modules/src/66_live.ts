@@ -12,6 +12,7 @@ interface LiveMatchState {
   ended: boolean;
   engine: any;
   watchers?: { [userId: string]: nkruntime.Presence };
+  shown?: { op: number; view: string };
 }
 
 // Join attempt for someone who is not a player: they may watch a match that is being played.
@@ -52,7 +53,6 @@ function lvWatcherCount(state: LiveMatchState): number {
 function lvSendWatchers(dispatcher: nkruntime.MatchDispatcher, state: LiveMatchState, op: number, view: { [k: string]: any }): void {
   var list: nkruntime.Presence[] = [];
   for (var k in state.watchers || {}) list.push((state.watchers as any)[k]);
-  if (!list.length) return;
   var pub: { [k: string]: any } = {};
   for (var f in view) pub[f] = view[f];
   var eng = state.engine;
@@ -64,7 +64,9 @@ function lvSendWatchers(dispatcher: nkruntime.MatchDispatcher, state: LiveMatchS
   pub.legal = [];
   pub.spectator = true;
   pub.watchers = list.length;
-  dispatcher.broadcastMessage(op, JSON.stringify(pub), list);
+  var text = JSON.stringify(pub);
+  state.shown = { op: op, view: text }; // the dashboard draws the same table from this
+  if (list.length) dispatcher.broadcastMessage(op, text, list);
 }
 
 // The match label: what the "live now" list shows.

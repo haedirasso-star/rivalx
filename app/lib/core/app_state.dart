@@ -388,6 +388,11 @@ class AppState extends ChangeNotifier {
   Stream<Map<String, dynamic>> get notifications => _notes.stream;
   Stream<void> get socketDown => _down.stream;
 
+  /// The dashboard's window: a table is only looked at, and what the server sends for it
+  /// arrives through [show] instead of a line of its own.
+  bool watching = false;
+  void show(MatchData d) => _matchData.add(d);
+
   void sendMatch(String matchId, int op, Map<String, dynamic> data) => _socket?.sendMatchData(matchId, op, data);
   Future<void> leaveMatch(String matchId) async => _socket?.leaveMatch(matchId);
 

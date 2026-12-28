@@ -59,11 +59,12 @@ jobs:
           TABLE: ${{ contains(github.event.head_commit.message, '[table]') && '1' || '' }}
           RX_KEY: ${{ secrets.RX_SERVER_KEY || 'rvx_688211901afc60456103ad4dea834506' }}
         run: |
-          mkdir -p /tmp/www /tmp/shots && cp -r app/build/web /tmp/www/app
+          mkdir -p /tmp/www /tmp/shots && cp -r app/build/web /tmp/www/app && cp -r site/admin /tmp/www/admin
           (cd /tmp/www && python3 -m http.server 8080 >/dev/null 2>&1 &)
-          mkdir -p /tmp/pw && cp app/tool/web_look.mjs /tmp/pw/ && mkdir -p /tmp/pw/x/tool /tmp/pw/x/web_shell && cp app/tool/web_update* /tmp/pw/x/tool/ && cp app/web_shell/sw.js app/web_shell/index.html /tmp/pw/x/web_shell/ && cd /tmp/pw && npm init -y >/dev/null && npm i playwright >/dev/null
+          mkdir -p /tmp/pw && cp app/tool/web_look.mjs app/tool/web_watch.mjs app/tool/watch_views.json /tmp/pw/ && mkdir -p /tmp/pw/x/tool /tmp/pw/x/web_shell && cp app/tool/web_update* /tmp/pw/x/tool/ && cp app/web_shell/sw.js app/web_shell/index.html /tmp/pw/x/web_shell/ && cd /tmp/pw && npm init -y >/dev/null && npm i playwright >/dev/null
           npx playwright install --with-deps webkit chromium >/dev/null
           node x/tool/web_update.mjs
+          node web_watch.mjs
           node web_look.mjs
       - name: Keep the pictures (branch screens-web)
         if: always()

@@ -207,7 +207,7 @@ function rpcAdminMatchView(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   if (rxIndexOf(v.players || [], me) !== -1) throw rxError(ERR.PERMISSION, 'own match');
   if (!v.seen) {
     // written before anything is shown
-adAudit(nk, ctx, 'watch', { username: (v.names || []).join(' / '), note: String(v.game || '') + ' ' + id.split('.')[0] });
+    adAudit(nk, ctx, 'watch', { username: (v.names || []).join(' / '), note: String(v.game || '') + ' ' + id.split('.')[0] });
     try {
       nk.matchSignal(id, 'admin_seen:' + me);
     } catch (e) {}
@@ -251,6 +251,12 @@ function alSignal(state: any, view: { [k: string]: any } | null, game: string, d
   out.timeouts = state.timeouts || [0, 0];
   out.gone = [];
   for (var s = 0; s < state.players.length; s++) out.gone.push(!!state.leftAt[state.players[s]]);
+  // the table exactly as a spectator's app receives it: the dashboard opens the app's own table
+  if (state.shown) {
+    out.table = rxParse(state.shown.view);
+    out.table.deadlineIn = out.deadlineIn;
+    out.tableOp = state.shown.op;
+  }
   out.trail = state.trail ? state.trail.list.slice(-120) : [];
   out.away = state.trail ? state.trail.away : [0, 0];
   out.seen = !!(state.reviewers && state.reviewers[who]);

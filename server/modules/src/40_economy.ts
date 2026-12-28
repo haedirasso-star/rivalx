@@ -177,6 +177,7 @@ function bankStatus(nk: nkruntime.Nakama): { [k: string]: any } {
     feesTotal: w['feesTotal'] || 0,
     grantedTotal: w['grantedTotal'] || 0,
     returnedTotal: w['returnedTotal'] || 0,
+    burnedTotal: w['burnedTotal'] || 0, // taken from players out of the currency
     soldTotal: w['soldTotal'] || 0, // coins sold to streamers
     soldIqd: w['soldIqd'] || 0, // dinars received for them
     accounts: Number(rows[0]['n']) || 0,

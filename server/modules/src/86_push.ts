@@ -122,6 +122,8 @@ function pushText(subject: string, content: { [k: string]: any }): { title: stri
       return { title: 'قبلوا تحديك', body: content.from + ' قبل ' + rxNum(content.points) + ' نقطة على ' + content.h };
     case 'coins':
       return { title: 'وصلك رصيد', body: 'وصلك ' + amount + (content.from ? ' من ' + content.from : '') };
+    case 'taken':
+      return { title: 'سُحب من رصيدك', body: 'سحبت الإدارة ' + amount + (content.note ? '. السبب: ' + content.note : '') };
     case 'order':
       return { title: 'طلب الإيداع', body: content.status === 'rejected' ? 'تم رفض طلب الإيداع' : 'تم تحديث طلب الإيداع' };
     case 'withdraw':

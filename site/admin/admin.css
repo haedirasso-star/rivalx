@@ -79,8 +79,8 @@ details.more{margin-top:10px}details.more>summary{cursor:pointer;min-height:44px
   .drawer .panel{height:auto;max-height:90dvh;border:0;border-radius:18px 18px 0 0;padding:0 16px calc(20px + env(safe-area-inset-bottom));overscroll-behavior:contain;background:#131518}
   .close{all:unset;display:block;position:sticky;top:0;z-index:2;width:calc(100% + 32px);margin:0 -16px 6px;height:34px;background:#131518;cursor:pointer}
   .close::before{content:"";position:absolute;inset:14px 0 auto;margin:auto;width:44px;height:5px;border-radius:9px;background:var(--line)}
-  #dlg{align-items:center!important;z-index:14}
-  .toast{bottom:calc(78px + env(safe-area-inset-bottom));width:calc(100% - 32px);max-width:480px;z-index:15}
+  #dlg{align-items:center!important;z-index:25}
+  .toast{bottom:calc(78px + env(safe-area-inset-bottom));width:calc(100% - 32px);max-width:480px;z-index:26}
   #newVersion{bottom:calc(76px + env(safe-area-inset-bottom))!important}
 }
 /* a table on a phone is a list of cards: each cell says its own name */

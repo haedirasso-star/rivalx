@@ -85,6 +85,7 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
 
   initializer.registerRpc('treasury_lookup', rpcTreasuryLookup);
   initializer.registerRpc('treasury_grant', rpcTreasuryGrant);
+  initializer.registerRpc('treasury_take', rpcTreasuryTake);
   initializer.registerRpc('treasury_audit', rpcTreasuryAudit);
 
   initializer.registerRpc('admin_me', rpcAdminMe);

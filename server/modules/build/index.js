@@ -2216,6 +2216,7 @@ function bankStatus(nk) {
         feesTotal: w['feesTotal'] || 0,
         grantedTotal: w['grantedTotal'] || 0,
         returnedTotal: w['returnedTotal'] || 0,
+        burnedTotal: w['burnedTotal'] || 0, // taken from players out of the currency
         soldTotal: w['soldTotal'] || 0, // coins sold to streamers
         soldIqd: w['soldIqd'] || 0, // dinars received for them
         accounts: Number(rows[0]['n']) || 0,
@@ -6073,6 +6074,8 @@ function rpcTreasuryGrant(ctx, logger, nk, payload) {
     auWrite(nk, entry, [
         { collection: TR_REQUESTS, key: requestId, userId: RX.SYSTEM_USER, value: { by: by, at: entry.at, state: 'done', entry: entry }, permissionRead: 0, permissionWrite: 0 },
     ]);
+    if (amount < 0)
+        trTellTaken(nk, target.userId, -amount, note);
     if (amount > 0) {
         try {
             rxNotify(nk, target.userId, 'coins', { amount: amount, kind: kind, note: note }, RX.NOTIFY_COINS_RECEIVED, null, true);
@@ -6080,6 +6083,67 @@ function rpcTreasuryGrant(ctx, logger, nk, payload) {
         catch (e) { }
     }
     logger.info('treasury %s %s %d -> %s (%s) req=%s', by, kind, amount, target.userId, note, requestId);
+    return JSON.stringify({ duplicate: false, entry: entry });
+}
+// Money taken from an account is never taken quietly: the player is told how much and why.
+function trTellTaken(nk, userId, amount, note) {
+    try {
+        rxNotify(nk, userId, 'taken', { amount: amount, note: note }, 103, null, true);
+    }
+    catch (e) { }
+}
+// Takes dinars from a player's free balance, by a treasurer with a written reason:
+//   to 'bank' = back to the budget (the reserve), where they can be sent again
+//   to 'mint' = out of the currency altogether (the owner only): the supply goes down with them
+// What is held in matches or in a waiting withdrawal is not in the balance and is not touched.
+function rpcTreasuryTake(ctx, logger, nk, payload) {
+    var by = trRequireTreasurer(ctx, nk);
+    var req = rxParse(payload);
+    var to = String(req.to || '');
+    if (to !== 'bank' && to !== 'mint')
+        throw rxError(ERR.INVALID, 'to must be bank or mint');
+    if (to === 'mint')
+        rxRequireRole(ctx, nk, 'owner');
+    var amount = Number(req.amount);
+    if (!(amount > 0) || amount !== Math.floor(amount))
+        throw rxError(ERR.INVALID, 'amount must be a whole number');
+    var note = String(req.note || '').replace(/[\u0000-\u001f<>]/g, '').substr(0, 200);
+    if (note.replace(/\s/g, '').length < 3)
+        throw rxError(ERR.INVALID, 'a note explaining the reason is required');
+    var target = trFindUser(nk, String(req.userId || ''));
+    if (target.userId === RX.SYSTEM_USER)
+        throw rxError(ERR.INVALID, 'not a player');
+    var requestId = String(req.requestId || '');
+    var prev = adClaim(nk, requestId, by);
+    if (prev)
+        return JSON.stringify({ duplicate: true, entry: prev });
+    var kind = to === 'bank' ? 'take_bank' : 'take_mint';
+    // the reason 'correction' is the one every version of the app can name in the wallet
+    var meta = { reason: 'correction', to: to, by: by, byName: ctx.username || '', note: note, requestId: requestId };
+    try {
+        if (to === 'bank')
+            bankMove(nk, [{ from: target.userId, to: BANK_RESERVE, amount: amount }], meta, { returnedTotal: amount });
+        else
+            bankMove(nk, [{ from: target.userId, to: BANK_RESERVE, amount: amount }], meta, { reserve: -amount, supply: -amount, burnedTotal: amount });
+    }
+    catch (e) {
+        adFree(nk, requestId);
+        throw rxError(ERR.FAILED_PRECONDITION, 'the account does not have that many coins');
+    }
+    var left = rxBalance(nk, target.userId);
+    var entry = { kind: kind, amount: -amount, userId: target.userId, username: target.username, note: note, requestId: requestId, balanceAfter: left };
+    adAudit(nk, ctx, kind, entry);
+    adDone(nk, requestId, by, entry);
+    try {
+        // money that is gone does not have to be played any more
+        ptChange(nk, target.userId, function (c) {
+            var most = Math.ceil(left * PT_FACTOR);
+            return c.need > most ? { need: most, total: c.total } : null;
+        });
+    }
+    catch (e) { }
+    trTellTaken(nk, target.userId, amount, note);
+    logger.info('treasury %s took %d from %s to %s (%s)', by, amount, target.userId, to, note);
     return JSON.stringify({ duplicate: false, entry: entry });
 }
 function rpcTreasuryAudit(ctx, logger, nk, payload) {
@@ -6538,6 +6602,8 @@ function pushText(subject, content) {
             return { title: 'قبلوا تحديك', body: content.from + ' قبل ' + rxNum(content.points) + ' نقطة على ' + content.h };
         case 'coins':
             return { title: 'وصلك رصيد', body: 'وصلك ' + amount + (content.from ? ' من ' + content.from : '') };
+        case 'taken':
+            return { title: 'سُحب من رصيدك', body: 'سحبت الإدارة ' + amount + (content.note ? '. السبب: ' + content.note : '') };
         case 'order':
             return { title: 'طلب الإيداع', body: content.status === 'rejected' ? 'تم رفض طلب الإيداع' : 'تم تحديث طلب الإيداع' };
         case 'withdraw':
@@ -13499,6 +13565,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_resolve', rpcAdminResolve);
     initializer.registerRpc('treasury_lookup', rpcTreasuryLookup);
     initializer.registerRpc('treasury_grant', rpcTreasuryGrant);
+    initializer.registerRpc('treasury_take', rpcTreasuryTake);
     initializer.registerRpc('treasury_audit', rpcTreasuryAudit);
     initializer.registerRpc('admin_me', rpcAdminMe);
     initializer.registerRpc('admin_overview', rpcAdminOverview);

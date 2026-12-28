@@ -76,6 +76,30 @@ assert.strictEqual(after.verified, true);
 assert.strictEqual(after.ledgerSum, 1250);
 pass('lookup by user id after all changes: 1250 coins, ledger sum 1250, verified');
 
+// taking dinars back: to the budget, or out of the currency
+const b0 = await ok(T, 'bank_status');
+await fails(X, 'treasury_take', { userId: P.userId, amount: 100, to: 'bank', note: 'hack', requestId: 'take0-' + tag }, /treasurers only/);
+await fails(T, 'treasury_take', { userId: P.userId, amount: 100, to: 'me', note: 'nowhere', requestId: 'take1-' + tag }, /bank or mint/);
+await fails(T, 'treasury_take', { userId: P.userId, amount: 100, to: 'bank', note: '', requestId: 'take2-' + tag }, /note/);
+await fails(T, 'treasury_take', { userId: P.userId, amount: -100, to: 'bank', note: 'negative', requestId: 'take3-' + tag }, /whole number/);
+await fails(T, 'treasury_take', { userId: P.userId, amount: 1251, to: 'bank', note: 'more than he has', requestId: 'take4-' + tag }, /does not have/);
+const t1 = await ok(T, 'treasury_take', { userId: P.userId, amount: 200, to: 'bank', note: 'sent by mistake', requestId: 'take4-' + tag });
+const t2 = await ok(T, 'treasury_take', { userId: P.userId, amount: 200, to: 'bank', note: 'sent by mistake', requestId: 'take4-' + tag });
+assert(!t1.duplicate && t2.duplicate && t1.entry.balanceAfter === 1050);
+const b1 = await ok(T, 'bank_status');
+assert.deepStrictEqual([b1.reserve - b0.reserve, b1.supply - b0.supply, b1.balanced], [200, 0, true], 'to the bank: the budget grows, the supply stays');
+await ok(T, 'treasury_take', { userId: P.userId, amount: 1050, to: 'mint', note: 'season over', requestId: 'take5-' + tag });
+const b2 = await ok(T, 'bank_status');
+assert.deepStrictEqual([b2.reserve - b1.reserve, b2.supply - b1.supply, b2.balanced, b2.burnedTotal - b1.burnedTotal], [0, -1050, true, 1050], 'to the mint: the supply shrinks');
+assert.strictEqual((await ok(P, 'profile_get')).coins, 0);
+assert.strictEqual((await ok(T, 'admin_playthrough', { userId: P.userId })).need, 0, 'nothing left to play');
+assert.strictEqual((await ok(T, 'treasury_lookup', { query: P.userId })).verified, true);
+const told = (await ok(P, 'my_news')).items.filter((i) => i.kind === 'taken');
+assert(told.some((i) => i.body.includes('sent by mistake')) && told.some((i) => i.body.includes('season over')), 'the player is told why');
+const taken = (await ok(T, 'treasury_audit')).entries.filter((e) => e.userId === P.userId && /^take_/.test(e.kind));
+assert.deepStrictEqual(taken.map((e) => e.amount).sort((a, b) => a - b), [-1050, -200]);
+pass('taking from a player: to the bank or out of the currency, once, never below zero, with a reason he is told; the bank stays balanced');
+
 const w = await fetch(`${BASE}/v2/storage`, {
   method: 'PUT',
   headers: { Authorization: 'Bearer ' + X.token },

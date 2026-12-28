@@ -11,7 +11,10 @@ for (const [kind, engine, options] of [['iphone', webkit, devices['iPhone 14']],
   for (const game of Object.keys(views)) {
     const p = await c.newPage();
     const bad = [];
+    const said = [];
     p.on('pageerror', (e) => bad.push(e.message));
+    p.on('console', (m) => said.push(m.type() + ' ' + m.text().slice(0, 200)));
+    p.on('requestfailed', (r) => said.push('failed ' + r.url()));
     await p.goto(site + '/admin/index.html');
     await p.click('#lDemo');
     await p.evaluate(([list, game]) => {
@@ -45,7 +48,10 @@ for (const [kind, engine, options] of [['iphone', webkit, devices['iPhone 14']],
       }
       await p.click('#wClose');
       if (await p.$('#watch iframe')) bad.push('the table stayed open');
-    } catch (e) { bad.push(String(e.message).split('\n')[0]); await p.screenshot({ path: `${out}watch_${kind}_${game}_failed.png` }).catch(() => {}); }
+    } catch (e) {
+      const f = p.frames().find((x) => x.url().includes('/app/'));
+      console.log('frame:', f?.url(), await f?.evaluate(() => ({ start: !!document.getElementById('start'), rx: Object.keys(window.rx || {}), view: document.body.innerHTML.length })).catch(String), said.slice(-12));
+      bad.push(String(e.message).split('\n')[0]); await p.screenshot({ path: `${out}watch_${kind}_${game}_failed.png` }).catch(() => {}); }
     console.log(`watch ${kind} ${game}:`, bad.length ? 'PROBLEM ' + bad.join(' | ') : 'ok');
     failed += bad.length;
     await p.close();

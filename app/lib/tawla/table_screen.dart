@@ -267,7 +267,7 @@ class _TawlaTableScreenState extends State<TawlaTableScreen> {
                   }),
           ),
           if (v != null && v.spectator)
-            Positioned(top: MediaQuery.of(context).padding.top + 8, left: 0, right: 0, child: IgnorePointer(child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(14)), child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), Text('${context.s.t('watching')} · ${v.watchers}', style: RxTextDark.body(12, weight: FontWeight.w800))]))))),
+            Positioned(top: MediaQuery.of(context).padding.top + 8, left: 0, right: 0, child: IgnorePointer(child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(14)), child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), Text(v.watchers > 0 ? '${context.s.t('watching')} · ${v.watchers}' : context.s.t('watching'), style: RxTextDark.body(12, weight: FontWeight.w800))]))))),
           if (_banner != null) Positioned.fill(child: IgnorePointer(child: Center(child: _BannerBox(text: _banner!)))),
           for (final b in _bubbles)
             if (v != null)
@@ -399,7 +399,7 @@ class _Side extends StatelessWidget {
         _Stat(label: s.t('tw_off'), value: '${v.off[idx]}/15'),
         if (v.target > 1) _Stat(label: s.t('tw_game'), value: '${v.scores[seat]}'),
         const Spacer(),
-        if (me) ...[
+        if (me && !v.spectator) ...[
           _DiceButton(v: v, onRoll: onRoll),
           const SizedBox(height: 6),
           GestureDetector(

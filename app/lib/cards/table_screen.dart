@@ -545,7 +545,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
             }),
           ),
           if (v != null && v.spectator)
-            Positioned(top: MediaQuery.of(context).padding.top + 8, left: 0, right: 0, child: IgnorePointer(child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(14)), child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), Text('${context.s.t('watching')} · ${v.watchers}', style: RxTextDark.body(12, weight: FontWeight.w800))]))))),
+            Positioned(top: MediaQuery.of(context).padding.top + 8, left: 0, right: 0, child: IgnorePointer(child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(14)), child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), Text(v.watchers > 0 ? '${context.s.t('watching')} · ${v.watchers}' : context.s.t('watching'), style: RxTextDark.body(12, weight: FontWeight.w800))]))))),
           if (_banner != null) Positioned.fill(child: IgnorePointer(child: Center(child: _BannerBox(text: _banner!)))),
           for (final b in _bubbles)
             if (v != null)
@@ -790,6 +790,31 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
         Avatar(name: c.names[me], avatar: c.avatars[me], size: 44, ring: Colors.transparent),
       ]),
     );
+    if (v.spectator) {
+      // looking on: this seat is a player like the other one, with nothing to press
+      final turn = v.turn == me && (v.phase == 'draw' || v.phase == 'play');
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Row(children: [
+          SizedBox(
+            width: 54,
+            height: 54,
+            child: Stack(alignment: Alignment.center, children: [
+              if (turn) TurnRing(deadline: d, total: c.turnTotal, size: 54, frozen: false),
+              Avatar(name: c.names[me], avatar: c.avatars[me], size: 44, ring: Colors.transparent),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Directionality(textDirection: TextDirection.ltr, child: Text(c.names[me], maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(15, weight: FontWeight.w700))),
+              if (turn) Text(s.t('dom_thinking'), style: RxTextDark.body(12, color: RxDark.gold, weight: FontWeight.w700)),
+            ]),
+          ),
+          _ScoreBox(score: v.scores[0]),
+        ]),
+      );
+    }
     if (compact) {
       // sideways side panel: me and my buttons, then the big action button under them
       return Padding(

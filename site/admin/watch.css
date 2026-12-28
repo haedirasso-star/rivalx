@@ -54,8 +54,8 @@
 }
 /* the app's own table in a frame; the plain drawing stands in until it has loaded */
 #wStage{position:relative;flex:none;overflow:hidden;border-radius:16px}
-#wStage iframe{position:absolute;border:0;transform-origin:0 0;visibility:hidden;pointer-events:none;background:#0b0806}
-#wStage.live iframe{visibility:visible}
+#wStage iframe{position:absolute;border:0;transform-origin:0 0;opacity:.01;pointer-events:none;background:#0b0806} /* not hidden: iPhones stop a hidden page */
+#wStage.live iframe{opacity:1}
 #wStage.live .wfelt{display:none}
 #wStage:not(.live){height:auto!important}
 #wStage .wgrow{position:absolute;inset:0;border:0;background:none;cursor:zoom-in;display:none}
@@ -67,7 +67,7 @@
 #wStage.full .wshrink{display:block;position:absolute;inset-inline-end:12px;bottom:calc(12px + env(safe-area-inset-bottom))}
 #wSeats{display:grid;gap:10px}
 .wd.xs{border-radius:4px;vertical-align:middle;margin:0 1px}.wd.xs u{width:20px;height:20px;padding:3px}
-.wlog .up{color:#4ade80}.wlog .down{color:#ff6b5a}
+.wlog li span>b.up{color:#4ade80}.wlog li span>b.down{color:#ff6b5a}
 .wthrow{padding:8px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;align-items:center}
 .wthrow+.wthrow{border-top:1px solid var(--line)}
 .wthrow>b{overflow:hidden;text-overflow:ellipsis}

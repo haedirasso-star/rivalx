@@ -284,7 +284,7 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
                       _TopBar(c: c, onBack: back, compact: true),
                       if (v != null) _PlayerStrip(c: c, seat: v.other, top: true, compact: true),
                       const Spacer(),
-                      if (v != null) _PlayerStrip(c: c, seat: v.seat, top: false, onEmote: _pickEmote, compact: true),
+                      if (v != null) _PlayerStrip(c: c, seat: v.seat, top: false, onEmote: v.spectator ? null : _pickEmote, compact: true),
                     ]),
                   ),
                   Expanded(child: Column(children: [Expanded(child: board), hand])),
@@ -294,13 +294,13 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
                 _TopBar(c: c, onBack: back),
                 if (v != null) _PlayerStrip(c: c, seat: v.other, top: true),
                 Expanded(child: board),
-                if (v != null) _PlayerStrip(c: c, seat: v.seat, top: false, onEmote: _pickEmote),
+                if (v != null) _PlayerStrip(c: c, seat: v.seat, top: false, onEmote: v.spectator ? null : _pickEmote),
                 hand,
               ]);
             }),
           ),
           if (v != null && v.spectator)
-            Positioned(top: MediaQuery.of(context).padding.top + 8, left: 0, right: 0, child: IgnorePointer(child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(14)), child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), Text('${context.s.t('watching')} · ${v.watchers}', style: RxTextDark.body(12, weight: FontWeight.w800))]))))),
+            Positioned(top: MediaQuery.of(context).padding.top + 8, left: 0, right: 0, child: IgnorePointer(child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(14)), child: Row(mainAxisSize: MainAxisSize.min, children: [const LiveDot(size: 6), Text(v.watchers > 0 ? '${context.s.t('watching')} · ${v.watchers}' : context.s.t('watching'), style: RxTextDark.body(12, weight: FontWeight.w800))]))))),
           if (_banner != null) Positioned.fill(child: IgnorePointer(child: Center(child: _Banner(text: _banner!)))),
           // reactions float up from the player who sent them
           for (final b in _bubbles)
@@ -518,7 +518,7 @@ class _PlayerStrip extends StatelessWidget {
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               child: Text(
-                active ? (seat == v.seat ? s.t('dom_your_turn') : s.t('dom_thinking')) : '$count ${s.t('dom_tiles')}',
+                active ? (seat == v.seat && !v.spectator ? s.t('dom_your_turn') : s.t('dom_thinking')) : '$count ${s.t('dom_tiles')}',
                 key: ValueKey('$active$count'),
                 style: RxTextDark.body(12, color: active ? RxDark.flare : const Color(0xB3F2EEE6), weight: FontWeight.w600),
               ),

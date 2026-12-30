@@ -703,6 +703,9 @@ RENDER.bank = async () => {
     ${has('treasurer') ? `<h2>سحب من لاعب</h2>
     <div class="card"><p class="muted" style="margin-top:0">افتح حسابه أولاً لترى رصيده، ثم اسحب إلى البنك أو إلى السكة.</p>
       <div class="row" style="flex-wrap:nowrap"><input id="tkq" style="flex:1;min-width:0" placeholder="اسم اللاعب أو رقم محفظته أو بريده"><button class="btn" id="tkopen">افتح الحساب</button></div></div>` : ''}
+    ${has('treasurer') ? `<h2>الأموال العالقة في المباريات</h2>
+    <div class="card"><p class="muted" style="margin-top:0">إذا بقيت أموال محجوزة في مباراة توقفت ولم تُحسم (مثلاً بعد إعادة تشغيل الخادم)، يرجّعها هذا الزر لأصحابها فوراً. يعمل الخادم على نفس التنظيف تلقائياً كل دقيقتين.</p>
+      <button class="btn sec" id="rstk">تحرير الأموال العالقة الآن</button><div id="rstkres" style="margin-top:10px"></div></div>` : ''}
     <h2>فحص النزاهة</h2>
     <div class="card"><p class="muted" style="margin-top:0">يفحص ثلاثة أشياء: معادلة البنك، ورصيد كل حساب مقابل سجل حركاته، وسلسلة سجل العمليات (كل عملية مختومة ببصمة العملية التي قبلها، فأي تعديل أو حذف ولو مباشرة في قاعدة البيانات يكسر السلسلة).</p>
       <button class="btn sec" id="igo">افحص الآن</button><div id="ires" style="margin-top:12px"></div></div>
@@ -715,6 +718,16 @@ RENDER.bank = async () => {
     $('#tkopen').onclick = () => { openTyped($('#tkq').value.trim()); };
     $('#tkq').onkeydown = (e) => e.key === 'Enter' && $('#tkopen').click();
   }
+  if ($('#rstk')) $('#rstk').onclick = async () => {
+    $('#rstk').disabled = true; $('#rstkres').innerHTML = '<span class="muted">جارٍ…</span>';
+    try {
+      const r = await call('admin_release_stuck');
+      $('#rstkres').innerHTML = r.freed
+        ? `<span class="badge ok">✓ حُرّرت ${fmt(r.freed)} مباراة، أُعيد ${fmt(r.returned)} ${esc(S.cur)}</span>`
+        : '<span class="badge ok">✓ لا توجد أموال عالقة</span>';
+    } catch (e) { $('#rstkres').innerHTML = ''; toast(e.message, true); }
+    $('#rstk').disabled = false;
+  };
   $('#igo').onclick = async () => {
     $('#igo').disabled = true; $('#ires').innerHTML = '<span class="muted">جارٍ الفحص…</span>';
     try {
@@ -1834,6 +1847,7 @@ const DEMO = (() => {
       return { bank: recount(), users: { total: users.length, today: 2, banned: users.filter((u) => u.banned).length }, challenges: c, liveMatches: 0, recent: audit.slice(0, 10) };
     },
     bank_status: () => recount(),
+    admin_release_stuck: () => ({ freed: 0, returned: 0 }),
     bank_integrity: () => ({ ok: true, bank: recount(), accountsChecked: users.length + team.length + 1, badWallets: [], chain: { entries: audit.length, legacy: 0, intact: true, broken: null }, ms: 38 }),
     bank_mint: (b) => { bank.supply += b.amount; log({ kind: 'mint', amount: b.amount, note: b.note }); return {}; },
     admin_user_search: (b) => { const q = (b.query || '').toLowerCase(); return { users: users.filter((u) => !q || u.username.includes(q) || u.email.includes(q) || u.userId.includes(q)), counts: { real: users.length, guest: 0, test: 0 } }; },

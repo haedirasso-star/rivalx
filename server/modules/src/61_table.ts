@@ -162,6 +162,8 @@ function tbRetry(nk: nkruntime.Nakama, logger: nkruntime.Logger, state: TableSta
 // so both entries go back.
 function chOrphan(nk: nkruntime.Nakama, ch: Challenge): boolean {
   if (ch.status !== 'live' || !ch.matchId || Date.now() - ch.acceptedAt < 20000) return false;
+  // past any real game length the match is wedged: free the money even if it still lingers
+  if (ch.acceptedAt && Date.now() - ch.acceptedAt > RX.MATCH_MAX_MS) return true;
   try {
     return !nk.matchGet(ch.matchId);
   } catch (e) {

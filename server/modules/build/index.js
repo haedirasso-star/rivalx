@@ -20,6 +20,9 @@ var RX = {
     LUDO_TURN_MS: 15000,
     LUDO_DISCONNECT_GRACE_MS: 30000,
     LUDO_MAX_TIMEOUTS: 3,
+    // an in-app match (dice, domino, tawla, cards) never runs this long; past it the match is wedged
+    // and its held money is freed even if the match object still lingers
+    MATCH_MAX_MS: 2 * 60 * 60 * 1000,
     // External games (played outside RivalX, judged by evidence)
     REPORT_WINDOW_MS: 2 * 60 * 60 * 1000, // players have 2h after accepting to report
     VOID_AFTER_MS: 24 * 60 * 60 * 1000, // no reports at all for 24h after the window: refund both
@@ -2735,6 +2738,9 @@ function tbRetry(nk, logger, state, tick, rate) {
 function chOrphan(nk, ch) {
     if (ch.status !== 'live' || !ch.matchId || Date.now() - ch.acceptedAt < 20000)
         return false;
+    // past any real game length the match is wedged: free the money even if it still lingers
+    if (ch.acceptedAt && Date.now() - ch.acceptedAt > RX.MATCH_MAX_MS)
+        return true;
     try {
         return !nk.matchGet(ch.matchId);
     }
@@ -10963,6 +10969,39 @@ function rsLate(ctx, logger, nk) {
         }
     }
 }
+// In-app matches (dice, domino, tawla, cards) hold both stakes in escrow while they run. A server
+// restart or a wedged match can leave a challenge 'live' with the money held and nobody to finish
+// it. rpcActiveMatch frees these when a player opens the app; this frees them on the clock too, so
+// the money never stays held just because no one reopened.
+function rsStuck(ctx, logger, nk) {
+    var live = chFind(nk, "value->>'status' = 'live' AND COALESCE(value->>'matchId', '') <> ''", [], 200);
+    var freed = 0;
+    var returned = 0;
+    for (var i = 0; i < live.length; i++) {
+        try {
+            var stake = Number(live[i].ch.stake) || 0;
+            var ch = chApply(nk, logger, live[i].ch, live[i].version);
+            if (ch.status !== 'live') {
+                freed++;
+                if (ch.status === 'void')
+                    returned += stake * 2;
+            }
+        }
+        catch (e) {
+            logger.warn('stuck match %s: %s', live[i].ch.id, String(e.message || e));
+        }
+    }
+    if (freed)
+        logger.info('freed %d stuck match(es), returned %d', freed, returned);
+    return { freed: freed, returned: returned };
+}
+// A treasurer presses "release stuck money" in the dashboard: the same sweep, now.
+function rpcAdminReleaseStuck(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'treasurer');
+    var r = rsStuck(ctx, logger, nk);
+    adAudit(nk, ctx, 'release_stuck', { note: 'freed ' + r.freed + ' · returned ' + r.returned });
+    return JSON.stringify(r);
+}
 function rsClock(ctx, logger, nk, board, reset) {
     if (board.id !== RS.CLOCK)
         return;
@@ -10971,6 +11010,12 @@ function rsClock(ctx, logger, nk, board, reset) {
     }
     catch (e) {
         logger.warn('late challenges: %s', String(e.message || e));
+    }
+    try {
+        rsStuck(ctx, logger, nk);
+    }
+    catch (e) {
+        logger.warn('stuck matches: %s', String(e.message || e));
     }
     try {
         if (Number(nk.localcacheGet('rs_due', 0)) > Date.now() || nk.localcacheGet('rs_busy', 0))
@@ -13669,6 +13714,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('treasury_lookup', rpcTreasuryLookup);
     initializer.registerRpc('treasury_grant', rpcTreasuryGrant);
     initializer.registerRpc('treasury_take', rpcTreasuryTake);
+    initializer.registerRpc('admin_release_stuck', rpcAdminReleaseStuck);
     initializer.registerRpc('treasury_audit', rpcTreasuryAudit);
     initializer.registerRpc('admin_me', rpcAdminMe);
     initializer.registerRpc('admin_overview', rpcAdminOverview);

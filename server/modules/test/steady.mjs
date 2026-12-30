@@ -153,10 +153,15 @@ if (process.env.RX_RESTART) {
   const { execSync } = await import('node:child_process');
   execSync(process.env.RX_RESTART); // killed, not asked nicely
   await sleep(20000);
-  for (let i = 0; ; i++) { try { await rpc(A, 'active_match'); break; } catch (e) { if (i > 40) throw e; await sleep(1000); } }
+  // wait for the server to be back WITHOUT opening the app (no active_match), so only the
+  // dashboard/clock sweep can free the held money
+  for (let i = 0; ; i++) { try { await rpc(T, 'bank_status'); break; } catch (e) { if (i > 40) throw e; await sleep(1000); } }
+  const stillLive = (await rpc(A, 'challenge_get', { id: ch.id })).status === 'live';
+  const r = await rpc(T, 'admin_release_stuck');
+  if (stillLive) assert(r.freed >= 1 && r.returned >= 100, 'the sweep frees the stuck match: ' + JSON.stringify(r));
   assert.strictEqual((await rpc(A, 'challenge_get', { id: ch.id })).status, 'void');
   assert.deepStrictEqual([await coins(A), await coins(B)], before);
   assert((await rpc(T, 'bank_status')).balanced);
-  ok('the server dies in the middle of a game: both entries come back');
+  ok('the server dies mid-game: the stuck-money sweep returns both entries, with no app reopened');
 }
 passed('lost connections');

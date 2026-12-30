@@ -94,12 +94,49 @@ function rsLate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.
   }
 }
 
+// In-app matches (dice, domino, tawla, cards) hold both stakes in escrow while they run. A server
+// restart or a wedged match can leave a challenge 'live' with the money held and nobody to finish
+// it. rpcActiveMatch frees these when a player opens the app; this frees them on the clock too, so
+// the money never stays held just because no one reopened.
+function rsStuck(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama): { freed: number; returned: number } {
+  var live = chFind(nk, "value->>'status' = 'live' AND COALESCE(value->>'matchId', '') <> ''", [], 200);
+  var freed = 0;
+  var returned = 0;
+  for (var i = 0; i < live.length; i++) {
+    try {
+      var stake = Number(live[i].ch.stake) || 0;
+      var ch = chApply(nk, logger, live[i].ch, live[i].version);
+      if (ch.status !== 'live') {
+        freed++;
+        if (ch.status === 'void') returned += stake * 2;
+      }
+    } catch (e) {
+      logger.warn('stuck match %s: %s', live[i].ch.id, String((e as any).message || e));
+    }
+  }
+  if (freed) logger.info('freed %d stuck match(es), returned %d', freed, returned);
+  return { freed: freed, returned: returned };
+}
+
+// A treasurer presses "release stuck money" in the dashboard: the same sweep, now.
+function rpcAdminReleaseStuck(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
+  rxRequireRole(ctx, nk, 'treasurer');
+  var r = rsStuck(ctx, logger, nk);
+  adAudit(nk, ctx, 'release_stuck', { note: 'freed ' + r.freed + ' · returned ' + r.returned });
+  return JSON.stringify(r);
+}
+
 function rsClock(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, board: nkruntime.Leaderboard, reset: number): void {
   if (board.id !== RS.CLOCK) return;
   try {
     rsLate(ctx, logger, nk);
   } catch (e) {
     logger.warn('late challenges: %s', String((e as any).message || e));
+  }
+  try {
+    rsStuck(ctx, logger, nk);
+  } catch (e) {
+    logger.warn('stuck matches: %s', String((e as any).message || e));
   }
   try {
     if (Number(nk.localcacheGet('rs_due', 0)) > Date.now() || nk.localcacheGet('rs_busy', 0)) return;

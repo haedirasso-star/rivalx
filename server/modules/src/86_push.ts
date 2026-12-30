@@ -122,6 +122,8 @@ function pushText(subject: string, content: { [k: string]: any }): { title: stri
       return { title: 'قبلوا تحديك', body: content.from + ' قبل ' + rxNum(content.points) + ' نقطة على ' + content.h };
     case 'coins':
       return { title: 'وصلك رصيد', body: 'وصلك ' + amount + (content.from ? ' من ' + content.from : '') };
+    case 'unjoined':
+      return { title: 'رجع مبلغ التحدي', body: 'ما دخل خصم، فرجع ' + amount + ' إلى رصيدك' };
     case 'taken':
       return { title: 'سُحب من رصيدك', body: 'سحبت الإدارة ' + amount + (content.note ? '. السبب: ' + content.note : '') };
     case 'order':

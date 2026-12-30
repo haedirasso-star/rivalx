@@ -98,32 +98,53 @@ function rsLate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.
 // restart or a wedged match can leave a challenge 'live' with the money held and nobody to finish
 // it. rpcActiveMatch frees these when a player opens the app; this frees them on the clock too, so
 // the money never stays held just because no one reopened.
-function rsStuck(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama): { freed: number; returned: number } {
-  var live = chFind(nk, "value->>'status' = 'live' AND COALESCE(value->>'matchId', '') <> ''", [], 200);
+// Challenges nobody joined are the other half: the player closed the app or the invited friend
+// never answered, and the entry stayed held for ever.
+function rsStuck(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, awayMs: number): { freed: number; returned: number } {
   var freed = 0;
   var returned = 0;
+  var live = chFind(nk, "value->>'status' = 'live' AND COALESCE(value->>'matchId', '') <> ''", [], 200);
   for (var i = 0; i < live.length; i++) {
     try {
       var stake = Number(live[i].ch.stake) || 0;
       var ch = chApply(nk, logger, live[i].ch, live[i].version);
       if (ch.status !== 'live') {
         freed++;
-        if (ch.status === 'void') returned += stake * 2;
+        returned += stake * 2;
       }
     } catch (e) {
       logger.warn('stuck match %s: %s', live[i].ch.id, String((e as any).message || e));
     }
   }
-  if (freed) logger.info('freed %d stuck match(es), returned %d', freed, returned);
+  var open = chFind(nk, "value->>'status' = 'open' AND (value->>'createdAt')::bigint < $1", [Date.now() - awayMs], 200);
+  for (var o = 0; o < open.length; o++) {
+    var c = open[o].ch;
+    try {
+      if (chAway(nk, c.id) < awayMs) continue;
+      chCancel(nk, c, open[o].version, 'server:left_waiting');
+      freed++;
+      returned += Number(c.stake) || 0;
+      if (c.stake > 0) rxNotify(nk, c.creatorId, 'unjoined', { id: c.id, amount: c.stake }, 104, null, true);
+    } catch (e) {
+      logger.warn('waiting challenge %s: %s', c.id, String((e as any).message || e));
+    }
+  }
+  if (freed) logger.info('freed %d held entr(ies), returned %d', freed, returned);
   return { freed: freed, returned: returned };
 }
 
-// A treasurer presses "release stuck money" in the dashboard: the same sweep, now.
+// The treasurer's button: the same sweep at once (a player away for a minute counts as gone), and
+// what is still held afterwards with the reason, so nobody pays back money that was simply lost.
 function rpcAdminReleaseStuck(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   rxRequireRole(ctx, nk, 'treasurer');
-  var r = rsStuck(ctx, logger, nk);
-  adAudit(nk, ctx, 'release_stuck', { note: 'freed ' + r.freed + ' · returned ' + r.returned });
-  return JSON.stringify(r);
+  var r = rsStuck(ctx, logger, nk, 60000);
+  adAudit(nk, ctx, 'release_stuck', { amount: r.returned, note: 'freed ' + r.freed + ' · returned ' + r.returned });
+  var left = chFind(nk, "value->>'status' IN ('open', 'live', 'disputed') AND (value->>'stake')::bigint > 0", [], 100);
+  return JSON.stringify({ freed: r.freed, returned: r.returned, held: left.map(function (x) { return chHeld(x.ch); }) });
+}
+
+function chHeld(c: Challenge): { [k: string]: any } {
+  return { id: c.id, game: c.game, status: c.status, stake: c.stake, held: c.status === 'open' ? c.stake : c.stake * 2, names: [c.creatorName, c.opponentName || c.inviteName || ''], at: c.acceptedAt || c.createdAt };
 }
 
 function rsClock(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, board: nkruntime.Leaderboard, reset: number): void {
@@ -134,7 +155,7 @@ function rsClock(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime
     logger.warn('late challenges: %s', String((e as any).message || e));
   }
   try {
-    rsStuck(ctx, logger, nk);
+    rsStuck(ctx, logger, nk, RX.OPEN_AWAY_MS);
   } catch (e) {
     logger.warn('stuck matches: %s', String((e as any).message || e));
   }

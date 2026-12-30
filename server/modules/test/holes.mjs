@@ -49,4 +49,23 @@ d = await http(Z, 'DELETE', '/v2/account');
 assert.strictEqual(d.status, 200, d.text);
 assert.strictEqual((await rpc(T, 'bank_status')).difference, drift);
 ok('an account with money cannot vanish, an empty one can; the bank adds up');
+// a challenge nobody joined: held while the player waits, given back once they are gone
+const D = await P('hd'); await fund(T, D, 20000);
+ch = await rpc(D, 'challenge_create', { game: 'tawla', mode: 'single', stake: 3000, invite: B.userId });
+const had = await coins(D);
+const looked = await rpc(T, 'admin_user_get', { query: D.userId });
+assert(looked.held >= 3000 && looked.recent.some((x) => x.reason === 'escrow' && x.end === 'open'), 'the dashboard shows it waits');
+for (let i = 0; i < 13; i++) { await rpc(D, 'challenge_get', { id: ch.id }); await sleep(5000); }
+let rel = await rpc(T, 'admin_release_stuck');
+assert(rel.held.some((x) => x.id === ch.id && x.held === 3000), 'somebody still waiting is left alone');
+assert.strictEqual((await rpc(C, 'challenge_list', {})).challenges.some((x) => x.id === ch.id), false);
+await sleep(62000);
+rel = await rpc(T, 'admin_release_stuck');
+assert(rel.freed >= 1 && !rel.held.some((x) => x.id === ch.id), JSON.stringify(rel).slice(0, 200));
+assert.strictEqual(await coins(D), had + 3000);
+await rpc(T, 'admin_release_stuck');
+assert.strictEqual(await coins(D), had + 3000, 'once only');
+assert.strictEqual((await rpc(T, 'admin_user_get', { query: D.userId })).recent.find((x) => x.ref === 'ch:' + ch.id && x.reason === 'escrow').end, 'cancelled');
+assert.strictEqual((await rpc(T, 'bank_status')).difference, drift);
+ok('an entry nobody joined comes back when its player is gone, once, and never while they wait');
 passed('hole checks');

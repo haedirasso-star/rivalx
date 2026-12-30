@@ -114,8 +114,21 @@ function trRecent(nk: nkruntime.Nakama, userId: string, limit: number): any[] {
       note: items[i].metadata['note'] || '',
       by: items[i].metadata['byName'] || '',
       at: items[i].createTime,
+      ref: String(items[i].metadata['ref'] || ''),
+      end: '',
     });
   }
+  // what became of each entry: a lost match leaves only its "held" line in the ledger, which looks
+  // like money that never came back
+  var reads: nkruntime.StorageReadRequest[] = [];
+  for (var r = 0; r < out.length; r++) if (out[r].reason === 'escrow' && out[r].ref.indexOf('ch:') === 0) reads.push({ collection: CH_COLLECTION, key: out[r].ref.substr(3), userId: RX.SYSTEM_USER });
+  var got = reads.length ? nk.storageRead(reads) : [];
+  var end: { [ref: string]: string } = {};
+  for (var g = 0; g < got.length; g++) {
+    var ch = got[g].value as Challenge;
+    end['ch:' + ch.id] = ch.status === 'resolved' ? (ch.winnerId === userId ? 'won' : 'lost') : ch.status;
+  }
+  for (var x = 0; x < out.length; x++) if (out[x].reason === 'escrow') out[x].end = end[out[x].ref] || '';
   return out;
 }
 

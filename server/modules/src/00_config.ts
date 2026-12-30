@@ -24,7 +24,10 @@ var RX = {
   LUDO_MAX_TIMEOUTS: 3,
   // an in-app match (dice, domino, tawla, cards) never runs this long; past it the match is wedged
   // and its held money is freed even if the match object still lingers
-  MATCH_MAX_MS: 2 * 60 * 60 * 1000,
+  MATCH_MAX_MS: 6 * 60 * 60 * 1000,
+  // a challenge nobody joined, whose player has left the waiting screen for this long, is cancelled
+  // and the entry goes back (the screen asks the server every few seconds while it is open)
+  OPEN_AWAY_MS: 10 * 60 * 1000,
 
   // External games (played outside RivalX, judged by evidence)
   REPORT_WINDOW_MS: 2 * 60 * 60 * 1000, // players have 2h after accepting to report

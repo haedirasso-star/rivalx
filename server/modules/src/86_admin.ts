@@ -179,7 +179,11 @@ function rpcAdminUserGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     if (ch.creatorId === user.userId || ch.opponentId === user.userId) mine.push(chView(ch, me.userId, true));
   }
   var banned = nk.sqlQuery("SELECT disable_time > '1970-01-02' AS b FROM users WHERE id = $1", [user.userId]);
+  var held = 0; // this player's own entries that are in play or waiting right now
+  var holding = chFind(nk, "value->>'status' IN ('open', 'live', 'disputed') AND (value->>'creatorId' = $1 OR value->>'opponentId' = $1)", [user.userId], 50);
+  for (var h = 0; h < holding.length; h++) held += Number(holding[h].ch.stake) || 0;
   return JSON.stringify({
+    held: held,
     userId: user.userId,
     username: user.username,
     email: acc.email,

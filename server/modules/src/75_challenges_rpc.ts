@@ -234,6 +234,7 @@ function rpcChallengeGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
   var req = rxParse(payload);
   var loaded = chLoad(nk, String(req.id || ''));
   var ch = chApply(nk, logger, loaded.ch, loaded.version);
+  if (ch.status === 'open' && ch.creatorId === userId) chSeen(nk, ch.id);
   return JSON.stringify(chView(ch, userId, rxIsAdmin(ctx, nk, userId)));
 }
 
@@ -376,6 +377,35 @@ function rpcChallengeQuick(ctx: nkruntime.Context, logger: nkruntime.Logger, nk:
   return JSON.stringify({ matched: false, challenge: created });
 }
 
+// Closes a challenge nobody joined and gives the entry back, together. If somebody accepts at the
+// same moment the version differs and nothing happens.
+function chCancel(nk: nkruntime.Nakama, ch: Challenge, version: string, by: string): void {
+  ch.status = 'cancelled';
+  if (by) ch.resolvedBy = by;
+  ch.resolvedAt = Date.now();
+  try {
+    rxRelease(nk, ch.creatorId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id }, [chWrite(ch, version)]);
+  } catch (e) {
+    throw rxError(ERR.ABORTED, 'challenge changed, try again');
+  }
+}
+
+// The waiting player's screen asked about this challenge: they are still there.
+function chSeen(nk: nkruntime.Nakama, id: string): void {
+  nk.localcachePut('ch_seen_' + id, Date.now(), 86400);
+}
+
+// How long the waiting player has been away. After a restart nothing is remembered, so the count
+// starts at the first look.
+function chAway(nk: nkruntime.Nakama, id: string): number {
+  var at = Number(nk.localcacheGet('ch_seen_' + id, 0)) || 0;
+  if (!at) {
+    chSeen(nk, id);
+    return 0;
+  }
+  return Date.now() - at;
+}
+
 function rpcChallengeCancel(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
   var req = rxParse(payload);
@@ -383,13 +413,7 @@ function rpcChallengeCancel(ctx: nkruntime.Context, logger: nkruntime.Logger, nk
   var ch = loaded.ch;
   if (ch.creatorId !== userId) throw rxError(ERR.PERMISSION, 'only the creator can cancel');
   if (ch.status !== 'open') throw rxError(ERR.FAILED_PRECONDITION, 'only an open challenge can be cancelled');
-  ch.status = 'cancelled';
-  ch.resolvedAt = Date.now();
-  try {
-    rxRelease(nk, userId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id }, [chWrite(ch, loaded.version)]);
-  } catch (e) {
-    throw rxError(ERR.ABORTED, 'challenge changed, try again');
-  }
+  chCancel(nk, ch, loaded.version, '');
   return JSON.stringify(chView(ch, userId, false));
 }
 

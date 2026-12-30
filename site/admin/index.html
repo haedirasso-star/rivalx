@@ -372,6 +372,7 @@ const STATUS_AR = { open: 'بانتظار خصم', live: 'جارية', disputed:
 const STATUS_CLS = { live: 'gold', disputed: 'bad', resolved: 'ok' };
 const KIND_AR = { mint: 'سكّ عملة', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', take_bank: 'سحب من لاعب إلى البنك', take_mint: 'سحب من لاعب إلى السكة', distributor_gift: 'هدية موزع', ban: 'حظر', unban: 'فك حظر', watch: 'مشاهدة مباراة', race: 'سباق خيل', limits: 'ميزانية التوقعات', roles: 'أدوار', content: 'محتوى' };
 const REASON_AR = { purchase: 'إيداع', withdraw_hold: 'طلب سحب (محجوز)', withdraw_paid: 'سحب مدفوع', withdraw_reject: 'سحب مرفوض: أعيد', withdraw_cancel: 'سحب ملغى: أعيد', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', escrow: 'حجز', prize: 'جائزة مباراة', refund_cancel: 'استرداد', refund_void: 'استرداد', refund_referee: 'استرداد حكم', refund_no_show: 'استرداد', mint: 'سكّ' };
+const END_AR = { lost: ['خسرها', 'bad'], won: ['فاز بها', 'ok'], open: ['محجوز: ينتظر خصماً', 'gold'], live: ['محجوز: مباراة جارية', 'gold'], disputed: ['محجوز: نزاع', 'gold'], void: ['رجعت', ''], cancelled: ['رجعت', ''] };
 const gameName = (id) => (S.content?.games || []).find((g) => g.id === id)?.name_ar || id;
 
 // ───────────────────────── views ─────────────────────────
@@ -446,6 +447,7 @@ async function userDrawer(id) {
     <p class="sub ltr mono" style="font-size:12px">${esc(u.userId)}</p>
     <div class="grid g2">
       <div class="card"><div class="k">الرصيد على خوادمنا</div><div class="v">${fmt(u.coins)}<small>${esc(S.cur)}</small></div>
+        <div style="margin-top:4px">محجوز الآن: <b class="ltr">${fmt(u.held || 0)}</b></div>
         <div style="margin-top:8px">${u.verified ? `<span class="badge ok">✓ مطابق لسجل ${u.ledgerEntries} حركة</span>` : `<span class="badge bad">✗ لا يطابق السجل (${fmt(u.ledgerSum)})</span>`}</div></div>
       <div class="card"><div class="k">الحساب</div>
         <div class="ltr" style="margin-top:6px">${esc(u.email)}</div>
@@ -473,7 +475,8 @@ async function userDrawer(id) {
         <button class="btn" id="tkgo" ${u.coins > 0 ? '' : 'disabled'}>سحب</button></div>` : ''}
     ${canBan ? `<h2>الحظر</h2><div class="card row"><input id="bn" style="flex:1" placeholder="السبب"><button class="btn ${u.banned ? 'sec' : ''}" id="bbtn">${u.banned ? 'فك الحظر' : 'حظر الحساب'}</button></div>` : ''}
     <h2>آخر الحركات</h2>
-    ${u.recent.length ? `<table><tbody>${u.recent.map((r) => `<tr><td>${esc(REASON_AR[r.reason] || r.reason)}<div class="muted" style="font-size:12px">${esc(r.note || '')}${r.by ? ' · ' + esc(r.by) : ''}</div></td><td class="num">${coin(r.amount, true)}<div class="muted mono" style="font-size:11px">${when(r.at)}</div></td></tr>`).join('')}</tbody></table>` : '<div class="card empty">لا حركات</div>'}
+    <p class="muted" style="font-size:13px;margin-top:0">كل دخول لمباراة يُكتب «حجز». إذا كان بجانبه «خسرها» فالمبلغ ذهب للفائز وليس عالقاً.</p>
+    ${u.recent.length ? `<table><tbody>${u.recent.map((r) => `<tr><td>${esc(REASON_AR[r.reason] || r.reason)} ${END_AR[r.end] ? `<span class="badge ${END_AR[r.end][1]}">${END_AR[r.end][0]}</span>` : ''}<div class="muted" style="font-size:12px">${esc(r.note || '')}${r.by ? ' · ' + esc(r.by) : ''}</div></td><td class="num">${coin(r.amount, true)}<div class="muted mono" style="font-size:11px">${when(r.at)}</div></td></tr>`).join('')}</tbody></table>` : '<div class="card empty">لا حركات</div>'}
     <h2>التحديات</h2>
     ${challengeTable(u.challenges)}`);
   if (canMoney) {
@@ -704,7 +707,7 @@ RENDER.bank = async () => {
     <div class="card"><p class="muted" style="margin-top:0">افتح حسابه أولاً لترى رصيده، ثم اسحب إلى البنك أو إلى السكة.</p>
       <div class="row" style="flex-wrap:nowrap"><input id="tkq" style="flex:1;min-width:0" placeholder="اسم اللاعب أو رقم محفظته أو بريده"><button class="btn" id="tkopen">افتح الحساب</button></div></div>` : ''}
     ${has('treasurer') ? `<h2>الأموال العالقة في المباريات</h2>
-    <div class="card"><p class="muted" style="margin-top:0">إذا بقيت أموال محجوزة في مباراة توقفت ولم تُحسم (مثلاً بعد إعادة تشغيل الخادم)، يرجّعها هذا الزر لأصحابها فوراً. يعمل الخادم على نفس التنظيف تلقائياً كل دقيقتين.</p>
+    <div class="card"><p class="muted" style="margin-top:0">يرجّع فوراً أموال المباريات التي توقفت، والتحديات التي لم يدخلها خصم وصاحبها ترك شاشة الانتظار. الخادم يفعل ذلك وحده أيضاً: التحدي المتروك يرجع بعد 10 دقائق.</p>
       <button class="btn sec" id="rstk">تحرير الأموال العالقة الآن</button><div id="rstkres" style="margin-top:10px"></div></div>` : ''}
     <h2>فحص النزاهة</h2>
     <div class="card"><p class="muted" style="margin-top:0">يفحص ثلاثة أشياء: معادلة البنك، ورصيد كل حساب مقابل سجل حركاته، وسلسلة سجل العمليات (كل عملية مختومة ببصمة العملية التي قبلها، فأي تعديل أو حذف ولو مباشرة في قاعدة البيانات يكسر السلسلة).</p>
@@ -725,6 +728,11 @@ RENDER.bank = async () => {
       $('#rstkres').innerHTML = r.freed
         ? `<span class="badge ok">✓ حُرّرت ${fmt(r.freed)} مباراة، أُعيد ${fmt(r.returned)} ${esc(S.cur)}</span>`
         : '<span class="badge ok">✓ لا توجد أموال عالقة</span>';
+      const left = r.held || [];
+      $('#rstkres').innerHTML += left.length
+        ? `<p class="muted" style="margin-bottom:6px">محجوز الآن بشكل طبيعي: ${fmt(left.reduce((n, x) => n + x.held, 0))} ${esc(S.cur)}</p><div class="tbl"><table><tbody>${left.map((x) => `<tr class="click" data-ch="${esc(x.id)}"><td>${esc(gameName(x.game))}<div class="muted ltr" style="font-size:12px">${esc(x.names.filter(Boolean).join(' vs '))}</div></td><td style="white-space:nowrap">${STATUS_AR[x.status] || x.status}</td><td class="num">${fmt(x.held)}<div class="muted mono" style="font-size:11px">${when(x.at)}</div></td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="muted" style="margin-bottom:0">لا يوجد أي مبلغ محجوز في المباريات.</p>';
+      $('#rstkres').onclick = (e) => { const tr = e.target.closest('tr[data-ch]'); if (tr) challengeDrawer(tr.dataset.ch); };
     } catch (e) { $('#rstkres').innerHTML = ''; toast(e.message, true); }
     $('#rstk').disabled = false;
   };
@@ -1847,7 +1855,7 @@ const DEMO = (() => {
       return { bank: recount(), users: { total: users.length, today: 2, banned: users.filter((u) => u.banned).length }, challenges: c, liveMatches: 0, recent: audit.slice(0, 10) };
     },
     bank_status: () => recount(),
-    admin_release_stuck: () => ({ freed: 0, returned: 0 }),
+    admin_release_stuck: () => ({ freed: 1, returned: 5000, held: [{ id: challenges[0].id, game: 'tawla', status: 'live', held: 10000, names: ['haider_77', 'zahraa.k'], at: Date.now() - 300000 }] }),
     bank_integrity: () => ({ ok: true, bank: recount(), accountsChecked: users.length + team.length + 1, badWallets: [], chain: { entries: audit.length, legacy: 0, intact: true, broken: null }, ms: 38 }),
     bank_mint: (b) => { bank.supply += b.amount; log({ kind: 'mint', amount: b.amount, note: b.note }); return {}; },
     admin_user_search: (b) => { const q = (b.query || '').toLowerCase(); return { users: users.filter((u) => !q || u.username.includes(q) || u.email.includes(q) || u.userId.includes(q)), counts: { real: users.length, guest: 0, test: 0 } }; },
@@ -1855,7 +1863,7 @@ const DEMO = (() => {
       const u = find(b.query) || fail('no account');
       const mine = challenges.filter((c) => c.creator.userId === u.userId || (c.opponent && c.opponent.userId === u.userId));
       return Object.assign({}, u, { walletId: walletOf(u), roles: [], verified: true, ledgerEntries: 4 + (u.coins % 7), ledgerSum: u.coins, challenges: mine,
-        recent: [{ reason: 'gift', note: 'هدية بث مباشر', by: 'streamer_abbas', amount: 300, at: now - 40 * H }, { reason: 'escrow', amount: -100, at: now - 20 * H }, { reason: 'prize', amount: 180, at: now - 19 * H }] });
+        recent: [{ reason: 'gift', note: 'هدية بث مباشر', by: 'streamer_abbas', amount: 300, at: now - 40 * H }, { reason: 'escrow', end: 'lost', amount: -100, at: now - 20 * H }, { reason: 'prize', amount: 180, at: now - 19 * H }] });
     },
     treasury_grant: (b) => {
       const u = find(b.userId) || team.find((m) => m.userId === b.userId); if (b.amount < 0 && u.coins + b.amount < 0) fail('does not have that many');

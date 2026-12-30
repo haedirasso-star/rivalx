@@ -22,7 +22,10 @@ var RX = {
     LUDO_MAX_TIMEOUTS: 3,
     // an in-app match (dice, domino, tawla, cards) never runs this long; past it the match is wedged
     // and its held money is freed even if the match object still lingers
-    MATCH_MAX_MS: 2 * 60 * 60 * 1000,
+    MATCH_MAX_MS: 6 * 60 * 60 * 1000,
+    // a challenge nobody joined, whose player has left the waiting screen for this long, is cancelled
+    // and the entry goes back (the screen asks the server every few seconds while it is open)
+    OPEN_AWAY_MS: 10 * 60 * 1000,
     // External games (played outside RivalX, judged by evidence)
     REPORT_WINDOW_MS: 2 * 60 * 60 * 1000, // players have 2h after accepting to report
     VOID_AFTER_MS: 24 * 60 * 60 * 1000, // no reports at all for 24h after the window: refund both
@@ -4420,6 +4423,8 @@ function rpcChallengeGet(ctx, logger, nk, payload) {
     var req = rxParse(payload);
     var loaded = chLoad(nk, String(req.id || ''));
     var ch = chApply(nk, logger, loaded.ch, loaded.version);
+    if (ch.status === 'open' && ch.creatorId === userId)
+        chSeen(nk, ch.id);
     return JSON.stringify(chView(ch, userId, rxIsAdmin(ctx, nk, userId)));
 }
 function rpcChallengeAccept(ctx, logger, nk, payload) {
@@ -4581,6 +4586,34 @@ function rpcChallengeQuick(ctx, logger, nk, payload) {
     var created = JSON.parse(rpcChallengeCreate(ctx, logger, nk, JSON.stringify({ game: game, mode: mode, stake: stake })));
     return JSON.stringify({ matched: false, challenge: created });
 }
+// Closes a challenge nobody joined and gives the entry back, together. If somebody accepts at the
+// same moment the version differs and nothing happens.
+function chCancel(nk, ch, version, by) {
+    ch.status = 'cancelled';
+    if (by)
+        ch.resolvedBy = by;
+    ch.resolvedAt = Date.now();
+    try {
+        rxRelease(nk, ch.creatorId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id }, [chWrite(ch, version)]);
+    }
+    catch (e) {
+        throw rxError(ERR.ABORTED, 'challenge changed, try again');
+    }
+}
+// The waiting player's screen asked about this challenge: they are still there.
+function chSeen(nk, id) {
+    nk.localcachePut('ch_seen_' + id, Date.now(), 86400);
+}
+// How long the waiting player has been away. After a restart nothing is remembered, so the count
+// starts at the first look.
+function chAway(nk, id) {
+    var at = Number(nk.localcacheGet('ch_seen_' + id, 0)) || 0;
+    if (!at) {
+        chSeen(nk, id);
+        return 0;
+    }
+    return Date.now() - at;
+}
 function rpcChallengeCancel(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
     var req = rxParse(payload);
@@ -4590,14 +4623,7 @@ function rpcChallengeCancel(ctx, logger, nk, payload) {
         throw rxError(ERR.PERMISSION, 'only the creator can cancel');
     if (ch.status !== 'open')
         throw rxError(ERR.FAILED_PRECONDITION, 'only an open challenge can be cancelled');
-    ch.status = 'cancelled';
-    ch.resolvedAt = Date.now();
-    try {
-        rxRelease(nk, userId, ch.stake, { reason: 'refund_cancel', ref: 'ch:' + ch.id }, [chWrite(ch, loaded.version)]);
-    }
-    catch (e) {
-        throw rxError(ERR.ABORTED, 'challenge changed, try again');
-    }
+    chCancel(nk, ch, loaded.version, '');
     return JSON.stringify(chView(ch, userId, false));
 }
 function rpcChallengeReport(ctx, logger, nk, payload) {
@@ -6039,8 +6065,25 @@ function trRecent(nk, userId, limit) {
             note: items[i].metadata['note'] || '',
             by: items[i].metadata['byName'] || '',
             at: items[i].createTime,
+            ref: String(items[i].metadata['ref'] || ''),
+            end: '',
         });
     }
+    // what became of each entry: a lost match leaves only its "held" line in the ledger, which looks
+    // like money that never came back
+    var reads = [];
+    for (var r = 0; r < out.length; r++)
+        if (out[r].reason === 'escrow' && out[r].ref.indexOf('ch:') === 0)
+            reads.push({ collection: CH_COLLECTION, key: out[r].ref.substr(3), userId: RX.SYSTEM_USER });
+    var got = reads.length ? nk.storageRead(reads) : [];
+    var end = {};
+    for (var g = 0; g < got.length; g++) {
+        var ch = got[g].value;
+        end['ch:' + ch.id] = ch.status === 'resolved' ? (ch.winnerId === userId ? 'won' : 'lost') : ch.status;
+    }
+    for (var x = 0; x < out.length; x++)
+        if (out[x].reason === 'escrow')
+            out[x].end = end[out[x].ref] || '';
     return out;
 }
 function rpcTreasuryLookup(ctx, logger, nk, payload) {
@@ -6399,7 +6442,12 @@ function rpcAdminUserGet(ctx, logger, nk, payload) {
             mine.push(chView(ch, me.userId, true));
     }
     var banned = nk.sqlQuery("SELECT disable_time > '1970-01-02' AS b FROM users WHERE id = $1", [user.userId]);
+    var held = 0; // this player's own entries that are in play or waiting right now
+    var holding = chFind(nk, "value->>'status' IN ('open', 'live', 'disputed') AND (value->>'creatorId' = $1 OR value->>'opponentId' = $1)", [user.userId], 50);
+    for (var h = 0; h < holding.length; h++)
+        held += Number(holding[h].ch.stake) || 0;
     return JSON.stringify({
+        held: held,
         userId: user.userId,
         username: user.username,
         email: acc.email,
@@ -6663,6 +6711,8 @@ function pushText(subject, content) {
             return { title: 'قبلوا تحديك', body: content.from + ' قبل ' + rxNum(content.points) + ' نقطة على ' + content.h };
         case 'coins':
             return { title: 'وصلك رصيد', body: 'وصلك ' + amount + (content.from ? ' من ' + content.from : '') };
+        case 'unjoined':
+            return { title: 'رجع مبلغ التحدي', body: 'ما دخل خصم، فرجع ' + amount + ' إلى رصيدك' };
         case 'taken':
             return { title: 'سُحب من رصيدك', body: 'سحبت الإدارة ' + amount + (content.note ? '. السبب: ' + content.note : '') };
         case 'order':
@@ -10973,34 +11023,56 @@ function rsLate(ctx, logger, nk) {
 // restart or a wedged match can leave a challenge 'live' with the money held and nobody to finish
 // it. rpcActiveMatch frees these when a player opens the app; this frees them on the clock too, so
 // the money never stays held just because no one reopened.
-function rsStuck(ctx, logger, nk) {
-    var live = chFind(nk, "value->>'status' = 'live' AND COALESCE(value->>'matchId', '') <> ''", [], 200);
+// Challenges nobody joined are the other half: the player closed the app or the invited friend
+// never answered, and the entry stayed held for ever.
+function rsStuck(ctx, logger, nk, awayMs) {
     var freed = 0;
     var returned = 0;
+    var live = chFind(nk, "value->>'status' = 'live' AND COALESCE(value->>'matchId', '') <> ''", [], 200);
     for (var i = 0; i < live.length; i++) {
         try {
             var stake = Number(live[i].ch.stake) || 0;
             var ch = chApply(nk, logger, live[i].ch, live[i].version);
             if (ch.status !== 'live') {
                 freed++;
-                if (ch.status === 'void')
-                    returned += stake * 2;
+                returned += stake * 2;
             }
         }
         catch (e) {
             logger.warn('stuck match %s: %s', live[i].ch.id, String(e.message || e));
         }
     }
+    var open = chFind(nk, "value->>'status' = 'open' AND (value->>'createdAt')::bigint < $1", [Date.now() - awayMs], 200);
+    for (var o = 0; o < open.length; o++) {
+        var c = open[o].ch;
+        try {
+            if (chAway(nk, c.id) < awayMs)
+                continue;
+            chCancel(nk, c, open[o].version, 'server:left_waiting');
+            freed++;
+            returned += Number(c.stake) || 0;
+            if (c.stake > 0)
+                rxNotify(nk, c.creatorId, 'unjoined', { id: c.id, amount: c.stake }, 104, null, true);
+        }
+        catch (e) {
+            logger.warn('waiting challenge %s: %s', c.id, String(e.message || e));
+        }
+    }
     if (freed)
-        logger.info('freed %d stuck match(es), returned %d', freed, returned);
+        logger.info('freed %d held entr(ies), returned %d', freed, returned);
     return { freed: freed, returned: returned };
 }
-// A treasurer presses "release stuck money" in the dashboard: the same sweep, now.
+// The treasurer's button: the same sweep at once (a player away for a minute counts as gone), and
+// what is still held afterwards with the reason, so nobody pays back money that was simply lost.
 function rpcAdminReleaseStuck(ctx, logger, nk, payload) {
     rxRequireRole(ctx, nk, 'treasurer');
-    var r = rsStuck(ctx, logger, nk);
-    adAudit(nk, ctx, 'release_stuck', { note: 'freed ' + r.freed + ' · returned ' + r.returned });
-    return JSON.stringify(r);
+    var r = rsStuck(ctx, logger, nk, 60000);
+    adAudit(nk, ctx, 'release_stuck', { amount: r.returned, note: 'freed ' + r.freed + ' · returned ' + r.returned });
+    var left = chFind(nk, "value->>'status' IN ('open', 'live', 'disputed') AND (value->>'stake')::bigint > 0", [], 100);
+    return JSON.stringify({ freed: r.freed, returned: r.returned, held: left.map(function (x) { return chHeld(x.ch); }) });
+}
+function chHeld(c) {
+    return { id: c.id, game: c.game, status: c.status, stake: c.stake, held: c.status === 'open' ? c.stake : c.stake * 2, names: [c.creatorName, c.opponentName || c.inviteName || ''], at: c.acceptedAt || c.createdAt };
 }
 function rsClock(ctx, logger, nk, board, reset) {
     if (board.id !== RS.CLOCK)
@@ -11012,7 +11084,7 @@ function rsClock(ctx, logger, nk, board, reset) {
         logger.warn('late challenges: %s', String(e.message || e));
     }
     try {
-        rsStuck(ctx, logger, nk);
+        rsStuck(ctx, logger, nk, RX.OPEN_AWAY_MS);
     }
     catch (e) {
         logger.warn('stuck matches: %s', String(e.message || e));

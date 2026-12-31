@@ -171,7 +171,7 @@ class _Side extends StatelessWidget {
           const SizedBox(height: 4),
           Opacity(opacity: winner ? 1 : .6, child: Avatar(name: name, avatar: avatar, size: 60, ring: winner ? RxDark.gold : null)),
           const SizedBox(height: 5),
-          Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr, style: RxTextDark.body(14, color: winner ? RxDark.bone : RxDark.muted, weight: FontWeight.w800)),
+          Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(14, color: winner ? RxDark.bone : RxDark.muted, weight: FontWeight.w800)),
           if (score != null) Text('$score', style: RxTextDark.score(24, color: winner ? RxDark.gold : RxDark.bone)),
         ]),
       );

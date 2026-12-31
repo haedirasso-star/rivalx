@@ -261,7 +261,7 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
 
               final board = v == null
                   ? Center(child: _Waiting(text: c.error == 'connection' ? s.t('dom_reconnecting') : s.t('dom_waiting')))
-                  : _Board(view: v, selected: _dragging ?? _selected, dragging: _dragging != null, onSide: _playSide, onDrop: _drop, onDraw: c.draw);
+                  : _Board(view: v, selected: _dragging ?? _selected, dragging: _dragging != null, onSide: _playSide, onDrop: _drop);
               final hand = v == null
                   ? const SizedBox.shrink()
                   : _Hand(
@@ -574,13 +574,12 @@ class _BackFan extends StatelessWidget {
 
 /// The line of tiles, the drop targets and the boneyard.
 class _Board extends StatelessWidget {
-  const _Board({required this.view, required this.selected, required this.dragging, required this.onSide, required this.onDrop, required this.onDraw});
+  const _Board({required this.view, required this.selected, required this.dragging, required this.onSide, required this.onDrop});
   final DominoView view;
   final Tile? selected;
   final bool dragging;
   final void Function(String side) onSide;
   final void Function(Tile tile, String side) onDrop;
-  final VoidCallback onDraw;
 
   @override
   Widget build(BuildContext context) {
@@ -654,23 +653,6 @@ class _Board extends StatelessWidget {
                 builder: (_, cand, __) => RepaintBoundary(child: _DropTarget(onTap: () => onSide(side), label: side == 'L' ? view.ends[0] : view.ends[1], hot: cand.isNotEmpty)),
               ),
             ),
-        if (view.myTurn && view.canDraw)
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 8,
-            child: Center(
-              child: GestureDetector(
-                onTap: onDraw,
-                child: RepaintBoundary(child: _DrawPrompt(text: context.s.t('dom_must_draw'))),
-              ),
-            ),
-          ),
-        PositionedDirectional(
-          start: 14,
-          bottom: 10,
-          child: RepaintBoundary(child: _Boneyard(count: view.boneyard, active: view.myTurn && view.canDraw, onTap: onDraw)),
-        ),
       ]);
     });
   }
@@ -841,18 +823,15 @@ class _Hand extends StatelessWidget {
         if (view.myTurn && view.canDraw)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: GestureDetector(
-              onTap: onDraw,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                decoration: BoxDecoration(color: RxDark.flare, borderRadius: BorderRadius.circular(20)),
-                child: Text(s.t('dom_draw'), style: RxTextDark.body(13, color: RxDark.ink, weight: FontWeight.w800)),
-              ),
-            ),
+            child: GestureDetector(onTap: onDraw, child: RepaintBoundary(child: FittedBox(fit: BoxFit.scaleDown, child: _DrawPrompt(text: s.t('dom_must_draw'))))),
           ),
         SizedBox(
           height: 96,
-          child: LayoutBuilder(builder: (context, box) {
+          child: Row(children: [
+            // the tiles left to draw stand beside the hand, never over the line
+            _Boneyard(count: view.boneyard, active: view.myTurn && view.canDraw, onTap: onDraw),
+            const SizedBox(width: 10),
+            Expanded(child: Center(child: LayoutBuilder(builder: (context, box) {
             final n = view.hand.length;
             final tileW = math.min(46.0, (box.maxWidth - 8) / math.max(n, 7) - 6);
             return SingleChildScrollView(
@@ -880,7 +859,8 @@ class _Hand extends StatelessWidget {
                   ),
               ]),
             );
-          }),
+          }))),
+          ]),
         ),
       ]),
     );

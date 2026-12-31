@@ -896,8 +896,9 @@ void main() {
     final c = LocalTawla(level: 1, target: 1, myName: 'Haedir', myAvatar: '');
     await t.runAsync(TawlaArt.load);
     await t.pumpWidget(host(TawlaTableScreen(controller: c)));
-    await t.runAsync(() => precacheImage(TawlaArt.board, t.element(find.byType(TawlaTableScreen))));
     await run(t, 600);
+    await t.runAsync(() => Future.delayed(const Duration(milliseconds: 1500))); // the board's picture comes in
+    await run(t, 300);
     await shoot(t, 'tawla_start');
     await smooth(t, 'tawla_wait');
     // play a few turns: I roll and play the first legal moves, the computer answers

@@ -16,6 +16,9 @@ const _hl = Color(0xFF55E06E); // movable checkers and where they can go
 class TawlaArt {
   TawlaArt._();
   static const board = AssetImage('assets/tawla/board.jpg');
+
+  /// The board at the very pixels it covers, so drawing it is a plain copy.
+  static ImageProvider boardAt(BuildContext context, double width) => ResizeImage(board, width: (width * MediaQuery.devicePixelRatioOf(context)).round().clamp(600, 2106));
   static ui.Image? ivory, ebony;
   static final ready = ValueNotifier(false);
   static bool _asked = false;
@@ -311,17 +314,18 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
             RepaintBoundary(
               child: DecoratedBox(
                 decoration: BoxDecoration(
+                  color: const Color(0xFF8A4E22), // wood, until the picture is there
                   borderRadius: BorderRadius.circular(size.width * _corner),
                   boxShadow: [BoxShadow(color: const Color(0xCC000000), blurRadius: g.col * 0.6, offset: Offset(g.col * 0.08, g.col * 0.22))],
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(size.width * _corner),
                   child: Image(
-                    image: TawlaArt.board,
+                    image: TawlaArt.boardAt(context, size.width),
                     width: size.width,
                     height: size.height,
                     fit: BoxFit.fill,
-                    filterQuality: FilterQuality.medium,
+                    filterQuality: FilterQuality.low,
                     gaplessPlayback: true,
                     errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFFB87333)),
                   ),

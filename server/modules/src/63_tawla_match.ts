@@ -2,7 +2,7 @@
 // checks every move, runs the turn clock and handles disconnects, then settles the challenge.
 
 var TWL = {
-  TICK_RATE: 5,
+  TICK_RATE: 10, // a move is answered within a tenth of a second
   JOIN_TIMEOUT_MS: 90000,
   TURN_MS: 30000,
   MOVE_GRACE_MS: 12000,

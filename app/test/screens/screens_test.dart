@@ -48,6 +48,7 @@ import 'package:rivalx/screens/buy_screen.dart';
 import 'package:rivalx/screens/verify_screen.dart';
 import 'package:rivalx/widgets/guest_gate.dart';
 import 'package:rivalx/widgets/nav_bar.dart' show NavTo;
+import 'package:rivalx/tawla/board.dart' show TawlaArt;
 import 'package:rivalx/tawla/controller.dart';
 import 'package:rivalx/tawla/table_screen.dart';
 
@@ -893,7 +894,9 @@ void main() {
     t.view.physicalSize = const Size(2532, 1170);
     t.view.devicePixelRatio = 3;
     final c = LocalTawla(level: 1, target: 1, myName: 'Haedir', myAvatar: '');
+    await t.runAsync(TawlaArt.load);
     await t.pumpWidget(host(TawlaTableScreen(controller: c)));
+    await t.runAsync(() => precacheImage(TawlaArt.board, t.element(find.byType(TawlaTableScreen))));
     await run(t, 600);
     await shoot(t, 'tawla_start');
     await smooth(t, 'tawla_wait');

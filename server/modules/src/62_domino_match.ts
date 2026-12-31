@@ -3,7 +3,7 @@
 // (the UT was already locked in escrow when the challenge was accepted).
 
 var DOM = {
-  TICK_RATE: 5,
+  TICK_RATE: 10, // a move is answered within a tenth of a second
   JOIN_TIMEOUT_MS: 90000,
   TURN_MS: 20000,
   MAX_TIMEOUTS: 3,

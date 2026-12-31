@@ -76,6 +76,28 @@ class TawlaView {
   bool get myTurn => !spectator && turn == seat && (phase == 'roll' || phase == 'move' || phase == 'confirm');
   int get other => 1 - seat;
 
+  /// The same table after a move of mine the server has not confirmed yet: null when it is not mine
+  /// to make, or when it could end the game (that is the server's to say).
+  TawlaView? after(int from, int to) {
+    if (!myTurn || phase != 'move' || off[0] >= 14) return null;
+    final e = TawlaEngine.of(this);
+    return e.move(0, from, to).isEmpty ? _mineFrom(e.view(0)) : null;
+  }
+
+  /// The same table once I have said I am done.
+  TawlaView? passed() {
+    if (!myTurn || phase != 'confirm') return null;
+    final e = TawlaEngine.of(this);
+    return e.done(0).isEmpty ? _mineFrom(e.view(0)) : null;
+  }
+
+  // the engine thought of me as seat 0
+  TawlaView _mineFrom(TawlaView v) => TawlaView(
+        seat: seat, mine: v.mine, theirs: v.theirs, bar: v.bar, off: v.off, turn: v.turn == 0 ? seat : other, phase: v.phase, dice: v.dice, rolled: v.rolled, scores: scores, target: target,
+        gameNo: gameNo, roundWinner: roundWinner, roundPoints: roundPoints, winner: winner, pips: v.pips, legal: v.legal, moveNo: v.moveNo, watchers: watchers, canUndo: v.canUndo,
+        last: v.last == null || v.last!.kind != 'move' ? last : TwLast(seat, 'move', v.last!.from, v.last!.to, v.last!.hit, v.last!.dice),
+      );
+
   static List<int> _ints(dynamic l, [List<int> d = const []]) => l is List ? [for (final e in l) (e as num).toInt()] : List.of(d);
 
   static TawlaView fromJson(Map<String, dynamic> j) {
@@ -151,6 +173,21 @@ class TawlaEngine {
     phase = 'roll';
     dice = [];
     rolled = [];
+  }
+
+  /// The table a view shows, with its viewer as seat 0.
+  factory TawlaEngine.of(TawlaView v) {
+    final e = TawlaEngine._raw(v.target, Random(0));
+    e.board = [for (var i = 0; i < 26; i++) i >= 1 && i <= 24 ? v.mine[i] - v.theirs[i] : 0];
+    e.bar = List.of(v.bar);
+    e.off = List.of(v.off);
+    e.turn = v.turn == v.seat ? 0 : 1;
+    e.phase = v.phase;
+    e.dice = List.of(v.dice);
+    e.rolled = List.of(v.rolled);
+    e.moves = v.moveNo;
+    e._turnMoves = v.canUndo ? 1 : 0;
+    return e;
   }
 
   static int abs(int p, int r) => p == 0 ? r : 25 - r;

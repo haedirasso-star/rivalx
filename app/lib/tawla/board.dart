@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -8,6 +11,44 @@ import '../widgets/dice3d.dart';
 import 'engine.dart';
 
 const _hl = Color(0xFF55E06E); // movable checkers and where they can go
+
+/// The set, modelled in 3D (tool/render_tawla.py): the open case and the two kinds of checkers.
+class TawlaArt {
+  TawlaArt._();
+  static const board = AssetImage('assets/tawla/board.jpg');
+  static ui.Image? ivory, ebony;
+  static final ready = ValueNotifier(false);
+  static bool _asked = false;
+
+  static Future<ui.Image> _one(String file) {
+    final got = Completer<ui.Image>();
+    final stream = AssetImage('assets/tawla/$file').resolve(ImageConfiguration.empty);
+    late final ImageStreamListener l;
+    l = ImageStreamListener((i, _) {
+      if (!got.isCompleted) got.complete(i.image.clone());
+      i.dispose();
+      stream.removeListener(l);
+    }, onError: (Object e, StackTrace? t) {
+      if (!got.isCompleted) got.completeError(e, t);
+      stream.removeListener(l);
+    });
+    stream.addListener(l);
+    return got.future;
+  }
+
+  static Future<void> load() async {
+    if (_asked) return;
+    _asked = true;
+    try {
+      final two = await Future.wait([_one('ivory.png'), _one('ebony.png')]);
+      ivory = two[0];
+      ebony = two[1];
+      ready.value = true;
+    } catch (_) {
+      _asked = false; // the painted checkers stand in; asked again at the next table
+    }
+  }
+}
 
 /// Where everything sits on the board, from the player's side (landscape): a velvet tray at
 /// each end, home (1-6) bottom right, 7-12 bottom left, 13-18 top left, 19-24 top right,
@@ -77,6 +118,30 @@ class TwGeom {
     return -1;
   }
 
+  /// The one of [these] a finger at [o] means: its own column, else the nearest within a finger's width.
+  int? near(Offset o, Set<int> these, {double reach = 0.85}) {
+    final at = hit(o);
+    if (these.contains(at)) return at;
+    int? best;
+    var gap = col * reach;
+    for (final p in these) {
+      final double d;
+      if (p <= 0) {
+        d = (trayRX - o.dx).clamp(0, double.infinity);
+      } else if (p == 25) {
+        d = (o.dx - (barX + barW / 2)).abs() - barW / 2;
+      } else {
+        if (isTop(p) != (o.dy < midY) && (o.dy - midY).abs() > col * 0.6) continue;
+        d = (o.dx - (colX(p) + col / 2)).abs() - col / 2;
+      }
+      if (d < gap) {
+        gap = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
   Offset slot(int p, bool mine, int count) {
     if (p == 25) return barAt(mine, count);
     if (p <= 0) {
@@ -106,8 +171,9 @@ class TawlaBoard extends StatefulWidget {
 
 class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
   int? _from;
-  Offset? _drag;
-  late final AnimationController _slide = AnimationController(vsync: this, duration: const Duration(milliseconds: 360));
+  final _drag = ValueNotifier<Offset?>(null); // the finger; only the pieces are redrawn as it moves
+  (int, int, Offset)? _dropped;
+  late final AnimationController _slide = AnimationController(vsync: this, duration: const Duration(milliseconds: 230));
   late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
   _Flight? _flight;
   int _lastMoveNo = -1;
@@ -123,6 +189,12 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
     super.initState();
     _lastMoveNo = widget.view.moveNo;
     _syncPulse();
+    TawlaArt.ready.addListener(_artIn);
+    TawlaArt.load();
+  }
+
+  void _artIn() {
+    if (mounted) setState(() {});
   }
 
   /// The pieces that can move glow while it is my move; otherwise nothing is redrawn at all.
@@ -143,7 +215,12 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
       if (l != null && l.kind == 'roll' && l.seat != v.seat) _trail.clear();
       if (l != null && l.kind == 'move' && l.seat == v.seat) _trail.clear();
       if (l != null && l.kind == 'move') {
-        _flight = _Flight(l.from, l.to, l.seat == v.seat, l.hit);
+        // a checker let go over its place only settles; one that was tapped, or the rival's, travels
+        final d = _dropped, mine = l.seat == v.seat;
+        final held = mine && d != null && d.$1 == l.from && d.$2 == l.to;
+        _dropped = null;
+        _flight = _Flight(l.from, l.to, mine, l.hit, start: held ? d.$3 : null);
+        _slide.duration = Duration(milliseconds: held ? 90 : (mine ? 230 : 320));
         _slide.forward(from: 0);
         widget.onSound(l.to <= 0 ? 'tw_off' : (l.hit ? 'tw_hit' : 'tw_move'));
         if (l.hit) HapticFeedback.mediumImpact();
@@ -159,6 +236,8 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    TawlaArt.ready.removeListener(_artIn);
+    _drag.dispose();
     _slide.dispose();
     _pulse.dispose();
     super.dispose();
@@ -170,13 +249,16 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
 
   void _tap(Offset o, TwGeom g) {
     if (!_canMove) return;
-    final p = g.hit(o);
-    if (_from != null && _targetsFrom(_from!).contains(p)) {
-      widget.onMove(_from!, p);
-      setState(() => _from = null);
-      return;
+    if (_from != null) {
+      final to = g.near(o, _targetsFrom(_from!));
+      if (to != null) {
+        widget.onMove(_from!, to);
+        setState(() => _from = null);
+        return;
+      }
     }
-    if (_sources.contains(p)) {
+    final p = g.near(o, _sources, reach: 0.45);
+    if (p != null) {
       HapticFeedback.selectionClick();
       final targets = _targetsFrom(p);
       if (targets.length == 1) {
@@ -200,36 +282,55 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) => _tap(d.localPosition, g),
+          dragStartBehavior: DragStartBehavior.down, // from where the finger landed, not where the drag was noticed
           onPanStart: (d) {
             if (!_canMove) return;
-            final p = g.hit(d.localPosition);
-            if (_sources.contains(p)) {
-              HapticFeedback.selectionClick();
-              setState(() {
-                _from = p;
-                _drag = d.localPosition;
-              });
-            }
+            final p = g.near(d.localPosition, _sources, reach: 0.45);
+            if (p == null) return;
+            HapticFeedback.selectionClick();
+            _drag.value = d.localPosition;
+            setState(() => _from = p);
           },
           onPanUpdate: (d) {
-            if (_drag != null) setState(() => _drag = d.localPosition);
+            if (_drag.value != null) _drag.value = d.localPosition;
           },
+          onPanCancel: () => _drag.value = null,
           onPanEnd: (_) {
             final f = _from;
-            final at = _drag;
-            setState(() => _drag = null);
+            final at = _drag.value;
+            _drag.value = null;
             if (f == null || at == null) return;
-            final p = g.hit(at);
-            if (_targetsFrom(f).contains(p)) {
-              widget.onMove(f, p);
+            final to = g.near(at, _targetsFrom(f), reach: 1.1);
+            if (to != null) {
+              _dropped = (f, to, at - Offset(0, g.checker * _lift));
+              widget.onMove(f, to);
               setState(() => _from = null);
             }
           },
           child: Stack(children: [
-            RepaintBoundary(child: SizedBox.fromSize(size: size, child: BakedPaint(id: 'tawla_board', painter: _StaticBoard(g), sharp: 2.5))),
+            RepaintBoundary(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(size.width * _corner),
+                  boxShadow: [BoxShadow(color: const Color(0xCC000000), blurRadius: g.col * 0.6, offset: Offset(g.col * 0.08, g.col * 0.22))],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(size.width * _corner),
+                  child: Image(
+                    image: TawlaArt.board,
+                    width: size.width,
+                    height: size.height,
+                    fit: BoxFit.fill,
+                    filterQuality: FilterQuality.medium,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFFB87333)),
+                  ),
+                ),
+              ),
+            ),
             RepaintBoundary(
               child: AnimatedBuilder(
-              animation: Listenable.merge([_slide, _pulse]),
+              animation: Listenable.merge([_slide, _pulse, _drag]),
               builder: (_, __) => CustomPaint(
                 size: size,
                 painter: _PiecesPainter(
@@ -239,9 +340,9 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
                   targets: _from == null ? const {} : _targetsFrom(_from!),
                   sources: _canMove && _from == null ? _sources : const {},
                   pulse: _pulse.value,
-                  drag: _drag,
+                  drag: _drag.value,
                   flight: _slide.isAnimating ? _flight : null,
-                  flightT: Curves.easeInOutCubic.transform(_slide.value),
+                  flightT: Curves.easeOutCubic.transform(_slide.value),
                   trail: List.of(_trail),
                 ),
               ),
@@ -296,213 +397,14 @@ class _TawlaBoardState extends State<TawlaBoard> with TickerProviderStateMixin {
   }
 }
 
+const _lift = 0.55; // how far above the finger a held checker floats, in checkers
+const _corner = 0.22 / 16.2;
+
 class _Flight {
-  _Flight(this.from, this.to, this.mine, this.hit);
+  _Flight(this.from, this.to, this.mine, this.hit, {this.start});
+  final Offset? start;
   final int from, to;
   final bool mine, hit;
-}
-
-/// The wooden case, the fields, points, bar and trays (drawn once).
-class _StaticBoard extends CustomPainter {
-  _StaticBoard(this.g);
-  final TwGeom g;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final outer = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(g.frame * 1.2));
-    canvas.drawRRect(outer.shift(Offset(0, g.frame * 0.35)), Paint()
-      ..color = const Color(0xAA000000)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, g.frame * 0.8));
-    // the case: polished reddish wood with a light bevel
-    canvas.drawRRect(
-      outer,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF9A4E26), Color(0xFF6E3215), Color(0xFF4A1F0C)],
-        ).createShader(Offset.zero & size),
-    );
-    _grain(canvas, Offset.zero & size, const Color(0x22000000), 70, 3);
-    canvas.drawRRect(outer.deflate(1.2), Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
-      ..color = const Color(0x66FFC890));
-    final innerEdge = RRect.fromRectAndRadius(Rect.fromLTRB(g.frame * 0.55, g.frame * 0.55, g.w - g.frame * 0.55, g.h - g.frame * 0.55), Radius.circular(g.frame * 0.5));
-    canvas.drawRRect(innerEdge, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = g.frame * 0.3
-      ..color = const Color(0x55000000));
-
-    // velvet trays at both ends
-    for (final right in [false, true]) {
-      final r = g.trayColumn(right);
-      final rr = RRect.fromRectAndRadius(r, Radius.circular(g.col * 0.12));
-      canvas.drawRRect(
-        rr,
-        Paint()
-          ..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2B5296), Color(0xFF173365), Color(0xFF2B5296)]).createShader(r),
-      );
-      _innerShadow(canvas, rr, g.col * 0.25);
-      // a wooden divider across the middle of the tray
-      final div = Rect.fromLTWH(r.left, g.midY - g.col * 0.42, r.width, g.col * 0.84);
-      canvas.drawRect(div, Paint()..shader = const LinearGradient(colors: [Color(0xFF5E2A12), Color(0xFF8A4421), Color(0xFF5E2A12)]).createShader(div));
-      canvas.drawRRect(rr, Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = const Color(0x88D9A35A));
-    }
-
-    // the two playing fields: honey-coloured planks
-    for (final f in [g.leftField, g.rightField]) {
-      canvas.drawRect(
-        f,
-        Paint()
-          ..shader = const RadialGradient(center: Alignment(0, -0.1), radius: 0.9, colors: [Color(0xFFE9A35A), Color(0xFFD38440), Color(0xFFB3652A)]).createShader(f),
-      );
-      canvas.save();
-      canvas.clipRect(f);
-      _grain(canvas, f, const Color(0x1F7A3A0E), 46, 7);
-      _ornament(canvas, f);
-      canvas.restore();
-      _innerShadow(canvas, RRect.fromRectAndRadius(f, Radius.zero), g.col * 0.3);
-    }
-    for (var p = 1; p <= 24; p++) {
-      _point(canvas, p);
-    }
-    // the bar with brass hinges
-    final bar = Rect.fromLTWH(g.barX, g.top - g.frame * 0.4, g.barW, g.fieldH + g.frame * 0.8);
-    canvas.drawRect(bar, Paint()..shader = const LinearGradient(colors: [Color(0xFF3E1A0A), Color(0xFF7A3A1A), Color(0xFF3E1A0A)]).createShader(bar));
-    _grain(canvas, bar, const Color(0x22000000), 8, 11);
-    for (final y in [g.top + g.fieldH * 0.17, g.top + g.fieldH * 0.83]) {
-      final r = Rect.fromCenter(center: Offset(bar.center.dx, y), width: g.barW * 0.5, height: g.col * 1.1);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(r, Radius.circular(g.col * 0.08)),
-        Paint()..shader = const LinearGradient(colors: [Color(0xFFFFE6A3), Color(0xFFC28F34), Color(0xFF7A5516)]).createShader(r),
-      );
-      for (final dy in [-0.3, 0.0, 0.3]) {
-        canvas.drawCircle(Offset(r.center.dx, r.center.dy + dy * r.height), g.col * 0.045, Paint()..color = const Color(0xFF5A3A0C));
-      }
-    }
-    // brass corner caps and side latches
-    final cap = Paint()..shader = const LinearGradient(colors: [Color(0xFFFFE6A3), Color(0xFFB8862C)]).createShader(Offset.zero & size);
-    final cs = g.frame * 1.6;
-    for (final c in [Offset.zero, Offset(g.w - cs, 0), Offset(0, g.h - cs), Offset(g.w - cs, g.h - cs)]) {
-      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(c.dx, c.dy, cs, cs), Radius.circular(cs * 0.35)), cap);
-    }
-    for (final x in [0.0, g.w - g.frame * 0.35]) {
-      for (final y in [g.h * 0.3, g.h * 0.7]) {
-        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, y - g.frame * 0.6, g.frame * 0.35, g.frame * 1.2), const Radius.circular(2)), cap);
-      }
-    }
-  }
-
-  void _grain(Canvas canvas, Rect r, Color color, int lines, int seed) {
-    final rnd = math.Random(seed);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8
-      ..color = color;
-    for (var i = 0; i < lines; i++) {
-      final x0 = r.left + rnd.nextDouble() * r.width;
-      final amp = 2 + rnd.nextDouble() * 4;
-      final path = Path()..moveTo(x0, r.top);
-      for (var y = r.top; y <= r.bottom; y += 14) {
-        path.lineTo(x0 + math.sin(y / (30 + i % 7 * 6) + i) * amp, y);
-      }
-      canvas.drawPath(path, paint);
-    }
-  }
-
-  void _innerShadow(Canvas canvas, RRect rr, double blur) {
-    canvas.save();
-    canvas.clipRRect(rr);
-    canvas.drawRRect(rr.inflate(blur * 0.6), Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = blur
-      ..color = const Color(0x77000000)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur * 0.6));
-    canvas.restore();
-  }
-
-  /// A carved lens-shaped ornament across the middle of each field (an original motif).
-  void _ornament(Canvas canvas, Rect f) {
-    final c = Offset(f.center.dx, g.midY);
-    final w = f.width * 0.86, h = g.col * 0.95;
-    final lens = Path()
-      ..moveTo(c.dx - w / 2, c.dy)
-      ..quadraticBezierTo(c.dx, c.dy - h, c.dx + w / 2, c.dy)
-      ..quadraticBezierTo(c.dx, c.dy + h, c.dx - w / 2, c.dy)
-      ..close();
-    final dark = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = g.col * 0.05
-      ..color = const Color(0x557A3A0E);
-    final light = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = g.col * 0.03
-      ..color = const Color(0x40FFE2B0);
-    canvas.drawPath(lens.shift(const Offset(0, 1)), light);
-    canvas.drawPath(lens, dark);
-    final inner = Path()
-      ..moveTo(c.dx - w * 0.3, c.dy)
-      ..quadraticBezierTo(c.dx, c.dy - h * 0.55, c.dx + w * 0.3, c.dy)
-      ..quadraticBezierTo(c.dx, c.dy + h * 0.55, c.dx - w * 0.3, c.dy)
-      ..close();
-    canvas.drawPath(inner, dark);
-    canvas.drawCircle(c, h * 0.42, Paint()..color = const Color(0x22000000));
-    canvas.drawCircle(c, h * 0.42, dark);
-    canvas.drawCircle(c.translate(0, 1), h * 0.42, light);
-    canvas.drawCircle(c, h * 0.2, dark);
-  }
-
-  void _point(Canvas canvas, int p) {
-    final x = g.colX(p);
-    final top = g.isTop(p);
-    final baseY = top ? g.top : g.top + g.fieldH;
-    final tipY = top ? g.top + g.halfH * 0.95 : g.top + g.fieldH - g.halfH * 0.95;
-    final inset = g.col * 0.06;
-    final path = Path()
-      ..moveTo(x + inset, baseY)
-      ..lineTo(x + g.col - inset, baseY)
-      ..lineTo(x + g.col / 2, tipY)
-      ..close();
-    final light = p % 2 == 0;
-    final rect = Rect.fromLTRB(x, math.min(baseY, tipY), x + g.col, math.max(baseY, tipY));
-    canvas.drawPath(path.shift(const Offset(0.8, 1.2)), Paint()..color = const Color(0x40000000));
-    canvas.drawPath(
-      path,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: light ? const [Color(0xFFE7B877), Color(0xFFF8DBA6), Color(0xFFE2AE68)] : const [Color(0xFF7E2A12), Color(0xFFA9431F), Color(0xFF762410)],
-        ).createShader(rect),
-    );
-    // a centre line and an inlaid diamond near the base, like real inlay work
-    final cx = x + g.col / 2;
-    final line = Paint()
-      ..strokeWidth = 0.8
-      ..color = light ? const Color(0x33A0591F) : const Color(0x33FFD8A0);
-    canvas.drawLine(Offset(cx, baseY), Offset(cx, tipY), line);
-    final dy = top ? 1.0 : -1.0;
-    final dc = Offset(cx, baseY + dy * g.col * 0.55);
-    final d = g.col * 0.11;
-    final diamond = Path()
-      ..moveTo(dc.dx, dc.dy - d * 1.5)
-      ..lineTo(dc.dx + d, dc.dy)
-      ..lineTo(dc.dx, dc.dy + d * 1.5)
-      ..lineTo(dc.dx - d, dc.dy)
-      ..close();
-    canvas.drawPath(diamond, Paint()..color = light ? const Color(0xFF8E3A17) : const Color(0xFFF4CF94));
-    canvas.drawPath(path, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.7
-      ..color = const Color(0x55401404));
-  }
-
-  @override
-  bool shouldRepaint(_StaticBoard o) => o.g.w != g.w || o.g.h != g.h;
 }
 
 /// The checkers, highlights and the moving checker (drawn every frame while animating).
@@ -547,9 +449,9 @@ class _PiecesPainter extends CustomPainter {
         ..quadraticBezierTo(mid.dx, mid.dy, b.dx, b.dy);
       canvas.drawPath(path, Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = g.checker * 0.12
+        ..strokeWidth = g.checker * 0.07
         ..strokeCap = StrokeCap.round
-        ..color = const Color(0x8CFFFFFF));
+        ..color = const Color(0xB3FFE3A0));
       final dir = (b - mid);
       final len = dir.distance;
       if (len > 0) {
@@ -561,7 +463,7 @@ class _PiecesPainter extends CustomPainter {
           ..lineTo(tip.dx + n.dx * g.checker * 0.22, tip.dy + n.dy * g.checker * 0.22)
           ..lineTo(tip.dx - n.dx * g.checker * 0.22, tip.dy - n.dy * g.checker * 0.22)
           ..close();
-        canvas.drawPath(head, Paint()..color = const Color(0xB3FFFFFF));
+        canvas.drawPath(head, Paint()..color = const Color(0xD9FFE3A0));
       }
     }
     // where the selected checker may go: the point lights up
@@ -608,13 +510,13 @@ class _PiecesPainter extends CustomPainter {
     }
     final f = flight;
     if (f != null) {
-      final a = f.from == 25 ? g.barAt(f.mine, 0) : g.slot(f.from, f.mine, math.max(0, (f.mine ? v.mine : v.theirs)[f.from.clamp(1, 24)]));
+      final a = f.start ?? (f.from == 25 ? g.barAt(f.mine, 0) : g.slot(f.from, f.mine, math.max(0, (f.mine ? v.mine : v.theirs)[f.from.clamp(1, 24)])));
       final b = f.to <= 0 ? g.slot(0, f.mine, 0) : g.checkerAt(f.to, math.min(4, math.max(0, (f.mine ? v.mine[f.to] : v.theirs[f.to]) - 1)));
-      final lift = math.sin(flightT * math.pi) * g.checker * 0.7;
+      final lift = f.start != null ? 0.0 : math.sin(flightT * math.pi) * g.checker * 0.45;
       final pos = Offset.lerp(a, b, flightT)! - Offset(0, lift);
-      _checker(canvas, pos, f.mine, scale: 1 + math.sin(flightT * math.pi) * 0.16);
+      _checker(canvas, pos, f.mine, scale: f.start != null ? 1.16 - 0.16 * flightT : 1 + math.sin(flightT * math.pi) * 0.14);
     }
-    if (drag != null && from != null) _checker(canvas, drag! - Offset(0, g.checker * 0.7), true, scale: 1.18, selected: true);
+    if (drag != null && from != null) _checker(canvas, drag! - Offset(0, g.checker * _lift), true, scale: 1.16, selected: true);
   }
 
   void _targetGlow(Canvas canvas, int t) {
@@ -664,7 +566,7 @@ class _PiecesPainter extends CustomPainter {
   void _checker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, bool dim = false, double scale = 1}) {
     final box = g.checker;
     void put(String kind, double k, {double alpha = 1, required void Function(Canvas canvas, Offset c) paint}) =>
-        Baked.draw(canvas, ('tw', kind, mine), Size.square(box), 3, (cv, _) => paint(cv, Offset(box / 2, box / 2)), pad: box * 0.45, into: Rect.fromCenter(center: c, width: box * k, height: box * k), alpha: alpha);
+        Baked.draw(canvas, ('tw', kind, mine, TawlaArt.ready.value), Size.square(box), 3, (cv, _) => paint(cv, Offset(box / 2, box / 2)), pad: box * 0.45, into: Rect.fromCenter(center: c, width: box * k, height: box * k), alpha: alpha);
     if (lit && !selected) {
       // a pulsing halo: "this one can move"
       scale *= 1.04 + pulse * 0.05;
@@ -677,57 +579,34 @@ class _PiecesPainter extends CustomPainter {
 
   void _paintChecker(Canvas canvas, Offset c, bool mine, {bool lit = false, bool selected = false, bool dim = false}) {
     final r = g.checker / 2 * 0.97;
-    canvas.drawCircle(c + Offset(r * 0.06, r * 0.16), r, Paint()
-      ..color = const Color(0x99000000)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.22));
-    if (selected) {
-      canvas.drawCircle(c, r * 1.28, Paint()
-        ..color = _hl.withAlpha(150)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.35));
+    // light from the top left: a soft wide shadow and a tight dark one where it touches the wood
+    canvas.drawCircle(c + Offset(r * (selected ? 0.26 : 0.12), r * (selected ? 0.48 : 0.2)), r * (selected ? 1.02 : 1), Paint()
+      ..color = Color(selected ? 0x80000000 : 0x8C000000)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * (selected ? 0.34 : 0.2)));
+    if (!selected) {
+      canvas.drawCircle(c + Offset(r * 0.03, r * 0.06), r * 1.01, Paint()
+        ..color = const Color(0x80000000)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.06));
     }
-    final rect = Rect.fromCircle(center: c, radius: r);
-    // outer ring (the edge of the piece)
-    canvas.drawCircle(
-      c,
-      r,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: mine ? const [Color(0xFFFFFFFF), Color(0xFFA9A9A9)] : const [Color(0xFFC9CED6), Color(0xFF4A4E57)],
-        ).createShader(rect),
-    );
-    // the face
-    final face = r * 0.84;
-    canvas.drawCircle(
-      c,
-      face,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-0.3, -0.35),
-          colors: lit
-              ? const [Color(0xFFB8FFC4), Color(0xFF63D97A), Color(0xFF2E9A48)]
-              : (mine ? const [Color(0xFFFFFFFF), Color(0xFFF0F0F0), Color(0xFFCFCFCF)] : const [Color(0xFF55555E), Color(0xFF26262C), Color(0xFF0C0C0F)]),
-          stops: const [0, .55, 1],
-        ).createShader(Rect.fromCircle(center: c, radius: face)),
-    );
-    // turned rings on the face
-    final ring = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = r * 0.05
-      ..color = lit ? const Color(0x55FFFFFF) : (mine ? const Color(0x22000000) : const Color(0x33FFFFFF));
-    canvas.drawCircle(c, face * 0.72, ring);
-    canvas.drawCircle(c, face * 0.42, ring);
-    // gloss
-    final gloss = Path()..addOval(Rect.fromCenter(center: c + Offset(-r * 0.18, -r * 0.38), width: r * 1.1, height: r * 0.55));
-    canvas.drawPath(gloss, Paint()..color = Colors.white.withAlpha(mine || lit ? 90 : 38));
-    if (lit) {
-      canvas.drawCircle(c, r * 1.04, Paint()
+    final img = mine ? TawlaArt.ivory : TawlaArt.ebony;
+    if (img != null) {
+      // the piece fills 0.90 of its picture
+      canvas.drawImageRect(img, Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()), Rect.fromCircle(center: c, radius: r / 0.90), Paint()..filterQuality = FilterQuality.medium);
+    } else {
+      canvas.drawCircle(c, r, Paint()..color = mine ? const Color(0xFFEDE6D8) : const Color(0xFF1C1817));
+      canvas.drawCircle(c, r * 0.66, Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(2.5, r * 0.13)
-        ..color = Colors.white.withAlpha(215));
+        ..strokeWidth = r * 0.05
+        ..color = const Color(0xFFD9A441));
     }
-    if (dim) canvas.drawCircle(c, r * 1.01, Paint()..color = const Color(0x8C000000));
+    if (lit || selected) {
+      canvas.drawCircle(c, r * 0.98, Paint()..color = _hl.withAlpha(selected ? 40 : 84));
+      canvas.drawCircle(c, r * 1.0, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(2.2, r * 0.13)
+        ..color = _hl);
+    }
+    if (dim) canvas.drawCircle(c, r, Paint()..color = const Color(0x2E000000));
   }
 
   void _offStack(Canvas canvas, bool mine, int n) {
@@ -742,7 +621,7 @@ class _PiecesPainter extends CustomPainter {
           ..shader = LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: mine ? const [Color(0xFFFFFFFF), Color(0xFFBDBDBD)] : const [Color(0xFF55555E), Color(0xFF111114)],
+            colors: mine ? const [Color(0xFFFFFAEE), Color(0xFFE6DCC8), Color(0xFFA99C84)] : const [Color(0xFF5A504B), Color(0xFF2A2321), Color(0xFF0E0B0A)],
           ).createShader(s),
       );
     }

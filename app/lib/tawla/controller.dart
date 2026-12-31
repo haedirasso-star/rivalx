@@ -209,6 +209,29 @@ class OnlineTawla extends TawlaController {
   @override
   late final MatchLink link = MatchLink(app: app, matchId: matchId, onData: _onData, onGone: _onGone);
   TawlaView? _view;
+
+  // My own moves show the moment I make them; the server checks each one and its table is the one
+  // that counts. [_ahead]: up to which move the screen ran ahead of the server.
+  TawlaView? _told; // the server's last word
+  int _ahead = -1;
+  DateTime _aheadAt = DateTime(2000);
+
+  void _show(TawlaView? next) {
+    if (next == null) return;
+    _view = next;
+    _ahead = next.moveNo;
+    _aheadAt = DateTime.now();
+    _notify();
+  }
+
+  void _take(TawlaView v) {
+    _told = v;
+    // still on its way to what is already on the screen
+    if (v.moveNo < _ahead && DateTime.now().difference(_aheadAt).inMilliseconds < 4000) return;
+    _ahead = -1;
+    _view = v;
+  }
+
   List<String> _names = ['', ''];
   List<String> _avatars = ['', ''];
   int _prize = 0;
@@ -248,7 +271,7 @@ class OnlineTawla extends TawlaController {
         _connected = [for (final c in (j['connected'] as List? ?? const [true, true])) c == true];
         _turnTotal = Duration(milliseconds: (j['turnMs'] as num?)?.toInt() ?? 30000);
         _deadline = DateTime.now().add(Duration(milliseconds: (j['deadlineIn'] as num?)?.toInt() ?? 0));
-        if (j['started'] == true && j.containsKey('mine')) _view = TawlaView.fromJson(j);
+        if (j['started'] == true && j.containsKey('mine')) _take(TawlaView.fromJson(j));
         _notify();
         break;
       case 34:
@@ -266,6 +289,13 @@ class OnlineTawla extends TawlaController {
         );
         app.refreshProfile();
         _notify();
+        break;
+      case 35: // refused: back to the table as the server has it
+        if (_ahead >= 0 && _told != null) {
+          _ahead = -1;
+          _view = _told;
+          _notify();
+        }
         break;
       case 36:
         showEmote(Emote((j['seat'] as num?)?.toInt() ?? 0, (j['id'] ?? '') as String));
@@ -304,9 +334,19 @@ class OnlineTawla extends TawlaController {
   @override
   void roll() => link.send(32, const {});
   @override
-  void move(int from, int to) => link.send(33, {'from': from, 'to': to});
+  void move(int from, int to) {
+    if (!link.online) return; // nothing moves on a cut line
+    link.send(33, {'from': from, 'to': to});
+    _show(_view?.after(from, to));
+  }
+
   @override
-  void done() => link.send(37, const {});
+  void done() {
+    if (!link.online) return;
+    link.send(37, const {});
+    _show(_view?.passed());
+  }
+
   @override
   void undo() => link.send(38, const {});
   @override

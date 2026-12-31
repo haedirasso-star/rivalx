@@ -45,6 +45,7 @@ flutter:
     - assets/discs/
     - assets/home/
     - assets/jockeys/
+    - assets/tawla/
   fonts:
     - family: Anton
       fonts:

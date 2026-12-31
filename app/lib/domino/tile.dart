@@ -162,7 +162,7 @@ class _TilePainter extends CustomPainter {
       _front(canvas, size, body, short);
     }
 
-    if (dim) canvas.drawRRect(body, Paint()..color = const Color(0x660A1410));
+    if (dim) canvas.drawRRect(body, Paint()..color = const Color(0x590A1410));
     if (glow) {
       canvas.drawRRect(
         body.deflate(0.5),

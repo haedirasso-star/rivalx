@@ -483,7 +483,7 @@ class _Player extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(17, weight: FontWeight.w800))),
+            PlayerName(name, style: RxTextDark.body(17, weight: FontWeight.w800)),
             Text(active ? (me ? s.t('ds_your_turn') : s.t('dom_thinking')) : '${s.t('ds_holds')} $discs/3',
                 style: RxTextDark.body(12, color: active ? RxDark.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
           ]),

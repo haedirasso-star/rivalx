@@ -249,6 +249,8 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
         body: Stack(children: [
           const Positioned.fill(child: _Felt()),
           SafeArea(
+            // inside the wooden rim
+            minimum: MediaQuery.orientationOf(context) == Orientation.landscape ? const EdgeInsets.fromLTRB(20, 15, 20, 12) : EdgeInsets.zero,
             child: LayoutBuilder(builder: (context, box) {
               Future<void> back() async {
                 if (await _confirmLeave()) {
@@ -284,7 +286,8 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
                       _TopBar(c: c, onBack: back, compact: true),
                       if (v != null) _PlayerStrip(c: c, seat: v.other, top: true, compact: true),
                       const Spacer(),
-                      if (v != null) _PlayerStrip(c: c, seat: v.seat, top: false, onEmote: v.spectator ? null : _pickEmote, compact: true),
+                      if (v != null && !v.spectator) Align(alignment: AlignmentDirectional.centerEnd, child: Padding(padding: const EdgeInsetsDirectional.only(end: 10), child: _Talk(c: c, onEmote: _pickEmote))),
+                      if (v != null) _PlayerStrip(c: c, seat: v.seat, top: false, compact: true),
                     ]),
                   ),
                   Expanded(child: Column(children: [Expanded(child: board), hand])),
@@ -371,17 +374,20 @@ class _TopBar extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             IconButton(onPressed: onBack, icon: const BackButtonIcon(), color: RxDark.bone),
-            Expanded(child: Text(s.t('game_domino'), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.display(16))),
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Row(children: [
+                  if (v != null) _Pill(text: v.need > 1 ? '${s.t('dom_game')} ${v.gameNo} · ${v.wins[v.seat]}-${v.wins[v.other]}' : (v.target <= 1 ? s.t('dom_one_round') : '${s.t('dom_to')} ${v.target}'), color: RxDark.bone),
+                  if (!c.online) ...[const SizedBox(width: 6), _Pill(text: s.t('dom_practice'), color: RxDark.win)],
+                ]),
+              ),
+            ),
+            const SizedBox(width: 6),
             GameAudioBar(link: c.link),
           ]),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 10),
-            child: Wrap(spacing: 6, runSpacing: 4, children: [
-              if (v != null) _Pill(text: v.need > 1 ? '${s.t('dom_game')} ${v.gameNo} · ${v.wins[v.seat]}-${v.wins[v.other]}' : (v.target <= 1 ? s.t('dom_one_round') : '${s.t('dom_to')} ${v.target}'), color: RxDark.bone),
-              if (!c.online) _Pill(text: s.t('dom_practice'), color: RxDark.win),
-            ]),
-          ),
-          if (c.online) Padding(padding: const EdgeInsetsDirectional.only(start: 10, top: 6), child: StakePlate(stake: c.stake, prize: c.prize, wide: true)),
+          if (c.online) Padding(padding: const EdgeInsets.fromLTRB(4, 4, 0, 2), child: StakePlate(stake: c.stake, prize: c.prize, wide: true)),
         ]),
       );
     }
@@ -471,10 +477,7 @@ class _PlayerStrip extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(18, weight: FontWeight.w800)),
-            ),
+            PlayerName(name, style: RxTextDark.body(18, weight: FontWeight.w800)),
             const SizedBox(height: 2),
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
@@ -487,19 +490,7 @@ class _PlayerStrip extends StatelessWidget {
           ]),
         ),
         if (top && seat != v.seat && !compact) _BackFan(count: v.otherCount),
-        if (onEmote != null && c.link != null) ...[MicButton(link: c.link, size: 42), const SizedBox(width: 8)],
-        if (onEmote != null)
-          GestureDetector(
-            onTap: onEmote,
-            child: Container(
-              width: 42,
-              height: 42,
-              margin: const EdgeInsetsDirectional.only(end: 8),
-              decoration: BoxDecoration(color: const Color(0x55000000), shape: BoxShape.circle, border: Border.all(color: const Color(0x22FFFFFF))),
-              alignment: Alignment.center,
-              child: const Icon(Icons.add_reaction_outlined, size: 22, color: RxDark.bone),
-            ),
-          ),
+        if (onEmote != null && !compact) ...[_Talk(c: c, onEmote: onEmote!), const SizedBox(width: 8)],
         if (v.need > 1)
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 8),
@@ -533,6 +524,27 @@ class _PlayerStrip extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Speak or send a reaction.
+class _Talk extends StatelessWidget {
+  const _Talk({required this.c, required this.onEmote});
+  final DominoController c;
+  final VoidCallback onEmote;
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        if (c.link != null) ...[MicButton(link: c.link, size: 40), const SizedBox(width: 8)],
+        GestureDetector(
+          onTap: onEmote,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(color: const Color(0x8C06140E), shape: BoxShape.circle, border: Border.all(color: const Color(0x66F2D48A))),
+            alignment: Alignment.center,
+            child: const Icon(Icons.add_reaction_outlined, size: 22, color: RxDark.bone),
+          ),
+        ),
+      ]);
 }
 
 /// The opponent's tiles, face down, as a small fan.

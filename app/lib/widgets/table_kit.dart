@@ -100,17 +100,28 @@ class StakePlate extends StatelessWidget {
           border: Border.all(color: const Color(0xFFFFF3CC), width: 1),
           boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 8, offset: Offset(0, 3))],
         ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
+        child: Directionality(
+          textDirection: s.isAr ? TextDirection.rtl : TextDirection.ltr,
           child: wide
-              ? Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.emoji_events_rounded, size: 21, color: ink),
-                  const SizedBox(width: 6),
-                  for (final x in small) ...[x, const SizedBox(width: 6)],
-                  big,
-                  if (entry != null) ...[Container(width: 1.5, height: 18, margin: const EdgeInsets.symmetric(horizontal: 10), color: const Color(0x552B1A00)), entry],
-                ])
-              : Column(mainAxisSize: MainAxisSize.min, children: [...small, big, if (entry != null) entry]),
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.emoji_events_rounded, size: 21, color: ink),
+                    const SizedBox(width: 6),
+                    for (final x in small) ...[x, const SizedBox(width: 6)],
+                    big,
+                    if (entry != null) ...[Container(width: 1.5, height: 18, margin: const EdgeInsets.symmetric(horizontal: 10), color: const Color(0x552B1A00)), entry],
+                  ]),
+                )
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  // each line as large as the plate allows, the prize the largest
+                  for (final x in small) FittedBox(fit: BoxFit.scaleDown, child: x),
+                  FittedBox(fit: BoxFit.scaleDown, child: big),
+                  if (stake > 0) ...[
+                    Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 3), color: const Color(0x552B1A00)),
+                    FittedBox(fit: BoxFit.scaleDown, child: Text('${s.t('entry')} ${fmtIqd(stake)}', style: RxTextDark.body(14, color: ink, weight: FontWeight.w800))),
+                  ],
+                ]),
         ),
       ),
     );

@@ -372,7 +372,7 @@ class _Side extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: const Color(0x55FFFFFF)),
           ),
-          child: Directionality(textDirection: TextDirection.ltr, child: FittedBox(fit: BoxFit.scaleDown, child: Text(name, maxLines: 1, style: RxTextDark.body(16, weight: FontWeight.w800)))),
+          child: PlayerName(name, center: true, style: RxTextDark.body(17, weight: FontWeight.w800)),
         ),
         const SizedBox(height: 6),
         SizedBox(
@@ -398,11 +398,11 @@ class _Side extends StatelessWidget {
         if (v.target > 1) _Stat(label: s.t('tw_game'), value: '${v.scores[seat]}'),
         const Spacer(),
         if (me && !v.spectator) ...[
-          _DiceButton(v: v, onRoll: onRoll),
+          FittedBox(fit: BoxFit.scaleDown, child: _DiceButton(v: v, onRoll: onRoll)),
           const SizedBox(height: 6),
           GestureDetector(
             onTap: () => onAutoRoll?.call(!autoRoll),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            child: FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [
               Container(
                 width: 20,
                 height: 20,
@@ -415,7 +415,7 @@ class _Side extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(s.t('tw_auto_roll'), style: RxTextDark.body(12, weight: FontWeight.w700)),
-            ]),
+            ])),
           ),
           const SizedBox(height: 6),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [

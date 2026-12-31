@@ -65,6 +65,20 @@ String shownName(Object? name) {
   return RegExp(r'[\u0600-\u06FF]').hasMatch(n) ? n.replaceAll('_', ' ').trim() : n;
 }
 
+/// A player's name on a table: whole, a little smaller when it is long, each script its own way round.
+class PlayerName extends StatelessWidget {
+  const PlayerName(this.name, {super.key, required this.style, this.center = false});
+  final String name;
+  final TextStyle style;
+  final bool center;
+  @override
+  Widget build(BuildContext context) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: center ? Alignment.center : AlignmentDirectional.centerStart,
+        child: Text(name, maxLines: 1, softWrap: false, textDirection: RegExp(r'[\u0600-\u06FF]').hasMatch(name) ? TextDirection.rtl : TextDirection.ltr, style: style),
+      );
+}
+
 /// Thousands with commas: 25000 -> 25,000.
 String fmtIqd(int n) {
   final t = n.abs().toString();

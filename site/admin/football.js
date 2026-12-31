@@ -10,13 +10,12 @@ const gameArt = (g) => (GAME_ART.includes(g) ? `<img src="icons/games/${g}.jpg" 
 
 // ── the ground ──
 const LINES = '<svg class="lines" viewBox="0 0 360 160" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M180 0v160M0 36h46v88H0M360 36h-46v88h46M0 60h16v40H0M360 60h-16v40h16"/><circle cx="180" cy="80" r="38"/></svg>';
-const BALL = '<svg class="ball" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" fill="#fff"/><path fill="#13201A" d="M50 31l18 13-7 21H39l-7-21zM50 3l13 7-13 10-13-10zM95 41l1 15-12-4-4-15 8-7zM5 41l7-11 8 7-4 15-12 4zM78 88l-13 8-1-14 12-10 10 3zM22 88l-8-13 10-3 12 10-1 14z"/><path fill="none" stroke="#13201A" stroke-width="2.4" d="M50 31V20M68 44l12-7M61 65l8 13M39 65l-8 13M32 44l-12-7M37 10L20 37M63 10l17 27M84 52l-8 20M16 52l8 20M36 82h28"/></svg>';
 
 function drawHero() {
   const box = $('#homeHero'); if (!box) return;
   const n = WAITS.reduce((a, k) => a + (N.counts[k] || 0), 0);
   const say = !N.state ? 'لحظة…' : !n ? 'كل شيء تمام' : n === 1 ? 'شيء واحد ينتظر قرارك' : n === 2 ? 'شيئان ينتظران قرارك' : n < 11 ? `${n} أشياء تنتظر قرارك` : `${n} طلباً ينتظر قرارك`;
-  box.innerHTML = `<section class="pitch hero">${LINES}<div><p>${new Date().toLocaleDateString('ar-IQ-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' })}</p><h1>${say}</h1><p>${n ? 'اضغط على أي واحد حتى تفتحه' : 'لا شيء ينتظرك الآن'}</p></div>${BALL}</section>`;
+  box.innerHTML = `<section class="pitch hero"><div><p>${new Date().toLocaleDateString('ar-IQ-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' })}</p><h1>${say}</h1><p>${n ? 'اضغط على أي واحد حتى تفتحه' : 'لا شيء ينتظرك الآن'}</p></div></section>`;
 }
 function drawQuick() {
   const box = $('#homeQuick'); if (!box) return;
@@ -69,7 +68,7 @@ function betTicket(x, pick, moved) {
     ${body}
     <div class="sum"><div><small>النقاط</small><b>${fmt(x.points)}</b></div><div><small>السعر</small><b>${x.price}</b></div>${x.pays ? `<div><small>المحتمل</small><b style="color:var(--win)">${fmt(x.pays)}</b></div>` : ''}</div>
     ${x.why ? `<div class="acts muted">${x.why === 'late' ? 'لم تُراجع قبل البداية' : 'مرفوضة: ' + (BET_WHY[x.note] || 'قرار الإدارة')}</div>` : ''}
-    ${wait ? `<div class="acts"><div class="row" style="flex-wrap:nowrap"><button class="btn" style="flex:2;min-height:50px" data-ok="${x.id}">قبول البطاقة</button><button class="btn no" style="flex:1;min-height:50px" data-no="${x.id}">رفض</button></div><div data-whys="${x.id}" hidden style="margin-top:12px"><div class="muted" style="font-size:14px;margin-bottom:8px">اختر السبب، فترجع <b class="ltr">${fmt(x.points)}</b> نقطة إلى ${esc(x.name)} ويصله السبب:</div><div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">${Object.entries(BET_WHY).map(([k, v]) => `<button class="btn ghost" style="min-height:46px" data-why="${k}" data-id="${x.id}">${v}</button>`).join('')}</div></div></div>` : ''}</div>`;
+    ${wait ? `<div class="acts"><div class="row" style="flex-wrap:nowrap"><button class="btn yes" style="flex:2;min-height:52px" data-ok="${x.id}">قبول البطاقة</button><button class="btn no" style="flex:1;min-height:50px" data-no="${x.id}">رفض</button></div><div data-whys="${x.id}" hidden style="margin-top:12px"><div class="muted" style="font-size:14px;margin-bottom:8px">اختر السبب، فترجع <b class="ltr">${fmt(x.points)}</b> نقطة إلى ${esc(x.name)} ويصله السبب:</div><div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">${Object.entries(BET_WHY).map(([k, v]) => `<button class="btn ghost" style="min-height:46px" data-why="${k}" data-id="${x.id}">${v}</button>`).join('')}</div></div></div>` : ''}</div>`;
 }
 const scoreCard = (g, foot) => `<div class="card ticket"><div class="pitch">${LINES}${face(g.h, g.a, g.score ? score(g.score) : '؟', when(g.ts).slice(0, 5))}</div><div class="leg" style="border:0;padding-top:2px">${foot(g)}</div></div>`;
 

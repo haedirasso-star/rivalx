@@ -1,8 +1,8 @@
 // The dashboard as an app: opens without a connection, and shows the team's notifications.
 // It touches the dashboard's own files only; the game app and the download page beside it are
 // left alone.
-const V = 'rx-admin-7', ROOT = new URL('./', self.registration.scope).pathname;
-const MINE = ['', 'index.html', 'watch.css', 'watch.js', 'admin.css', 'admin.js', 'theme.css', 'football.js', 'manifest.webmanifest', 'icons/admin-192.png', 'icons/admin-apple.png', 'icons/admin-badge.png'].map((f) => ROOT + f);
+const V = 'rx-admin-8', ROOT = new URL('./', self.registration.scope).pathname;
+const MINE = ['', 'index.html', 'watch.css', 'watch.js', 'admin.css', 'admin.js', 'theme.css', 'football.js', 'art/noto.woff2', 'art/matchday.jpg', 'manifest.webmanifest', 'icons/admin-192.png', 'icons/admin-apple.png', 'icons/admin-badge.png'].map((f) => ROOT + f);
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(V).then((c) => c.addAll(MINE.slice(1))).catch(() => {})); });
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   await Promise.all((await caches.keys()).filter((k) => k.startsWith('rx-admin-') && k !== V).map((k) => caches.delete(k)));

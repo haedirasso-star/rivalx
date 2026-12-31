@@ -14,7 +14,7 @@
 <meta name="claude:search" content="لوحة تحكم منصة تحديات الألعاب RivalX: بنك العملة UT، المستخدمون، التحديات والنزاعات، المحتوى والصور، الأدوار وسجل العمليات. واجهة بيضاء عربية مع وضع تجريبي ببيانات نموذجية.">
 <link rel="icon" href="icons/admin-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Anton&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Anton&display=swap" rel="stylesheet">
 <style>
   :root{
     --ink:#0E0F11;--surface:#17191C;--surface2:#1F2226;--line:#2A2E33;--bone:#F2EEE6;--muted:#8A8F98;
@@ -315,29 +315,29 @@ async function logout() {
 
 // ───────────────────────── shell ─────────────────────────
 const VIEWS = [
-  { id: 'overview', label: 'نظرة عامة', show: () => true },
+  { id: 'overview', label: 'الرئيسية', show: () => true },
   { id: 'alerts', label: 'الإشعارات', show: () => true },
   { id: 'users', label: 'المستخدمون', show: () => has('treasurer') || has('referee') },
-  { id: 'challenges', label: 'التحديات والنزاعات', show: () => has('referee') },
-  { id: 'support', label: 'طلبات الاتصال', show: () => has('referee') },
-  { id: 'matches', label: 'المباريات الآن', show: () => has('referee') },
+  { id: 'challenges', label: 'التحديات', show: () => has('referee') },
+  { id: 'support', label: 'اتصال', show: () => has('referee') },
+  { id: 'matches', label: 'مباشر الآن', show: () => has('referee') },
   { id: 'bots', label: 'لاعبو المنصة', show: () => has('owner') },
   { id: 'profit', label: 'أرباحي', show: () => has('owner') },
-  { id: 'bank', label: 'البنك والميزانية', show: () => true },
+  { id: 'bank', label: 'البنك', show: () => true },
   { id: 'gift', label: 'إرسال هدية', show: () => has('distributor') },
-  { id: 'sales', label: 'طلبات الإيداع', show: () => has('treasurer') },
-  { id: 'withdraw', label: 'طلبات السحب', show: () => has('treasurer') },
-  { id: 'verify', label: 'طلبات التوثيق', show: () => has('treasurer') },
-  { id: 'transfers', label: 'التحويلات والمحافظ', show: () => has('treasurer') },
-  { id: 'bets', label: 'القسائم والتوقعات', show: () => has('content') },
-  { id: 'results', label: 'النتائج والفائزون', show: () => has('content') },
-  { id: 'limits', label: 'ميزانية التوقعات', show: () => has('content') },
+  { id: 'sales', label: 'الإيداع', show: () => has('treasurer') },
+  { id: 'withdraw', label: 'السحب', show: () => has('treasurer') },
+  { id: 'verify', label: 'التوثيق', show: () => has('treasurer') },
+  { id: 'transfers', label: 'التحويلات', show: () => has('treasurer') },
+  { id: 'bets', label: 'البطاقات', show: () => has('content') },
+  { id: 'results', label: 'النتائج', show: () => has('content') },
+  { id: 'limits', label: 'الميزانية', show: () => has('content') },
   { id: 'races', label: 'سباق الخيل', show: () => has('content') },
-  { id: 'channel', label: 'فيديو قناة TOTV', show: () => has('content') },
-  { id: 'content', label: 'المحتوى والصور', show: () => has('content') },
+  { id: 'channel', label: 'قناة TOTV', show: () => has('content') },
+  { id: 'content', label: 'المحتوى', show: () => has('content') },
   { id: 'update', label: 'تحديث التطبيق', show: () => has('owner') },
-  { id: 'team', label: 'فريق الإدارة', show: () => has('owner') },
-  { id: 'audit', label: 'سجل العمليات', show: () => has('treasurer') },
+  { id: 'team', label: 'الفريق', show: () => has('owner') },
+  { id: 'audit', label: 'السجل', show: () => has('treasurer') },
 ];
 const ROLE_AR = { owner: 'المالك', treasurer: 'الخزينة', referee: 'حكم', distributor: 'موزع هدايا', content: 'محرر محتوى' };
 

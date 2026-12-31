@@ -724,7 +724,7 @@ function cdBotStep(st: CardState, seat: number, rand: (n: number) => number, lev
     cdDiscard(st, seat, t);
     return;
   }
-  cdDiscard(st, seat, cdPickDiscard(st.hands[seat], -1, level, rand));
+  cdDiscard(st, seat, level >= 4 ? cbDiscard(st, seat) : cdPickDiscard(st.hands[seat], -1, level, rand));
 }
 
 // Least deadwood left after throwing one card other than keep.

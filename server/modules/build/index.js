@@ -1857,7 +1857,7 @@ function cdBotStep(st, seat, rand, level) {
         cdDiscard(st, seat, t);
         return;
     }
-    cdDiscard(st, seat, cdPickDiscard(st.hands[seat], -1, level, rand));
+    cdDiscard(st, seat, level >= 4 ? cbDiscard(st, seat) : cdPickDiscard(st.hands[seat], -1, level, rand));
 }
 // Least deadwood left after throwing one card other than keep.
 function cdBestAfter(hand, keep) {
@@ -2884,6 +2884,13 @@ function dominoMatchJoin(ctx, logger, nk, dispatcher, tick, state, presences) {
     domBroadcast(dispatcher, state);
     return { state: state };
 }
+function domMind(state) {
+    if (state.stake > 0 || !state.engine || !state.bots || (!state.bots[0] && !state.bots[1]))
+        return;
+    if (!state.mind)
+        state.mind = dbNew();
+    dbWatch(state.mind, state.engine);
+}
 function dominoMatchLeave(ctx, logger, nk, dispatcher, tick, state, presences) {
     presences = lvLeave(state, presences);
     tbLeave(state, presences);
@@ -2971,13 +2978,15 @@ function dominoMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         state.timeouts[seat] = 0;
         changed = true;
         alTrack(state);
+        domMind(state);
         if (eng.last && eng.last.kind === 'play')
             state.deadline = now + DOM.TURN_MS;
     }
+    domMind(state);
     if (eng.phase === 'play' && !domCanPass(eng, eng.turn)) {
         // the platform's player in turn: thinks, then plays (or draws)
         var bs = eng.turn;
-        if (!waiting && botDue(nk, state, bs, now, domLegal(eng, bs).length ? 'think' : 'move') && domBotAct(eng, bs, botConfig(nk).level, domRand(nk))) {
+        if (!waiting && botDue(nk, state, bs, now, domLegal(eng, bs).length ? 'think' : 'move') && domBotAct(eng, bs, botLevel(nk, state.stake), domRand(nk), state.mind)) {
             state.timeouts[bs] = 0;
             state.deadline = now + DOM.TURN_MS;
             changed = true;
@@ -3283,7 +3292,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         if (!state.botPlan)
             state.botPlan = { moves: [] };
         var kind = eng.phase === 'roll' ? 'roll' : eng.phase === 'confirm' ? 'done' : state.botPlan.moves.length ? 'move' : 'think';
-        if (!waiting && botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan, botConfig(nk).level, twRand(nk))) {
+        if (!waiting && botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan, botLevel(nk, state.stake), twRand(nk))) {
             state.timeouts[bs] = 0;
             state.deadline = now + TWL.TURN_MS;
             changed = true;
@@ -3565,7 +3574,7 @@ function cardsMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
     if (eng.phase === 'draw' || eng.phase === 'play') {
         var bs = eng.turn;
         if (!waiting && botDue(nk, state, bs, now, eng.phase === 'draw' ? 'move' : 'think')) {
-            cdBotStep(eng, bs, cdRandFn(nk), botConfig(nk).level);
+            cdBotStep(eng, bs, cdRandFn(nk), botLevel(nk, state.stake));
             state.timeouts[bs] = 0;
             state.deadline = now + CDL.TURN_MS;
             changed = true;
@@ -12782,6 +12791,13 @@ function botConfig(nk) {
             d[k] = v[k];
     return d;
 }
+// How well a platform player thinks in this game. In free games the top level plays with everything it
+// learned (97_brain_*). Where a person's dinars are on the table it stays at the level of a good
+// player: the platform must not sit a machine nobody can beat across from paying people.
+function botLevel(nk, stake) {
+    var level = botConfig(nk).level;
+    return stake === 0 && level >= 3 ? 4 : Math.min(3, level);
+}
 function botList(nk) {
     var objs = nk.storageRead([{ collection: BOT_COLLECTION, key: 'list', userId: RX.SYSTEM_USER }]);
     return objs.length ? (objs[0].value['bots'] || []) : [];
@@ -12976,7 +12992,7 @@ function twBotPlan(st, p, level, rand) {
             if (seen[key])
                 return;
             seen[key] = true;
-            var sc = twBotEval(s, p);
+            var sc = level >= 4 ? tbValue(s, p) : twBotEval(s, p);
             scores.push({ seq: seq.slice(), s: sc });
             if (sc > bestScore) {
                 bestScore = sc;
@@ -12997,7 +13013,7 @@ function twBotPlan(st, p, level, rand) {
     var start = twClone(st);
     walk(start, []);
     // a person sometimes picks the second-best play
-    var slip = level >= 3 ? 6 : level === 2 ? 15 : 30;
+    var slip = level >= 4 ? 0 : level === 3 ? 6 : level === 2 ? 15 : 30;
     if (scores.length > 1 && rand(100) < slip) {
         scores.sort(function (a, b) {
             return b.s - a.s;
@@ -13029,7 +13045,7 @@ function twBotAct(st, p, plan, level, rand) {
 }
 // Domino: plays the tile that keeps the most options and sheds the most pips; draws or passes
 // by the rules.
-function domBotAct(st, seat, level, rand) {
+function domBotAct(st, seat, level, rand, mem) {
     var legal = domLegal(st, seat);
     if (!legal.length) {
         if (domCanDraw(st, seat))
@@ -13037,6 +13053,11 @@ function domBotAct(st, seat, level, rand) {
         if (domCanPass(st, seat))
             return !domPass(st, seat);
         return false;
+    }
+    if (level >= 4) {
+        var mv = dbPick(st, seat, mem || null, 150, rand);
+        if (!domPlay(st, seat, mv.a, mv.b, mv.side))
+            return true;
     }
     var hand = st.hands[seat];
     var other = st.hands[1 - seat].length;
@@ -13247,6 +13268,519 @@ function rpcAdminBots(ctx, logger, nk, payload) {
         bots.push({ id: list[b].id, name: list[b].name, coins: coins, today: per, playing: !!(bz && bz > Date.now()) });
     }
     return JSON.stringify({ config: cfg, bots: bots, held: held, today: { won: stats['won'], lost: stats['lost'], games: stats['games'] }, day: botDay() });
+}
+// The strong player's discard in 51, for free games only (see botLevel). It weighs what
+// a careful person sees: the cards that nearly make a meld, the copies already seen on the table and
+// in the pile, and what would help the rival. It never looks at the rival's hand or the stock.
+function cbSeen(st, seat) {
+    var n = [];
+    for (var i = 0; i < 53; i++)
+        n.push(0);
+    var add = function (id) {
+        n[cdIsJoker(id) ? 52 : cdKey(id)]++;
+    };
+    st.hands[seat].forEach(add);
+    st.discard.forEach(add);
+    for (var m = 0; m < st.melds.length; m++)
+        st.melds[m].cards.forEach(add);
+    return n;
+}
+// How likely the loose cards are to become melds: for each pair one card short, the copies unseen.
+function cbHope(hand, seen) {
+    var has = [];
+    for (var i = 0; i < hand.length; i++)
+        if (!cdIsJoker(hand[i]))
+            has[cdKey(hand[i])] = true;
+    var left = function (k) {
+        return Math.max(0, 2 - seen[k]);
+    };
+    var hope = 0;
+    for (var k = 0; k < 52; k++) {
+        if (!has[k])
+            continue;
+        var suit = Math.floor(k / 13), r = k % 13;
+        for (var s2 = suit + 1; s2 < 4; s2++) {
+            if (!has[s2 * 13 + r])
+                continue;
+            for (var s3 = 0; s3 < 4; s3++)
+                if (s3 !== suit && s3 !== s2)
+                    hope += left(s3 * 13 + r);
+        }
+        var base = suit * 13;
+        var b = base + ((r + 1) % 13), c = base + ((r + 2) % 13);
+        if (has[b]) {
+            if (r <= 11)
+                hope += (r > 0 ? left(k - 1) : 0) + (r <= 10 ? left(c) : r === 11 ? left(base) : 0);
+        }
+        else if (r <= 11 && has[c] && r + 2 <= 13)
+            hope += left(b);
+    }
+    return hope;
+}
+function cbDiscard(st, seat) {
+    var hand = st.hands[seat], seen = cbSeen(st, seat), best = -1, bestS = 1e9;
+    var rival = 1 - seat, late = st.hands[rival].length <= 5 || st.stock.length < 25;
+    for (var i = 0; i < hand.length; i++) {
+        var c = hand[i];
+        if (cdIsJoker(c))
+            continue;
+        var rest = hand.slice(0, i).concat(hand.slice(i + 1));
+        var s = cdDeadwood(rest) - cdHandValue(c) * (late ? 0.5 : 0.1) - cbHope(rest, seen) * CB.HOPE;
+        if (st.opened[rival]) {
+            // a card that fits a meld on the table is a present
+            for (var m = 0; m < st.melds.length; m++)
+                if (cdCheck(st.melds[m].cards.concat([c]))) {
+                    s += CB.GIFT;
+                    break;
+                }
+        }
+        if (s < bestS) {
+            bestS = s;
+            best = c;
+        }
+    }
+    return best >= 0 ? best : hand[0];
+}
+var CB = { HOPE: 1.6, GIFT: 6 };
+// The strong domino player, for free games only (see botLevel). It knows what a careful person at the table knows and nothing more: its
+// own hand, the tiles on the table, how many tiles the rival holds, and which numbers the rival
+// showed they do not have (by drawing or passing). It never reads the rival's hand or the boneyard:
+// it deals the unseen tiles out again many times in ways that fit, plays each game to the end, and
+// keeps the move that wins most often.
+function dbNew() {
+    return { round: 0, no: [[], []], before: [], draws: 0, moves: -1 };
+}
+// Called after every change of the table (each move is announced to both players anyway).
+function dbWatch(m, st) {
+    if (m.round !== st.round || m.moves > st.moves) {
+        m.round = st.round;
+        m.no = [[], []];
+        m.before = [];
+        m.draws = 0;
+        m.moves = st.moves;
+        if (!st.last)
+            return;
+    }
+    else if (m.moves === st.moves || !st.last)
+        return;
+    if (st.moves - m.moves > 1) {
+        // moves went by unseen (the clock played for somebody): forget rather than guess
+        m.no = [[], []];
+        m.before = [];
+        m.draws = 0;
+        m.moves = st.moves;
+        return;
+    }
+    m.moves = st.moves;
+    var s = st.last.seat;
+    if (st.last.kind === 'draw') {
+        // everything held before this draw misses both ends; the new tile can be anything
+        if (m.draws === 0)
+            m.before = m.no[s].slice();
+        m.draws++;
+        m.no[s] = [];
+    }
+    else if (st.last.kind === 'pass') {
+        m.no[s] = m.draws ? [] : m.no[s];
+        var e = domEnds(st);
+        m.no[s][e[0]] = true;
+        m.no[s][e[1]] = true;
+        m.draws = 0;
+    }
+    else if (st.last.kind === 'play') {
+        if (m.draws > 0) {
+            // the last tile drawn was the only one that fitted, and it is on the table now
+            m.no[s] = m.draws === 1 ? m.before.slice() : [];
+            var old = dbEndsBefore(st);
+            m.no[s][old[0]] = true;
+            m.no[s][old[1]] = true;
+        }
+        m.draws = 0;
+    }
+}
+function dbEndsBefore(st) {
+    var e = domEnds(st);
+    var l = st.last;
+    if (!l || !st.first)
+        return e;
+    if (l.side === 'L' && st.armL.length)
+        e[0] = st.armL[st.armL.length - 1][0];
+    if (l.side === 'R' && st.armR.length)
+        e[1] = st.armR[st.armR.length - 1][0];
+    return e;
+}
+// The tiles nobody has shown: neither in my hand nor on the table.
+function dbUnseen(st, seat) {
+    var seen = {};
+    var mark = function (a, b) {
+        seen[Math.min(a, b) * 7 + Math.max(a, b)] = true;
+    };
+    for (var i = 0; i < st.hands[seat].length; i++)
+        mark(st.hands[seat][i][0], st.hands[seat][i][1]);
+    if (st.first)
+        mark(st.first[0], st.first[1]);
+    for (var l = 0; l < st.armL.length; l++)
+        mark(st.armL[l][0], st.armL[l][1]);
+    for (var r = 0; r < st.armR.length; r++)
+        mark(st.armR[r][0], st.armR[r][1]);
+    var out = [];
+    for (var a = 0; a <= 6; a++)
+        for (var b = a; b <= 6; b++)
+            if (!seen[a * 7 + b])
+                out.push([a, b]);
+    return out;
+}
+// One imagined game from here to the end of the round, both sides playing sensibly. Tiles are
+// numbers a*7+b. Returns my points: + what I would win, - what I would lose.
+function dbPlayOut(mine, his, bone, e0, e1, myTurn, rand) {
+    var hands = [mine, his];
+    var who = myTurn ? 0 : 1;
+    var passes = 0;
+    for (var guard = 0; guard < 80; guard++) {
+        var h = hands[who];
+        var best = -1, bestS = -1, bestEnd = 0;
+        for (var i = 0; i < h.length; i++) {
+            var a = Math.floor(h[i] / 7), b = h[i] % 7;
+            for (var side = 0; side < 2; side++) {
+                var end = side ? e1 : e0;
+                if (a !== end && b !== end)
+                    continue;
+                if (side && e0 === e1)
+                    continue;
+                var outer = a === end ? b : a;
+                var other = side ? e0 : e1;
+                var s = a + b + (a === b ? 5 : 0) + rand(4);
+                for (var k = 0; k < h.length; k++) {
+                    if (k === i)
+                        continue;
+                    var ka = Math.floor(h[k] / 7), kb = h[k] % 7;
+                    if (ka === outer || kb === outer || ka === other || kb === other)
+                        s += 3;
+                }
+                if (s > bestS) {
+                    bestS = s;
+                    best = i;
+                    bestEnd = side;
+                }
+            }
+        }
+        if (best >= 0) {
+            var ta = Math.floor(h[best] / 7), tb = h[best] % 7;
+            if (bestEnd)
+                e1 = ta === e1 ? tb : ta;
+            else
+                e0 = ta === e0 ? tb : ta;
+            h.splice(best, 1);
+            passes = 0;
+            if (!h.length)
+                return who === 0 ? Math.max(1, dbPips(his)) : -Math.max(1, dbPips(mine));
+            who = 1 - who;
+        }
+        else if (bone.length)
+            h.push(bone.pop());
+        else {
+            if (++passes >= 2)
+                break;
+            who = 1 - who;
+        }
+    }
+    var p0 = dbPips(mine), p1 = dbPips(his);
+    return p0 === p1 ? 0 : p0 < p1 ? Math.max(1, p1) : -Math.max(1, p0);
+}
+function dbPips(h) {
+    var s = 0;
+    for (var i = 0; i < h.length; i++)
+        s += Math.floor(h[i] / 7) + (h[i] % 7);
+    return s;
+}
+function dbPick(st, seat, mem, deals, rand) {
+    var legal = domLegal(st, seat);
+    var moves = [];
+    var ends = domEnds(st);
+    for (var i = 0; i < legal.length; i++)
+        if (!(legal[i].side === 'R' && ends[0] === ends[1]))
+            moves.push(legal[i]);
+    if (moves.length === 1)
+        return moves[0];
+    var unseen = dbUnseen(st, seat);
+    var n = st.hands[1 - seat].length; // only how many: both players see that number
+    var no = mem ? mem.no[1 - seat] : [];
+    var may = [], not = [];
+    for (var u = 0; u < unseen.length; u++)
+        (no[unseen[u][0]] || no[unseen[u][1]] ? not : may).push(unseen[u][0] * 7 + unseen[u][1]);
+    if (may.length < n) {
+        // cannot happen by the rules; play on without the memory
+        may = may.concat(not);
+        not = [];
+    }
+    var mine = [];
+    for (var h = 0; h < st.hands[seat].length; h++)
+        mine.push(Math.min(st.hands[seat][h][0], st.hands[seat][h][1]) * 7 + Math.max(st.hands[seat][h][0], st.hands[seat][h][1]));
+    var needMe = st.target - st.scores[seat], needHim = st.target - st.scores[1 - seat];
+    var total = [];
+    for (var z = 0; z < moves.length; z++)
+        total.push(0);
+    var began = Date.now();
+    for (var d = 0; d < deals; d++) {
+        if (d >= 20 && d % 5 === 0 && Date.now() - began > 70)
+            break; // the other tables wait for this one
+        var pool = may.slice();
+        for (var x = 0; x < n; x++) {
+            var j = x + rand(pool.length - x);
+            var t = pool[x];
+            pool[x] = pool[j];
+            pool[j] = t;
+        }
+        var his = pool.slice(0, n);
+        var bone = pool.slice(n).concat(not);
+        for (var y = bone.length - 1; y > 0; y--) {
+            var q = rand(y + 1);
+            var w = bone[y];
+            bone[y] = bone[q];
+            bone[q] = w;
+        }
+        for (var m = 0; m < moves.length; m++) {
+            var mv = moves[m];
+            var key = Math.min(mv.a, mv.b) * 7 + Math.max(mv.a, mv.b);
+            var left = mine.slice();
+            left.splice(rxIndexOf(left, key), 1);
+            var e0 = ends[0], e1 = ends[1];
+            if (mv.side === 'C') {
+                e0 = mv.a;
+                e1 = mv.b;
+            }
+            else if (mv.side === 'L')
+                e0 = mv.a === e0 ? mv.b : mv.a;
+            else
+                e1 = mv.a === e1 ? mv.b : mv.a;
+            var pts = left.length ? dbPlayOut(left, his.slice(), bone.slice(), e0, e1, false, rand) : Math.max(1, dbPips(his));
+            // winning or losing the whole game with this round matters more than its points
+            total[m] += pts >= needMe ? 1 : pts <= -needHim ? -1 : pts / 101;
+        }
+    }
+    var best = 0;
+    for (var g = 1; g < moves.length; g++)
+        if (total[g] > total[best])
+            best = g;
+    return moves[best];
+}
+// What the strong tawla player learned from playing a million games against itself, for free games
+// only (see botLevel). It judges a position the way a master does: the chance to win from here, and the
+// chance of a mars. It sees the board and the dice already thrown, like everybody; no dice to come.
+// 196 facts of the board -> 64 -> win, mars for, mars against. Numbers are x100, two characters each.
+var TB_ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+var TB_W1 = 'g6hahTgefugHgHgAgaf6gPgifjgffreCfwfVgRgdf1gTgZffdshMfcf1hCfeg8dqcufogHhIgKeKhsgGfqhpfbfgflgKfhZmfXfrelfOfzhrghgafcjIf_iVfuf6e1gif2d0hDfogvfmf2gNgXf_gEfrhJhqghhi' +
+    'fcgifyftgAgUgEg1f9fugKf8ecfqd0jRj2fvfXf7f8ilhYf5f2gafwghfsfihMnfgXgYhkfhhHd9gKgCgBbkfWb3hHgrd5fggYgehAf1gBf9f1gUfuf-gYf_f7fRgQfxfBflfwgDgGgUgQfzfMe-fDesfrfffagN' +
+    'f2f6fMgyhPgRhQfoeDgQe5f8exfsfaf6gLgEgMf3fUgEglgGfiYbf8fRgFgiehf5gff7iNfhgMf5fpghgVf_hVfogie7gSftfHflf9fxfTgwgBf1fpfFfIfTfHfLfEgRfHfnfbg0gqgMi8fxeSgyemgHfAf5f8f_' +
+    'f3f9f-e6eGgIgngHfVfUgCdzgCgke5f7g3hRhJgPfvgigDgGgKf-gZgefdgef9bAfJfbggf6f5gUgTfifeftfZfuhhfvhMbHdXfrgRgyf6fBhggAfkh2fjftfZgQfYbNfde0emfPf6hdgQgWgGa2f_bYf5f5e_gs' +
+    'fwdphDfrgefUgIgggDf4f4fYhBh1f8k3fFgYfugIfzf9gHg4fffCglgFeBfJdjlLjRfgfWf9gFhbhYfye_f3fJghgYfEhfmLgihPhlfghjeMgLf3fVcEgPfXg6g0fqfSgTgWhLfyf0f-fzgTgDgHgffxgHfkgTft' +
+    'fNf7f6gDgBgbgQf0epf7fWfKfjfZfZgPfnfqfRgvgrgChffsfdgifhf0fbfwfrfygQf9f_fhf1gBgfgKfjeff5fMgIgfedf0gjgKiQfqgKf7fsgmgqgHhbffgfe1gXfrfOfsfyfvfVgrgMfqfIfbfOfEfIfpfGgS' +
+    'fTfpe0g5gogLi-fnfNguevgHenf8f1gHgIf-gBfPeqgAgigDfOeYfwfsgKggejf5gthXhOgOf0g0gKgHgQf7gggffWgngGbReyfVglfYfvgVgEfjfPfUfdfbh8fxhKZQdzgSgggefyfQhdf4fgh1fgfneUfWffbq' +
+    'fgeBeVfHf1hhf9gUgVa6gJbefhfjfkg2fxdeg8ftgNfGgOgtgHgAf8fEg-h4fzk7fUgbfoggf1frgNgxfAeUgygRdufTdwmyjMfFfmgXgIgwhcfsfKfifAguiIfwhelfgjh_hcfdh9d5gbgLfAbzgXeyhSgngCfE' +
+    'gSgMhLfof6f7fzgcgCf_gaflgNf3gIf2eqgIf9gGf4gbgXfyfQfcfffxfifpfkgTfpflf0gvgTgHhcfgfZgffrf8fefsfzfpgHf-gHfrgBgNgXgMftd_fufsgPgkexftgrgYibfmgHf-fcgpgbgNhlfJgme6gtgD' +
+    'elgBfwgBfkgdgZfbfbg8fWfRfSfnfSgWfjfiedhGgSgNi_fOfRgte6gMezgGf7f7fzgEgQfne6gAgcgbfSfQfsfigTgsdlfug4hjhMgHf3gVgRgHgMf9g0ghfQgbgWcEele_gjfJflgbgOfhfNeofifAiGfCg9ZZ' +
+    'eNhOguf6frfOhUf0fLhdfLfbepe9fsbXfodNekfAfqhgf8gOgVaWf5cIfJfdf6g5fsdNg-frgIfngPg1gPgCf7eshHh-fjkHe5gufugofxfQf8g2fPeig6gtdzgBdvmRi4eVfmg2gIgehgfjfifsfDg9icgDhSlq' +
+    'gYiwhJfjicdtgVgYe8cFgWfQhxgYgze9gPgChOftf-f8f8gegGf5gVfegOf-gGf9dzgKgDgCf5gRgUfvfngFfsgCfgfwfrgDfnfkf4gkgBgBhjfhfXgpftgFfnfKf5fpgEgEf_fmgOgJgXgUfye7f1fkgTgVe6fm' +
+    'gog3iTfdgFgFfLgsgQgGhSfAg1fTg_fweLgff4gKfwgQgffRfYh4fFf1fRfefbgVfeflefhSgYgajDe6fRgwfBgUe3f_fyf6fhf_gZfjfwgNgbhCfZfefcfmgsg7difag7hphEf8f1b9gVgOgOgDhGgofHghgbbs' +
+    'eJebgfeif1gTgXfdfGeXfjepgnelgwZoeOiIg7fkfke1hLfvfIhNfHfXfge6fwayfjcxepe-f0hof3gKgFZjfieOeofRfyg3fkdIg_fsgCj3gKhEgZgBfxeZhMh0fRkeeWhUfzhNfcfNfvg7fifmg_hOfKgwd-ld' +
+    'jBdhf1g_gegbhlflftf1fDhJiRfJhLmOgUjXg5ffimdagBgkfIdKgmfYiTgChyeagQfxhQfxf8gCgAgpgKf3gLfYgRgEf5f-digPgJgGf3f_gSfyfogef5gRfefvfff8fofsf4gjfugOhdfjfagrfsgAfme1gEfi' +
+    'gFgGfwfngVgJgUgVfxe0f5fggVfVe_fKghgqiWf2f7f7fZhEf8gEhFewgzfpgyfneNgjgEgCflgRghfPfliUe3grfVfTfXgQfafGephagPgUjAereog-emgje1fhf6fyfpf5gkfbgGgjgahnfDfcfTfrgug6dqfI' +
+    'gpiEhBf7fpa2gmgJg6f0g_hVfEf0gFbYePeUgicdfkghgVfReteTgWeUfdfjgoZqdmiog1fdfreohTf9fThYe_fweverfraAfqcUelelishwfef7e7ZnfrgreCe5fYfbfxc_g8fsfqk1gHhVg3gHfJeChTiVfJkN' +
+    'eGh4gJjqfnfcfohYfjgggAiegYfqdqkpkMclgahrgBgYhqf0f2gGfPhWhHeihQm4fjjigLfVjhdAfphOfpdXgNgpijezhGfWgNfthZf0f6f8gDg0gYf1gQfRgEgOgAf4dGgWgJgAfzf3gSf3gHhUf9gefnf2fegI' +
+    'fmfrgCgffsgLhefbfSgvf7gJfreKgKfagKgCfeflgSgFgFgYfyemfhfxgberfCfUgogXiSfvf8fwf-hUgdf_gcewhAgGgXfbd1gUgJfzfugZgTfaf1j6figufhfQe8gEe-fMgAhMfigNi7eveggjeYgUfIfJfufX' +
+    'gIfpgWfigXgcgbhZfTenfce4gsfSdlfSgKgxgse2gfdIgUgtgBgJgdgCfhgfgAeReMfZgRacg_gUgQfdeWeKf9fLclejgMb8fzh-g0effofohAfPfOgpdpfRe1c_f3f_fgeGfRgEfVgEfXfcgLc9e0fcfmfBgmct' +
+    'fpeyiNebgKiogzhMgEgIgHehgOf1f5h6ftfYf_k7eifpf7gLfXfUguhAh6hKfGhIebdtgKgNgPfricfZfqfvfSh0iDgBf_eIgbiegme2ibgzgAhRfVfqfzfThce6hyicgDf3hmfRgHfzf4hHf_gYgSfOgOf1gLgH' +
+    'fagzgEf6gAgIgUfpfhfmf_gkf2f5f2fgflf6gRfPgAfwhmfTgAgOfYgCf2f2fwfRgHf8gUfwgOgPf8ggf_f1fvfdgffYfLfffTgGhVflgkfqgjh4gRgigGelgafdgif1f3g6gPfvf8gNgQfmfpgFgEg4f7gDf-fu' +
+    'fPf2fSfAf3fnhGelf9gTfaghetf9fTfnf5f2gZfmgYgXf1hmgAfxfvfyg_fuere-fzgdgye_gYb-gbgqgEgJgQgAfngaf6fkeHflgPZjhZgNgTfaekdagMfedOdpgObtfshsgweKf6fgg4fYfGgSd0fOfUcufzfk' +
+    'fjfBe_fvf1gNfMfqfzc5ezfcfte3fpbdf8fQiHdnfxjPgKhWgRgMfzecf2f9gAgHgAfygBlyeGf1f1f7fbdogVhaiLjCfLf4fEdygCg-frfai8fOfVgNe_hOhDfdfbeugmg_g9fdhPgHgDhTf0fUfcfOhaePgUjK' +
+    'f3f5iAfIgAf2gDg7fwgbf9fGgPf-ftf2fYgFgEf1f3gFgHfwfyehgNgjftf0ftfafbfzgSfff4f2iGfCf-gDfagWf1fnfyfKgRf_gaf2gOgNf9grfvfOfkfNgofYfMfqfcgWhMfrggfqgqijgZgof0ebgcfTgTfo' +
+    'fafwgOfkf6gfgAfifjftgEg9fQfgfmfie4fggnfBgDfrhLeQf_f-fagVe3fvfffKgNfwhAfrgYgifrhgfrfmfyfUg_fbehe3flgegse7gVbdgWgugBgKgLfhfegWgCgEd-fcgKZnhmf6gVfUeUeWgLfvc9dkgsbl' +
+    'fehRgtemf4fUg9fKfPfgeBfMfncLgBfGfnfre7f4f4gWfLfffrc5ejfbfuetfia6fafpiHeaf8jfgPhggLgMgCeof3gCgIfbgOfhgElkd5fwfkfzfTfegbhLhyixelfHfTeHgMfef5fiiAfPfrgifPhSgxfvfKe_' +
+    'gVf-g7ffhBgJfvg2gPfyfsfYhSeufQjWfrf9hNfYgQfzgOhpgPgigEegf_f2gIf5fvgTgFf0f4gHf_fjfuf9gHg3f7f-f7fZfYfsgLfHf7f4g_fAf0f8fegRftfxfrfRgKf-gJfsgSgJf0g4f5fwf1fsgrfsfSfP' +
+    'fHgPgzfqgQfyg0hNgPgvgTeVfwfdgPfqf8gkgefvf8gFf-f7fygOgXg4gPgGgHfkfSgTf3fKf4ffgXfVf5fdfpgifhf2fffZgRgSgTgIfzgXfqhHgNfzf0gEgPfrfofHfegmgueRgXbWgTgxf7gIgCfIfigQgFgD' +
+    'd2fygCZthrfdgMfTeze9gSfwdUeqhCcAflg0gmengJfRhDfEfGflepfLf9cIf3fIfjgYewfxgGgQfRfcfndDfffhf1eIfnaefOf1h-e0fkjGgXhpgIgNfwesflgHgIfyf_fdgOlcd0gJflfmfVffgohChQhReRes' +
+    'fIemgTezf6fdh_fFfzgZfThFfvfsfheqgafOgrflgqgRfcgngNf1fmfWhLevejjefPgBhKflgQf8gah0gJgrf2epftfrgQf9f1gVgHf0f3gDf9fZflf-gJg6f7f3fwfIfcfngMe9f7fugwe1f5f0fcgmfefvfsfY' +
+    'gLf0gMfwgIgLf7hHf3f0f8frgxfwfWfWfYgag4f0gUflgrhEgSgigbeKf0fmgSfhf8guggfjf6gPf2gKf2gHgUg6gQgCgSfkfWgjf_fCgHfngWfhgCfMfhgafmf0fmfYgMgygPgXftgWflhIgVf0f4gCf7f8fufQ' +
+    'fTgfgrd6gYb_gPg0fugHfyeyfXgVgGgLeAf_f4Z-hcfFf6fXe3fIgegAdifLhbcNfhgfgpeWgWfPhEfBfPfmfEfSgAcTfve_fugne1f3gNgOfMfNf8dAftf0gBdgfkaXfHgShve-ffiJgkhvgRgNfrekfSgIgJfq' +
+    'f1fMgRlId-gNfufZfdfhgmg-gtgad8emfQe8gbeIf8fdhyfCfwf4fQg3fgfyfoeXgOe4ggfkgZgafAgkf2frflfWg9ezexjdfIgKhMfjgKf7gbiFgMg5fneNfPfzgjfyf6gYgHfvf4f5f4fffyf1gShGgAf6fwfX' +
+    'fafngSeugBfog4exfzfufkggfdfrfrfSgRf1gQfygCgGfthDf0f5fyfrgtfxfjfFfWgagzfvgMfgg8hFgAgrgeecfyfhgSfXgCgqgbfcf4gJfngKf1f3gmhFgDgAgcftfTgegBfOgIftgYfvf5fCfogZfxf_fcfV' +
+    'gKg4gOgffqgWfpg2ghgCf-gCfif7fzfUfHg9gvc3gTdngPg8fwgLfrecfYgegJgad5gCf2a8gYexdjfOe9fPgvgLdrfHhHb1frgdgqeUgsfIhEe9fZgLe6fcf4cbfffBfugkeuf0gJgHfBeygqdFfzfygJc6fqaT' +
+    'e4gGhdfHf2gBgdh6gQgmffeafIgIgUfHfsfFgOjyfKgOhnfZfYgGgxhDgPgjfDfVfIeggLeJgJfeh3e-fyfOfTgofbf1gPeegNeagRfhgOgfe1g9fIf0fif8gwfZfThHfBgMg6flgZfbg6g6gXhEgDeTfofygXfg' +
+    'gAgogMf7f2gJgDgFfkf-gdg5gEgKgGfUfegTgCepgLfqglfuf3fLfmgjf1f2f0fJgFgXgfgJgDgJfWhZgJf9fuf6fRfrf6fsfjgJgpfvgKfpgfgjgDgkgCfRf0fxgPfpf9gSf5fxf9gLf0gCftf5gZghgJf3gHf4' +
+    'fxgKf8fdf7fzgcgEfzfkfkgXf7f-f8fwf_gdgWgNfvf_fwgggSgBf-gIfYgBf3f_e0hHhAb_gQd2gQg9flgNfgdcfYglgNgLdugDfga9f7eqazfHfJdpgjgPdieahBcSfygOg3d3gxfHhZfEfRf7e6fYf5b0fDe5' +
+    'fogtesf-gEgJfMe_hWc0gFgEgIc5fwaZfLgGhgeffifhgihpfugYfafIedgHgLfofufpgakFf0gIkJfWfRdEhcgigqg3eodme3fTgpdngee9hue8fXfQe2gcfjfEgaeEgRefgOffgLgnd3fpele9fHfDgjdtfGjF' +
+    'ebgQhZfbfzgBgVhrfbgUfieGeff6fmfxfjgMgCfkf3f5f0fKfqepgghHfyf4foe_fSfugkePgRfwhBezfvfTfRgqfjfWfpeYgNf3gEf-f-gKfEfAfufVfkfrgwfZe-e2ebg-g-fmgnfAgfj7gKg9fLcafMfrgie4' +
+    'fUfef-fHfzf4foebf5fng-iCfHfZfZe8effUhQfAgLedgbdbgBelfeiJexfbeleAgSfgh6gdfhgtfOgrfTfGfve2hBfIfGeZe1hVg_cagScDgMg6fngZfdcofOgdgLfneZfxe7c9fZeXbXeyfTfYgbf6c_e_g6b1' +
+    'fvgygyc9gufShXe7fvfdfFfRf-bafHewfogresgEgCgDe5ezhdcsfxf0f6ctf1awe5f_g_e-f6gfgXh8gPhDfIfLeWgMgpfnfifog4hbgIf5jhfOfhfuhugtgAgbfceme3eUggd1gee_hUe8f8fCfhhBfOftgQeS' +
+    'gYdzgsfcgQgoebhAeef4fxfvgbe-fig2engRgffUgcfeg-hIgUhSf9eHfmfngqfaf0gegFfnf8gQfygDf9gAgihDgFgAgKfVflgWf4eugNffggfnf-e9fqg3f0fyfifAgFgngkgbfsgUfhhEgEf7f1gEe4f0gBfg' +
+    'fngDgGfuf-f6gYgTf7gjgAfRf4f5gUf1f_gUf0fwgCgJf4f_f3gHgKgpf8gDf-f1fygOgIfxgMfugCgHf-flf2gZf1f2ftfuf4gQgLgRftgIfwgPgDf4gFf-fZf8f5fwephYg_chgXbagNhAfigafWbjfMghgQfR' +
+    'eTftegdvfMeSawepfDfUgaf3c5ezg9bbfsgyg8c0gwfNhWe-frfPe0fTgFbnfFerfhgsetgJgBgIenemhuc1fbftfmckfya1ewf-gzfAfygWgShfgZgyfBfbeYgWgkf0fcfnhBgggSfyj5e-fmf6hVg_f6gkfGeR' +
+    'ewebgtdGgle1hHe7gEe_feg7e3fagBd8gUd6gpfVgQgodxgEdyfif1fjgPeifeggebgWgTfegOfehIhWgPhyfzdvfSfngrfbf9gjgPfff6gMf8f0f9f_geg9gHgGgNfKfYgGgLeygAfOghfPgAe8fthJflf3fhe5' +
+    'gPgTgtgDgBgXfXhLgEf7f4f2fEfef_fXfdgdgBf0gPftgngOgAgkgBe5fnf4gSfjf2gWfufmgCgLfVgIgBf2gYgvgBfwgGf6frgHf_fpgIfxgPgVf-fZgBgdfsf7fkfogDgZgRgbflgFf3gfgYf3f6f9fNf-f0fv' +
+    'edhTg0c7gaaqgUg7fdgbfNaAfGgigOe7eof0d9eLezekabemfPfrgQgCcqe9gqbJfyg_hCcLg7fNhbe_fnfCecfOgDbJfMezfggie1gNf6f_ePech9cffifmfbcafya8fGfxgne2f5gfgdhhgZhBe_fxeKgUgogC' +
+    'fqfphcf5gxfykCeofmfvhEhFgCgXfqeLeseXg5czgzezhOe2f_evfchMekftf6d0gOdygkfYgHgsdvfkddfjfffhf-esfggPeSgdgYfhgWfZhDg6gThif0d5fHffgofrfxgwgPfhgHgVfvf4f3gEgcgxgTgIgHfQ' +
+    'fOgGgYeygFfOgYfLgEe9fyhKfsfpfXevgSgJguf9f0gdfRhCgCfxfyf5ezfsf-fXfUgrgOfsgEfpg3gOf_gtf-eyfnf1gIfXgDgWfofqgSgEfNgBf_gFgeg5gCfrgLfyfrgjf0fogBfxgPgLgBfNf7gdfwfxfffi' +
+    'f8grgVgwfegVf0gqgZf-f2gGe7f8f8fleShLgndagea3gVgifWgbe-Zee_g0gRevebfidPeTfKeja8ege9f_gXgdcufDgGbQgCg1hIbCh5e_hYfEfde3ePfLgJblfDfDfigafBgff3fzdmeTiYchfJfkfKctfya8' +
+    'erfugoe0gRf4g-gcgUh0fdfMeVgIhDfmfafyhxfggPgJjOfIfgfsgcgvf8gNfweceweRg5dXgmfEg_e5gAeTfehoeufpfwdzgXdxgtfKgQgveNgdddfofxf-f3e3fif-ekgXgNfggbfkhIglgHhbfletfFfhgmfb' +
+    'f0gff7fkf_gbflgDfqgAgNg8gOf5gEfSfQgLf9e1f_fVggf6f3fKfkhOflf3fje9gFgXgigGfkgZfhg6gNfzf-f5eWfjf-fhfggGgDfogNfsgggPgOgxfrfbfqfqgNftgGgWf4fvgBgYfqgCgAgGgKglf_gDgNfo' +
+    'fcgVf2fegAf0gQgIfxfkfugfftfyfufaf3gVgQgHfpgLfpgagIf8fxf0fPftf0frd8hCgodugjaEglggfTgTekYGe-grgOeEecfNcOeefWfMadecfAgPf9gzb_fQf2a5gChYhdaShfeqhWfGfYd3d_fGf7bLfifC' +
+    'fYgUfJgmfPf-did2iVcYfIflejc3f2a2ezfmgoeif4gegygkgHhifgfSeBgKgjgUf5gAi6fogDf9jYelfofLgcgif5fuf2dwejd5hKb7gvfQhIfLf8e1fjiFeufefSdMgodwgzfTgTgdc-fBcPfyfpf5fQemfVfo' +
+    'ecgngVfOgLfNgmgCgChPfhd7e7fogufhf6gRf-frf8f1fRf7frftgZgyf8fmf9fQfWf0g5eugnfGgae_gAekfbhBfgfxfIeygefrgwgSfogUfegNfhf8ftgEeofXf6fHfJgvgRflgSfYhlgOgFgdgLe5fqfXgMfO' +
+    'f1gmfZfdgGgRfJgSf5gCgWhZgWfzgUfhfLgqf8fjgUffgNgnf1fKfxgxfwfwfafQgChHgehSfLgnfqgfgvfygCgFepftfzfleLg6gmd4gPcMgfe1fHgndrZQeVf5gEezdxf0dBeagGhOeAe9emhRfzflefgKgocc' +
+    'gGhhhTYdgsekhTfNfLdEeJfXe6cCfNfCf3ekfwgkgkf3adeIh9cNexfXdpdLfrcNc-gZg5ejf-fCfLdQfDgwfBekdgfrgkfbfifTf_fPgRhFgzflfRfSf1fSfygCf5esfifphAdZfkeqhlfvfqe2fEf1e6fYfled' +
+    'f5e7gZfefigye3fveUe9fWflcgeffafHeygNgbfggOfegTfvgHgue8fXeif6gRfUf9gFfrfTgVgrfmf8fofxgEgxgFfvgDfhfdf8gbfIf8fVgqgBf0fofUg_fmf3flfIf7f-gXgFfVgdfrf8fzf8fqf3egfifzfn' +
+    'flgIgQfwghfmgagbgKgofufof4f6gofkf8ggf6fwgNgafwf7f6f4gFgygKfxgKfifegbfxfigGfogZgGfpfyfng9fwfpf5fYf6gQgWgTfwgcf6gYgRfxf3f5fZf2f-f2b3gtgXeWgqabiAbSfMf7d0XTeegXfadg' +
+    'eBgPc3d-gIgYcpeqe0gjflgecjfzfXbfgHh3h0X1hTeJgsfNe5dVekfLfccEf5e-fffKfvhUeyfsbWdChWb2erfub7dxf4bFdyfdgsd3fufOg0dKfLhHgfeRezgLgMgOfVf2h1f-erfSgje_fmele8g0fVfbf3d0' +
+    'eheLgeczgle_hEfQfld6fOhdfOfUe6dCgifKgnfagUgfdiencVfhfigueHd9fWeyeUgaghfEgbfGgDfOgAg4fadyeFf8gVfWf_gHfcfqf5gYe5f8fqfofxhIgHfmgEfFfXgQhSeug2etgee8f-drfegnfSfte6ei' +
+    'gGfpgRg4fNgbfSeVfffuftgSeBfHfiexfFhcgNfXgdfOhYgSgag2eFe2fZe_gle1f0gkeyfOgjhEe4gMftgNgDiDgdfegNfVedg0gkfOgjfIghgmf6fBfshNfQfdfJexfog_gthqemhFfXgMgofkf5f-evfbfsfN' +
+    'a7gof-eIgXaehQXpf6fldzWweegefKc9eFgAcsdmgLgmdCekeqe_fVgqcXf3fQbJgAhxh8X3hld2gxfOfAdNebfAfab_gCenfkfjgDhjenf0anc9g2bzeZf7a7eRfta-dVfdg0dxgCfDgpdLfUgQgRd3edgMgJgD' +
+    'fXfvhkgYeNgFgAfgfaeheygUfue-gJduezeTgnctg2eehSfTfmc1fPhKfSfIeoc5gMe3gBf5gAgLdke_cofcfrg3dxdkfieweZgpgYe9gge7f7fYgCgbfBeFd1figffSf6f8fZfdf4g2ewgGfwfpfwhIgAfrgPex' +
+    'fVf-hXeog1ergmfHf0eCfrgefZfcevePf4gFgMg_fEgXfQeNfrfyfvgJeCfKfne4fAhlgIfjgdfOg7gDgYgidje2fTfGgae5f6gveufNg6hTfFgtfwgPgNiMgtftggfNeehHgufNghfXgjg8f6fDfjhKfOfcfMe3' +
+    'fkg6guhke_g9fYfvgrfofuf6e1fSfmfRaYgnffchgOa9fmWOfXe4dnWseYgefRcceuf2cadxgPg9defZeMdrfjgxc4f4fVbSf3hlh_Xdhjdog2fGe_c_d0e-fTcTf-d7fTftf4hreZf6ZjczghcSeCf7Zjd2fua8' +
+    'c_fZgzdygPeWerdFe8gUf-dkdzgGg2e5e_ewhWfmd1hLeof9fYegfJfefLelf-dYe0elg6dWg8d0hyfZftbhfFgwfWfOe2b-f6e5fEgifYf6d3gWczfVfpg0eBdgfkeleogygffHghe6fgfLgFf0eVedd8fVgre0' +
+    'fxflfZfNgChDfBgJfvfkftg_gEfuf_fDfMf0hketgze6gnfaf6eYfjgNfWfke0eVfrf-gJg_e4gVfXeLfofqfygNeXe_fufEfOhcgSfZgEfcgDgfgKf_dBfNfWfXgMfHfygpemfRhIhZfcgnftgAgLh3gsf0gZfe' +
+    'e3hdhMfSgNffgLg3gGfTfwhkfLfrfifOflgygqhOfQg0fifag2fxf0fsfKfVfofeaCgje2bZgXbseEVTexeMdkW-ebgifKbgesd6ced1f6hbdfgVd7c_fpgxdCfxfobPfahciCXXhEd_g5fFe2bSc0f6fBcQgEc8' +
+    'fKgTgCh8eUgSYycmgCc9dnfuZSdmfwbGdGf8g4def8d6dJb0eWfkfpdYc7gChNeQfnbwg8fUd6h6dbgFfOeEfWa5e-eRfrdee6eOhIdfgOdmihfefwcEfQf-fefcewcDfKgmeuhVebfudagGdefrfogdeFd1fqeT' +
+    'ewhLghfHfvfLfMfNgZfRdqepeGfHgZexfnese5e3f-g-fPgAfyfpfHdZgTftf4e4ekf0hZelgUe3hLf-f4e5fZgdfCfle5effigwgOgje4gofZeWf8fufxf7eweqfne9fKhugNfXf8fSf7gagYfydUfGfJfdf_fS' +
+    'frgofFfYhFhCflgTfxgCfvgGgqf1gVfhe9hGhcfNgBfdgShEgAfWfwiPfLfqfnfIfugwgkgmffgwf4e7g6fuf-f2fIfRfmffZygzfQcpgjbmdhVae1djdwXGelglfNbnffcec-dyfshwdghVeTdCfbgZdJftf3a7' +
+    'fDg4h-XIgKeBfPfNeNb5dogke1ckf5cEfUgxgIh9ecgkXibff0dXdUeyYLdJf0bQcig6gJdkf6dZd3b0gOerfUcsczgHgJdSfeZlfWeyeah8c5gpfGeHfjZGfHegfSdSfIeEhUb6f6dag0fZffcQe8exe8fRfFcG' +
+    'e9g6e-hcefgFdPfzeEfsfRfMcrdQfteAewhPgMe4fwe0fhe7hSe_cDe3dpfRfve0fcekfCfFgBhLfOf_frfne4dQgVfpfVfEepf3hVenf7eug4gKfwfAfpgXezfofNeYfphCgJgpe6gqfNeFfrf8fjf-eWe2fnfH' +
+    'fThqgIfagNfigJgSgOgCePfTftfifffbflgyfbfahBhTfxgVf1gHfngFgWf2ggfgfEhMhpfhgDfjgOhHgCfbfjh4fLfvfnfNfmgqg2gpfcgdfvfXhFf5f4f3fKfhfkffVSjhgCauhXWjboKWexbMapL7drdqd-Yp' +
+    'fPnzY5bofuieaAfWfmcEdxhfcsgejmXDbCpTk7M5fIclf_dcgFUhfifLdPU3gAYreNhkgxmRaqigQNOjhkX-f8fqPjbHhTVSi4ahLvm8cAilZsbTeFZfeFopiIYBcJg8lScNc-hPdYaFftc_jijDbqXBevhSbnk5' +
+    'eRY5Zgn-dWjUGNhDgle9lIaZhvk0hVizgUdfc5YmazaWl4dpZpomhpiHhfk1e4kFgufufGg4fcgAgIgafqgbgegFf5fwgdgGgagRgVfsgTfSfZeUj6gdgshagMgQfPf4fqfxgPgKfLfhf_f6hgf3kughgVgIg3fj' +
+    'fhfBgff8fhf4f6g3gHgQeTdQgHgIfpf6f9g9gHf_hOf9fmgGfef-gfgOg3fQghgNgWhDf-gngDf8gPeKd-fmfugVglf9iUgRfshBf2gJf0gjc4fjbFfmeNf_gQgMefgFgKhLgVgofFgAgLgGhYgFddfogWgUgpgF' +
+    'gcfZZzflgVf2gCgGe6gCgOgSf8fdgpgBgEgFf6f_fVe3fWelcgf9gJgTf6g8fef9fpgFftf3fagGfifKX0egcBgegMf6gYfwf7gKgSfOfzfif0gqfLf4eOfsgbgUf2f8gigAfFfqgBfwfxf7fYgWgPgngsfBg8gZ' +
+    'gDgRgJgCfdeVezfGaCfTfrglgSgrfYgDfkfbfxgUfAgHdpfahbeRXHgxgSgYf2fbf9gUgZejelfSgCg2e_f_fxfjhsgVf7gJgpfvbVgAe0gFgSgOfEgggcgOf1gKgaf6gCgUgdfogRfXffexdvgQgfhZgPgGfrf6' +
+    'fwgHgKgAfgfrfSgEaWfudBgWgQgCgrfnfqfTgUgLfeftgFgsgXf9d1fvgQgLfwgBf9hGhOfshVgFfhf5fWfpgYgjgwexgjgmgGg7f9gqgMgcgefqcvfrf7gIgnf-iEgNfbgsfwgAfGgab8fhYZfxbtf9f6gIeXgA' +
+    'gUhKgQg8fHgYgPgFhNf3eefngPf9gqgBgVfudLf2gVf2gCf9fPf9gMgRgJfdgjf9gFf1gBgCfxfffZeKcsfogLgjgKgcfcf_fqf_fzgCfZf6frfQeJfBb_gbgSgNgSfzgQgKgLfzfbfrfvgnfYgAfHe7grgQf4gG' +
+    'gqfzc_fpgDfzf9fvfZgagPgmgke9g2gQgkgKf_f8fSeTfLeKf7faf6gsgHgoflgGfdf1fngMfhgFcteve-eLdPgkgUgZgDfhgQgdgTeze_fSf8g4fIgPfcflh0gYfxgMgif1cvfwe9gNgUgGfCgWgRgWfugNgXf0' +
+    'gGgKgefwgJfcfpfic-gCgOhOgYf5f2f8gDgYgAgBfsfgeDgVYVfnbugHgJgBgnfvfnflgNgefafbgCgig3f7d3fXgbgRfxgDf_hHetfcgigFfdfrfUfpgogugteqgWg0gFg1f7gogYg-gif8ctfuf_f_gngDh-gM' +
+    'fNgwfrgQfLgQdwfwZdf9bZgLfsgKeRf-gahJgIhHfDgsgcgKg0f0esfagRf0gjgJgXf6eDfigqf5gCfyedf2gQgfgPfhgpgIgGfogEgCgGfofiejeLfigVgfgSgPflf-fsgIfogHfkf_eKf1fXfndggSgSgFgHf0' +
+    'gJgKgLgAflf2f9gofvgBfLgBgegNf2gEg0f_eVgOgXfqgDfXetgYgVgugofCg7gLgdftf_f-fPewfQdbgKfXgVgugMgUf4gCffgLfSgXfSgPd4eVfVeVergWgKghgVfqf5ghgZfGfZfagFhKfEgofafKh_gnfngU' +
+    'gpf2csfsfMgSgQgEe3gOgNgWfugMgRflgMf9gdf1gCgFfzgQcXgCgUg6gbfwfsf6gXgcf6gSfGfneDglXXfea4gCgLgCgjfqfrfzgDgmfXfQf9glhAf8ejfwgugUf3gGf-hJdpfNf4gJfvfferfog0g2gyeegFhF' +
+    'gFg0f-gkgfg6gjgZd3fwfqgDgigKh-gNe7gwflgNfwgEdhfzadgLcWgDfbgFeQgEgRg6gDhPfCg3gjgGgufkeyfhgTfxgggKgPf_exf1gNgAgAfod7fngVgngVfogggSgKf1gMgEgQftftexezfhgTgpgTgFfRf9' +
+    'ftgDfqgOfqgAeVf3fnf9ePgWgGgEf-fzgGgOgKgMfff6gNghgGgBfRgJgXgLf1gDgyf3fEhCgqfbgOfHdqgEgxg1g0e9g7gHgOfzgHf5fZe1e7dZf8fYgkgmgIgKgGf1fhgbfGgwfRgVexeUfYfSe1gbf-gvg4f1' +
+    'fsgEgif1fgfhgOhNfLg5ftfQhng5fdgMgnf7cxfmfbgTgCf6eyf1gJgZftgCf5fugSgFgdf5f7ghf3glcVf2gUgqgYfyfqf1gughf1gpe6fsdWgxWyfeahf-gBf_gYfbfgfwf1g8fXfFf8gehGf0enfYgxgPf6gJ' +
+    'gDg_dvfde8gLf6fTeEfXg5hAgyelf3hIgIgvf-gegthDgng-eufufqgEgkgSh3gQemg3flgJgQf3degBbsgTdTf4fXgFecgbgSg6f_hNe8hCgsf5gqfnfGgRgQfogcgMgLgLfJfxgZgEgEffeafDgUgzgZfkfKga' +
+    'gJf5gRgKgWfuf5e5fVfngMgsgbf4fXf_f0gAfngXflfze2f5fNgLepgSf1gCfpf6gHgUgLgYfhf6gJgggSgPfuf8gRf_f5gCgwgDfVhggafmgOe1d2fog1hQg2ewhDgHf6frgVf0fve8ewdlf6fngfgqgMgDgSfn' +
+    'fUgTe3hPfNggfGeffngTfRgVgAgpgif3fkf3gegDfZfogbhNfig2fpfDhWg2fcgSgbfwcxe-fWgRgefwe6fTgUgof0fNfSfjgef0gZfyf-fPfkfqctfigFgrgJgNfpfphBgjfugpfFfhdHgpV4fyajgEgHf4gSfn' +
+    'fvfnfcjKfUfkgbg5gJfkegfBgbgHfzgJgXhdd7fPeigVfmfueje_gTg4gperegg6g5gngOgRg8gIgtgge8fvf7gggrfkhegVeLhMgEgdf7fSd8g1chhCcZe0f1f-eqgffzgHf7i6ehg-gvf9hefmerfNf_fcgtgN' +
+    'gHgOeygZgygJf_fddbfWgbg8gLfjeSgbgTfrgSgKgWfyf_e-fgf9gKgugbf3fmf-f2f8fggbfvfmeqgCe1gNdegDfogAfkgHgFgLgOgYfcf0gTgXgbgYfYfygWgDf8gEgrfyeniFgHf8gCfEdpfzgwhbhCe4fff_' +
+    'gnfZgZf5f7fUfgdXfrfbgQgbf8fjgSfsfVf_e_hPfEgPeigEfZgje7gSgTgTgMfygJfxgYgSfafkgZhCgGgnfTfJgngifhgSgKf4dHfJfsgXf-fJdKfGgWhHfsgMfWgXgPfdgZgLgHfnf_hAf8d9gegRgbfvfzgN' +
+    'gygCfZf3ewfwc5gvYxgCfefkgDgLfyfxfmgIfygWf7fLf2fqgqf3gQflgRgGfsgZfzgGfQffdrgZf2fsfPetgog5gQezeSgvgJfHgEgJgEhWgdhef8cnftgFf_gKgAgNe0fPfbgYgmgqfKgXfEgOf6fzfngUfsfe' +
+    'gYgMf6hNfAgPhRfJf-hRf5gfgTgDgHgDgHf5fpfVf4gFfyfTfvfhgfhIgSf1fOgRgAeYgIf8f-gAgBfKf5exgZgGgGf8fygHf6f2fbgcfvgPf2gUf5gWf5f7f8grf3gTgFgRf5gVfvfjgPfkf7hBf5fygbgCfyge' +
+    'grflfwgAfxgxf2ezfuf2g-iQghfof0gEgCfegXf_fifMfleuf0fcgLgHfifmfngcf_fcewhkfxghfxfpf5gdgCfxgKhIgIgZf5gAfugWfkfZgmfgfVgfgCfygkgVfchNf1ftdBesfigYfpfGc1eNgchOfzgWfYgZ' +
+    'gNfYgagDgFfqgJfjf8dtgcgRgPf5f4gGgngAfdgKfAfqcugqZ1gKe3fqf2gFf1f2ftgJftgUf2fQf3fmgwf7f5fZgBgGfpgjf6fte1evdjgMfqfje6d3gog-f7eydLgbgIe8gFgDf7gygQgRfscaftgIf4f1f4gF' +
+    'fCfgfTgXhcgWewgSfIgcfnftf3gWfxfugbf8ftgpfVgDgrfLf_hFgDgrgDf_f2gEgBfzfGePfrgIf3fMflfzgohDgPfkfggNf1etgIf6f7gDgIfMfyemgKgBgHf1f-gMf5f3fPgxfygUfDgWf3gaf-f4f5gxf4f7' +
+    'gPgBf2gTfwfigdfxf5h9gBfxgGfwfxgUgjfkfmffffgjfxexfnfxg-iZgffPfwgTf4fDgYftfgfQf4ejf9fVf7fyf_f4f_ggfpfneihjfOhEffgyfzgxgBfkgVhEgQfogPf1ftgafgfOgefYfahagBf0gBf9fihN' +
+    'fmf3dKfDfJgafle-c3dLgchMfngefBgXgMfOgZf_f4fwgTfZgHdbgTfygDf7f8gFglf0fTgCetfmcdgqaPgJfLfnfsgGgAfifogVfqgYf0fIfwfXgrf4gGfPf7gKfjghfWfefUffeTgMfTfbfXeMgehGf-evdOgX' +
+    'gKe_gFgAf1gpgPfagAdDfkgDgLf7f7gNfDfvfRf7hVgdfggYfVgYgAfefugOf-fvgPfxfpghfigDgselgJg1gHgrgKf_fxgIf7fzftf8gEgNfze2f7fugphogEftfhgUgFfTgIfyfqfzf9fUgCfXf8f5f7fzf1gS' +
+    'f2fyfOhGgCgTgBgRf1gwgGfrfzgxf7gCgKgCf4gSfqfigaf8fugof5f_gMf7fqgvgOfhfzf_fyhAf5d3f7flgyh9fRf4fmf5gCfVgjgUfofzgTf3gCfif3fYf4gBf1gdgFffe-hWgBgQf2fxf-gwf9fdgOg8gFgO' +
+    'f-fofqf6fxfggWeufagOgDgBgegRfshAfWf1dNfXe7gZfQexcvcLgfhOfrgheagWgKfFgVf5fsf2gjfhgXcwgOftf8gJgEgGgdfzfNgAe1fecngoargGfVftfbgDgOfyfngWfkggfufGfufRg1gJgIfbftgKffgi' +
+    'fMfqfSfneXgRe6fUe4eWgYhPfqesdTgYf3e0gJf-ftgCgPewgId5fugCgGf-f_gJfRf0fKfog5gKfLgbeygYf_fMfygQgFftgPf7flgTfngBgeeDgIgngIgjgAgDfogJgEf4f9fzf-gbgDe4f1figuhxfxflfpgP' +
+    'gJfagKf1frfsf9fXf_fVf2frfwf1f0gWftfvfDhFf0gWfygRfrgtgEfxf0g_gAgCgMgAf5gJfufkgxftfvgdgGf_f8gDfjg7gjfdfwgFfwgvfqd2f9f3goh4fTf_fmgXgKfUgggEfpfqgff4f6fpgAfHfzgFfhgS' +
+    'gRfhfKhUgJgUfxgCf4hFf-fbgMg7gMgff9fgfff2f8ftgoedfigMf3gBgdgefrhEfFfyc_fJeogcfHeqc6bYghhRfdgpdigVgEfCgPfzfif5gxfigMcUf-fmf3gTgIgGgYfxfIfmfBfbcogsb2gKfZfkfPf_gWgC' +
+    'fsgffdgeftfMfte6g1gJf9frfZgJfggfezfqfTf0ebgWesfBfMeZgThXfcejdkgSf3epgGf9fpf3gOe3gJeufwfvgMgAf-gNfRf5fIfngagGfIgjfhgbgKezfugSgUfhgMf6flgNfsfygWdqgMglgHgWf8gEffgG' +
+    'f0f4f7fvf8gfgBepfufugxh8fTfnfcgNgJfYgKf1fhfogFfggAfWfwfef6f8fvgZfwfwe9g9f1gXfwgYf0g3f6fufxhHgEgHgOf9f2gFfwfjggfAf2gWgIgBfpgHfeg2f_faf8gBf5gzftd6f9f0gIiAfLgQfkgT' +
+    'gRfUgegQf2fvgvgEgDfsf4e4fuf5frgkgWfSfXhAgPgPf1f-f7hAgDfdgNg6gSgZgOfTfif6gSfsgfeofggQf4f9gfgQf_hBe0fxdIfZekgde6eodIa-gohXfZgrcngBgIe4gSf7fWf0g_frgVbofdgAfsgsgfgK' +
+    'gff3fDfMe-fRcrgxcBgQfffZfCgDg1gAfugxfVgcfke9fpeihHgEgNftfMgKfZgke2f5fEgCevgKeXeNe_ebgGhafVe0eZf6gBfMf9ftfjfzggfigBexfefWgAgOf_gHfMf4fKfrgSgJe-gNfqgGgSeZfmg2gQft' +
+    'f_fqfcgJftgEgKd1gPgZgPf-f9gUfZgTgQf4f1gFf4gvfyegf6flf8hYfIfzfngDgGfXgOgRfvf7gdf9gAfjf-fWf0f3fsgQgCfrfdhNgBggf2gGf5gmf4fWgIhXgJgWgDfrfpgIf3fvgbeLfsgPgEf9f_gNf-hN' +
+    'gCfyf7gEf3glfwe1fuf4fCgxfegJfugNgEfigCgXf4fxgqf1gCf1fyfTgBf6fxgWgCf0gFgsf1gbf3f8fxgwf-fogWg4gNgagFfQfmfrgKf1gbe-fvgFgFf9gJgLf7gyeefZc-fAeIggeoeWdHaxgohRfQg-b_gA' +
+    'f-eugHf9faf4hVf0gMZufJf5fvgvgdgOgmf1fGe_eefTcrhAcegCfFfNe8gAg3gDfpgufXgefvezfeeFhXgEf1fze9gMfUgsevf9exd2d6gKeVekeWeCf-hke5erdggGfjexf_f_fyfxgkfLfnexfofGgGgOf7gI' +
+    'fMfofGfDgkgEeZgqfKgTfmePfqgmgbf0gHf3fMf-fqgAgPdYgKgIf7gGf1f9fZgMeif3fNeye6gYgBePfpflgyhyeXfifMgOfPeIgGf8fsfsgWe9fsfTf1fHf8gGf-gPf6fee_fnf1gEfLgpfog7fzfIfzgWgIgA' +
+    'gNf-fwf_f6fVgoeSfyf9f_fkfdfofVgvfZe0fAfjevgvfIc8fafSg8jtehe8fagHffdggJe0fMfJglfBgTfTfgeMgogBfjgwfnfPdwgnfPh8fFhdfeh2gIfCfyhHg-fegWfnejfhgZe1iDedfsgEf4fZfFf8eMg_' +
+    'eYfdcpfVeegZd6d-dpaIgfhSfFg6bhf-f6evf8gIf1frhGf5gZaZfLfcfmg4gpgNg0fze_ezfJfUcNg7cZf5fNfLeegKhHf_fzgmfcgffxe4fVdfg3gYf1fqfGgKfEgve4fqfRgFeugDd5d7fAepf3h5emexehfi' +
+    'gGfBf8f7fhftgqfvgIfUfhexgCgDgIgXfHfpfKfNgKgffMggfjgIgHeLffhMgeftgIfsfBgFfsf3gjdbgOgkgRf8fagTfOgXfvf1f1f4fqgofpeGfsfhfYhEeggMfhf-gHfEgRgbftf6gmf8f2fhf8e6f0f7fzgS' +
+    'gCfpfehAgEgbf-gLf9gwgHfJgPhTgHgcf6fhfYgCgSfpg1eOffgWgAgHf-ggf9hqfzfuf2gAf5gpfqe8f1fue8ghfbgNftgNgIfigJgZf4fqgtgAgJfqf0fTf3gKfwgRgSfzgFgef-gLfyf3f5gkgAfsgVgsgNgg' +
+    'gIfXfmfogQf9gkfKf1gRgEf1gDgJf_hHeFfZc6fsefgbdAdudnZ2gUhVfAhCbWfufzetfvgagOfpg9f4gEape3fRfZg8g4gMg7f2fBelfFfWcPhFc7f1fSfAeSgNhMgEfxgkfVgefuerfXdPgpgQfmf1fBgLe7gu' +
+    'ecfafMgQeYf2d5dEeoedflhwetedd3fhf0etfxgQf3fcgefsgKfGfgekf7gDgJgUfAfXfJeIgKgde4grfXgWf_ddfYgtgdfngAf1fEgHfkf4glc8gQgef8f8fSgKe-gjfnfrfxf2frghfYeNfqfhfmhZekgDfUf0' +
+    'gEe-gQgWfpfvgPf_gEfff3evfvf6fvgjf7fwfOhHf_ghf5gSfzgsgBfGgRhcgXgXgEfkfMgMf_fhgveOfogIf2gJfqgdfqhrftfbf7f2f5gnfzehfxftetg_e_gMfzgGgLfMf_glf6fsgsgDf7fhfpe5f6gSfpgd' +
+    'gdfegVg0f7gdgBgCf3gygHfhgJg-glgmf8e9flfPgffogZfDfpgRf3gCgSgPgQhKd7fVcefyeqgdcadKd_ZggJhVe6hBa4fefseufhg1gzfkguf3gCarekfIfMhNhEgLg3f-fCeSfIfYcGhHeCgMe9eteVgShEgL' +
+    'fxgjfUgXfqevfVc7gUf7fuf9e8gPe8gsepfSfIf-eVf7dycde5effShxeeejeRfSf3emf2gbgBfLgMfsf-fLfZeQf_gIgOgifCfOfDdrgDgje2g1figHgGdZfigdgffnf8f8fIf8foftgtchgOgegEfmfGf7e3g4' +
+    'fgftfyf9fkgYfaeQf0fmfYg_eaf8fdf_gPe9gSgMfqfsgJgAgFfWf3edf6f4fygngRfnfNg8gDgnf_gkf6gtf6fFgUhXgegggEfhfQf6gEfhg3eKfZgTf4gCfogefchlfofff1f-f3gjfneaf1fzeqgdfGgMfogK' +
+    'gPfLf_g4f7fugxgDf6fofie1fzgNfnglgWfWgOg1f0gafwgFf6g9gEfggggkgrgff9e2fYfSgtfpgve4fbgLf4f7gPgWgRhsd3fKcjf9eqgWcLcrd-ZufzgxewhLbPfNfle-fOhMhOfsgdf1gNbMeIfBesh3hggN' +
+    'g5gMfEd6fDfdb3hLdIgZe7eOeTgQg5gHf0gmfFgSfweffUcHgFf2fzfke_gKe3g0e9fSfSgAedgBeVcLeoeUfQgxeceYeJfQgEe1frgagMfdgDftgMewfMdwfsgFgEgye_fqfMergAgxfDg2fpgBf_djf2g5gYfy' +
+    'f-fbfDf4fkfihFcjf3gRgIf9fHf-fShRfEftfpfrfnggfferfrfgeygmecf-fZf8gEe2gOgbfrf1gEgEgDfMfre9f8gBfygcgTfgf1gyf8glfsgRfvgof5fXgZhYgVgTf6fCfSf0gHfvg2ekfegPf8f5figVfthf' +
+    'flfuf1gFf2ghfqe3fqfwe3gkfEgQfogKf-fTfwgof1fjgYf6f4fjf2fWgBgGfwgfgjfqgFgXf4gNfvf2f-gff7fegTgvgSgof-fPfifjgQfxgwfAfxgGgCgBfrgTf6hNdbfWcagFe5gcb3bqeHZVfihFeqhFalfP' +
+    'fXe8fAhkhofpgAf2gdbTdZegeyhnhCgVg2gdfIdYfGfebqhac_g4eoeJeogFgzf_f7gOe4gCfyecfUcWf3fkfffeejgBeMgyfAfFfMgKeIgNd4bgekeVejgkeIdyd_fUfzeIgCgQgSfCftfkgBe7fudqfKgJgDgo' +
+    'e5fSfPdMf1gtfJhHfjfhf0dDgAgNgSfmgEfpfXfmf4fthQblgDgRf-fDfaf4fghsfIfTf6f2fbg2fMeRflfXfOgZeZflfPfmgAeygIftf7ftgCf4gEfKfieXgAgkfxgrgBfwfGgAfpgxfwhDf0g9f9fQf2hFghgR' +
+    'gVfsfLflgRfjhDeafUgFf5f4ffgbfwgpftfgf8f_fqg9ftenf2fneagne3gQfegUgIe2f3hRfsfkgefuf5fhfTe3f6gxfkgtgqfLghgbf-gmf2gKgDhEgDfegmgngmgVf7eufPfGg6fgg5fIfTgCgGf6gCgPgZhs' +
+    'eYehc9g-e5gSdubGdraxeZd_eJhDb3fMfWeydGiBhufHfGftgVbXfSb3eagMhIgghwhIfHcwf5ftcDhQbEgJe3a_gcf8g3fsffggeqgcgJejevbBetfkfofpePfye1hdccfEfMfQepfzehdJeUeIcec_d6fieRf2' +
+    'e3eRfXftf4fEfUfxgCepfVeEe2gEfugNf5gbf_flgUgIe4hPfUfkfddxhngmgnfcgGe2emfYgLfNfbcafKfvgGf8eXgpfwgMfBfvf4fefjf4fcfDfsfneSfteSgFfMf1f_fAfzgLgFfhfyfvgDfQfjfbfzgFfvgP' +
+    'gBfqgGf3f4gbftgefzgPgAfgg5hFgYgFfve0fHfdgVfrg8epfkgMgCf9evgKf6gVf3fxfvgGftgafsfDfzfsfPgzfGgNfcgYgIffgAgagBfjgMfwgKfqfyfmfyf9f2gxgRffgBgZgCgefpf0fugbgIfrgYgogXgq' +
+    'f6fQfefdgDfxhGfEf2gQgEf4flgXf5g7bKficqgbeqiPcVbTd4ZoccYqeXfrcIfxfZfQeehihffjfIfwghcMdidddkhGgjghhJhMfVcJf2gKcHhma9gae4cAfieAglgdf5fNeDfXgke3fJaMfZfWfjfEd0fPeSfz' +
+    'ecfIe5fEd9gWdoaWeedxendXe6dydkfXfAdogWfwgQfGfNfif5eSfhdOfUgWfvgYfCfHfNedfmgWe0gnfogIf6dKgSiTfzgMf8fZepfogKe-g6cEgQfff3eugNgEfLgJe7e-fufbfIgTepd5flfaecfPeSf5fJgB' +
+    'gHeYfufof9fcfWfjf1e2e0dcfmgpfhgkgbgAfEe_fmgbfyhYf3hRf7fCgEiHgYgWgGfke1fWgyfNgdeSfRgGf6fpfMgSfhgGfveofkf7fUgufDemfdfUejgheigmfXgigaeue-g8fpfMgSfggDfSe8e6fvg3fEg4' +
+    'hOe1gVftfsg1ffhQfwh-gFfQhIg8hJgifveee3ekhvfUhWfAe8gMf3foeDgPgzgzY-fpdIgFd5h-b6Z8ePZgbbUiegfgdGgEfze8eGhAhPfoe7fogocfdMdeeDhcgWgUg-hQfScXfsgDcXhybpgSfKa3gQfegWga' +
+    'f2ePeRe_hFe_e6aTfzedfwfSdrfNeidtdte3e-eteJgHdzakeqd7eaduemd9dEfPfidUgVfwgOfMe_fpf2dafocSfDghfigIfIfefSerfTgLe0gtflf8f0dngihXf4f4fzfMeLfkgVe4gzbhgNf1f8e6gLgJfofl' +
+    'fTesflfofEgHezd_fQfJelfdeKf9ewgKgdeCfqfafyfhfZfsgEereldjf0gsfagTgUf4fNe9ffgafYhffzhMf4e7gjhVgjgHf8fLenfPg1fGggeSfLf-gCf0e-gUf0fgf3e_ftf6fcgcfJeofhffehgSeXhCfOg9' +
+    'gSeme0gwfdfPgOfugGfQfLe3fsg8fNgqhAezg0fTfwgnfohZfyiOf_fVhWgnhngbfzege-ethefhhTeze-gGf8f6dcgigugZXkfydJeWd6gHbTZBewZkafT3ejfacxgNfYeXdZgug6fqfSfogZbJdLdYfqhfgYgp' +
+    'g0hPfNcufmflceh-cQgWfNabhAfhgLgPfmc6eCelhie1euZfgGd4fsfLdgfVfaaOdFfCe2eMeeeveBbdehd8dpdBeAd2dRfcfKc0ghfugEfVe3fsfsdVe0bGfmgqfUgLfNgBfWffe6fuejg_ftfXfodwhIhQf3e-' +
+    'fmd_dofAgue0gdb1gPgSgAe5f8gjf4e8fYfDfcfhfGfjfCeQfRfRerfeeAgDeXgCgYdxflfifsfafUfwgAete7eAgBg2fQf9f8f3feepfngOfQhufzhAfye6g2gYgoftfueueke4g2fKgTeWfEgRf4fzecgrgIfN' +
+    'f5fDfugHfWgEfZe4fefWelgfeKgzfGgmgHe0eugTfvfEf5fjf5fQfifIf7gifWfyhKfHg3fDfygrfxhwfziCf5fghdgVhxgVfxe4fPe-hIfoh1e-fOgbf-f2cmgPgwgTXWgHdldmd-dsbaXpewZuaqTzelfQcng9' +
+    'eyd3cxgfgkfUfYfsgCZvc0bkghhAgMgugog5fKcNflfoc7iDefgKfXZhhdfWgSdZfXbReReWiEepfhYxgYc_f1fbdlfagTZQcie4eSd0evcodvcSewdudncKdMeRdfg0esbag5fif9fRfDf0fodGdkb1fkgFfvfN' +
+    'e6f_fafnerfpeXhPfwbbfodWhsgUgIdEfHdPdbeThqetf6cQgAfOf2exfchBf6dbfbexfXfdewewe7eie8fWeVfqd_gAeNhFgbd9fIfcfyfOepfsf9eifAezfogXfafMfcfpgCeqfvf9fghkf0eNf8fTg6fvhJfK' +
+    'fOemeZeugmfUgeeRe7f3f7fpdsgcgCfWgLfMfjf2fVgMfXfAfbfUemgYd4g3e7gugLe7e2f3f9fHfsf4f_fPfffVgDgDflfZhDfEhReif8grfuiBf3grgAfrhNgPiFgffrfHfLfOg5fjihe-fUgMf3gActgEgogK' +
+    'XRgBdsdid4ckbGXkfbaIZsURexfdb7h1fPckdEgRgNfJfOfxfsZudBb-hHgLg4gxgPgRfSazfpf8dliAfQf1fMYDhieKgxbtfeaWePeZiFe6gCXfgacOfefkdnfEhLZqcde7eUeCelb4c4bmekdxdVb5cwecdBg6' +
+    'gMaufnfIfoeqfYfwflddcYcEfef3f3ewenf2fSgFetgMd_hkfgZ6fqdZh6eug6cIfIcTdYeshzf1eycZgUdif5eqfHgdgbdRfefHfdflerekfAeme-fVd5fZdmf6eRhDg8eAfEfWf0e7edfrfxele8e0fkf-gBfH' +
+    'fDfUgGeQf1f5fghbf3ekf3fWhMfChKfGe6eeeOeogofigdeZe8fbf8fvcdgAgDfXgKfSfsf0fcf6fWfCfifke9gVeQhPfEg5gXe6fMgCf7fTfffwf6fWfsfbgKf-fjfehVe8hee-gGgof4iDf0gafzfshDgjh6gn' +
+    'fifKfJfMg4foibfAfTf_gFf3dRfzgfgPTldfXTbzdeYuWTJJeLReTdJLdPjfXqjVe9Y2XUbdc1dOcghoemYLZwVnkjfShehCxRZyeAOrhRh3Vzk_b7iNaROnileDi9o4faTWcZaUmkonf8OEdTYTdSeJbGegfrRL' +
+    'hag9dehxi6aijIqHmvnigFZhjrZIm7ZKfClHcRcSddgmc4fCiur0gFhhamdMazYpWyb7g8fCh0cnbUY9qBXImym0beYca-aFgOjWjTb4YGffZqn7Zwdvhlhie4cicWaAagdqSzfMdhaia7ZveTbfazYRdmW-dmbZ' +
+    'fJcwaSc8cNcabtazfPgMbzaNajfFakaZYzZodFbifcegPyczdWZDe7d8dFb4eVaRfWd-eYZtY9czdFbPYNdHe7eabSd2aoaf';
+var TB_W2 = 'gibqabfRfGg6aHe6yOgsfWUddlbVh1ktiwaxcibghzcReTe-dJbAg4YGfLmtfXe6e6i1eYeTgLdCczhhh9fEeccxg4gqgbe7jCg6bJfMe5gUgUaGZUhrg8cjfDf-hvfEevf-h5grdkcwdygck-eFaZfpSuf3ejd7' +
+    'gdfUfwgke3frhWhGggeofJfPgqmUi_bzgygmfPfVfdgWhSg8hOhhgEeLfJe1gUiBiLYyc9fVxTexhBg8R3ewcugpgkf0c0dyWVfMhFh5g-gFeogmlogJg5hAfBhBgXejgNeVd7fWfGgcepZqhyfIfJgcg8gkfOfV' +
+    'fdgxgzhmg0ePcvgQfUfxhYkzjaeJgGf9azbpeReNgnfAfHh1hScdjugzdlpFknaYf6dUdZ';
+var tbNet = null;
+function tbRead(t) {
+    var out = [];
+    for (var i = 0; i < t.length; i += 2)
+        out.push((TB_ABC.indexOf(t.charAt(i)) * 64 + TB_ABC.indexOf(t.charAt(i + 1)) - 2048) / 100);
+    return out;
+}
+// Seat p has just moved: how good is it for p? target 1: only winning counts.
+function tbValue(st, p) {
+    if (st.off[p] === 15)
+        return 2 + (st.off[1 - p] === 0 ? 1 : 0);
+    if (!tbNet)
+        tbNet = { a: tbRead(TB_W1), b: tbRead(TB_W2) };
+    var a = tbNet.a, b = tbNet.b, sum = [];
+    var j;
+    for (j = 0; j < 64; j++)
+        sum.push(a[196 * 64 + j]);
+    var put = function (at, v) {
+        var o = at * 64;
+        for (var k = 0; k < 64; k++)
+            sum[k] += a[o + k] * v;
+    };
+    for (var s = 0; s < 2; s++) {
+        var who = s ? 1 - p : p, base = s * 98;
+        for (var r = 1; r <= 24; r++) {
+            var c = twOwn(st, who, r);
+            if (!c)
+                continue;
+            var f = base + (r - 1) * 4;
+            put(f, 1);
+            if (c > 1)
+                put(f + 1, 1);
+            if (c > 2)
+                put(f + 2, 1);
+            if (c > 3)
+                put(f + 3, (c - 3) / 2);
+        }
+        if (st.bar[who])
+            put(base + 96, st.bar[who] / 2);
+        if (st.off[who])
+            put(base + 97, st.off[who] / 15);
+    }
+    var o = [b[192], b[193], b[194]];
+    for (j = 0; j < 64; j++) {
+        var h = 1 / (1 + Math.exp(-sum[j]));
+        for (var q = 0; q < 3; q++)
+            o[q] += h * b[j * 3 + q];
+    }
+    var win = 1 / (1 + Math.exp(-o[0]));
+    // over several games a mars is worth two of them
+    return st.target === 1 ? win : win + 0.5 / (1 + Math.exp(-o[1])) - 0.5 / (1 + Math.exp(-o[2]));
 }
 // Dashboard: every match being played now, search by match id / email / wallet number / name,
 // and a referee's live, read-only look inside a match: both hands, every move and its timing.

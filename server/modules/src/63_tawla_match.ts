@@ -199,7 +199,7 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     var bs = eng.turn;
     if (!state.botPlan) state.botPlan = { moves: [] };
     var kind = eng.phase === 'roll' ? 'roll' : eng.phase === 'confirm' ? 'done' : state.botPlan.moves.length ? 'move' : 'think';
-    if (!waiting && botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan as { moves: TawlaMove[] }, botConfig(nk).level, twRand(nk))) {
+    if (!waiting && botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan as { moves: TawlaMove[] }, botLevel(nk, state.stake), twRand(nk))) {
       state.timeouts[bs] = 0;
       state.deadline = now + TWL.TURN_MS;
       changed = true;

@@ -652,4 +652,38 @@ test('amounts in messages are written without the browser-only number format', (
   assert(!/toLocaleString/.test(S.pushText.toString() + S.arText.toString()));
 });
 
+console.log("The platform's players");
+test('they think harder only where no dinar is at stake', () => {
+  const nk = { storageRead: () => [], localcacheGet: () => null, localcachePut: () => {} };
+  const was = S.botConfig;
+  for (const level of [1, 2, 3]) {
+    S.botConfig = () => ({ level });
+    assert.strictEqual(S.botLevel(nk, 1000), level);
+    assert.strictEqual(S.botLevel(nk, 0), level === 3 ? 4 : level);
+  }
+  S.botConfig = was;
+});
+test('the strong ones play by the rules, and domino memory never goes past what was shown', () => {
+  const R = (n) => Math.floor(Math.random() * n);
+  let won = 0;
+  for (let g = 0; g < 30; g++) {
+    const st = S.twNew(R, 1), plan = [{ moves: [] }, { moves: [] }];
+    for (let k = 0; st.phase !== 'game_over' && k < 5000; k++) assert(S.twBotAct(st, st.turn, plan[st.turn], st.turn === g % 2 ? 4 : 1, R));
+    assert.strictEqual(st.phase, 'game_over');
+    won += st.winner === g % 2 ? 1 : 0;
+  }
+  assert(won >= 18, 'strong tawla won ' + won + ' of 30');
+  for (let g = 0; g < 60; g++) {
+    const st = S.domNew(R, 30), mem = S.dbNew(), me = g % 2;
+    for (let k = 0; st.phase !== 'game_over' && k < 5000; k++) {
+      S.dbWatch(mem, st);
+      if (st.phase === 'round_over') { S.domNextRound(st, R); continue; }
+      const no = mem.no[1 - me] || [];
+      for (const t of st.hands[1 - me]) assert(!no[t[0]] && !no[t[1]], 'thought a tile impossible that was there');
+      assert(S.domBotAct(st, st.turn, st.turn === me ? 4 : 3, R, mem));
+    }
+    assert.strictEqual(st.phase, 'game_over');
+  }
+});
+
 console.log('\n' + passed + ' tests passed');

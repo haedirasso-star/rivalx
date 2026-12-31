@@ -53,6 +53,14 @@ function botConfig(nk: nkruntime.Nakama): BotConfig {
   return d;
 }
 
+// How well a platform player thinks in this game. In free games the top level plays with everything it
+// learned (97_brain_*). Where a person's dinars are on the table it stays at the level of a good
+// player: the platform must not sit a machine nobody can beat across from paying people.
+function botLevel(nk: nkruntime.Nakama, stake: number): number {
+  var level = botConfig(nk).level;
+  return stake === 0 && level >= 3 ? 4 : Math.min(3, level);
+}
+
 function botList(nk: nkruntime.Nakama): { id: string; name: string }[] {
   var objs = nk.storageRead([{ collection: BOT_COLLECTION, key: 'list', userId: RX.SYSTEM_USER }]);
   return objs.length ? ((objs[0].value['bots'] as any[]) || []) : [];
@@ -233,7 +241,7 @@ function twBotPlan(st: TawlaState, p: number, level: number, rand: (n: number) =
       var key = twKey(s);
       if (seen[key]) return;
       seen[key] = true;
-      var sc = twBotEval(s, p);
+      var sc = level >= 4 ? tbValue(s, p) : twBotEval(s, p);
       scores.push({ seq: seq.slice(), s: sc });
       if (sc > bestScore) {
         bestScore = sc;
@@ -253,7 +261,7 @@ function twBotPlan(st: TawlaState, p: number, level: number, rand: (n: number) =
   var start = twClone(st);
   walk(start, []);
   // a person sometimes picks the second-best play
-  var slip = level >= 3 ? 6 : level === 2 ? 15 : 30;
+  var slip = level >= 4 ? 0 : level === 3 ? 6 : level === 2 ? 15 : 30;
   if (scores.length > 1 && rand(100) < slip) {
     scores.sort(function (a, b) {
       return b.s - a.s;
@@ -282,12 +290,16 @@ function twBotAct(st: TawlaState, p: number, plan: { moves: TawlaMove[] }, level
 
 // Domino: plays the tile that keeps the most options and sheds the most pips; draws or passes
 // by the rules.
-function domBotAct(st: DominoState, seat: number, level: number, rand: (n: number) => number): boolean {
+function domBotAct(st: DominoState, seat: number, level: number, rand: (n: number) => number, mem?: DomMemory): boolean {
   var legal = domLegal(st, seat);
   if (!legal.length) {
     if (domCanDraw(st, seat)) return !domDraw(st, seat);
     if (domCanPass(st, seat)) return !domPass(st, seat);
     return false;
+  }
+  if (level >= 4) {
+    var mv = dbPick(st, seat, mem || null, 150, rand);
+    if (!domPlay(st, seat, mv.a, mv.b, mv.side)) return true;
   }
   var hand = st.hands[seat];
   var other = st.hands[1 - seat].length;

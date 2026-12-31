@@ -657,7 +657,7 @@ RENDER.bots = async (r) => {
         <div class="field"><label>حد الخسارة اليومي لكل لاعب</label><input id="bl" class="ltr" type="number" value="${c.dailyLossPerBot}"></div>
         <div class="field"><label>حد الخسارة اليومي للجميع</label><input id="bt" class="ltr" type="number" value="${c.dailyLossTotal}"></div>
         <div class="field"><label>أقصى سيولة يحملونها معاً</label><input id="bq" class="ltr" type="number" value="${c.liquidity}"></div>
-        <div class="field"><label>المستوى</label><select id="bv">${[[1, 'متوسط'], [2, 'قوي'], [3, 'مخضرم']].map(([v, t]) => `<option value="${v}" ${c.level === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="field"><label>المستوى</label><select id="bv">${[[1, 'متوسط'], [2, 'قوي'], [3, 'مخضرم']].map(([v, t]) => `<option value="${v}" ${c.level === v ? 'selected' : ''}>${t}</option>`).join('')}</select><small class="muted">«مخضرم» يلعب بأقوى تفكير في المباريات المجانية. في مباريات الدينار يبقى بمستوى لاعب جيد.</small></div>
         <div class="field"><label>عدد اللاعبين</label><input id="bc" class="ltr" type="number" min="1" max="32" value="${c.count}"></div>
       </div>
       <div class="row" style="gap:10px"><button class="btn" id="bsave">حفظ</button><button class="btn ghost" id="brec">أرجع أموالهم إلى الميزانية</button></div>

@@ -192,7 +192,7 @@ function cardsMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
   if (eng.phase === 'draw' || eng.phase === 'play') {
     var bs = eng.turn;
     if (!waiting && botDue(nk, state, bs, now, eng.phase === 'draw' ? 'move' : 'think')) {
-      cdBotStep(eng, bs, cdRandFn(nk), botConfig(nk).level);
+      cdBotStep(eng, bs, cdRandFn(nk), botLevel(nk, state.stake));
       state.timeouts[bs] = 0;
       state.deadline = now + CDL.TURN_MS;
       changed = true;

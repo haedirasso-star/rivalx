@@ -35,6 +35,7 @@ interface DominoMatchState {
   bots?: boolean[]; // seats played by the platform's players
   botAt?: number; // when the bot in turn acts next
   botPlan?: { moves: any[] };
+  mind?: DomMemory; // what a platform player remembers of the moves everybody saw (free games)
 }
 
 function domRand(nk: nkruntime.Nakama): (n: number) => number {
@@ -107,6 +108,12 @@ function dominoMatchJoin(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
   }
   domBroadcast(dispatcher, state);
   return { state: state };
+}
+
+function domMind(state: DominoMatchState): void {
+  if (state.stake > 0 || !state.engine || !state.bots || (!state.bots[0] && !state.bots[1])) return;
+  if (!state.mind) state.mind = dbNew();
+  dbWatch(state.mind, state.engine);
 }
 
 function dominoMatchLeave(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, dispatcher: nkruntime.MatchDispatcher, tick: number, state: DominoMatchState, presences: nkruntime.Presence[]) {
@@ -187,12 +194,14 @@ function dominoMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     state.timeouts[seat] = 0;
     changed = true;
     alTrack(state);
+    domMind(state);
     if (eng.last && eng.last.kind === 'play') state.deadline = now + DOM.TURN_MS;
   }
+  domMind(state);
   if (eng.phase === 'play' && !domCanPass(eng, eng.turn)) {
     // the platform's player in turn: thinks, then plays (or draws)
     var bs = eng.turn;
-    if (!waiting && botDue(nk, state, bs, now, domLegal(eng, bs).length ? 'think' : 'move') && domBotAct(eng, bs, botConfig(nk).level, domRand(nk))) {
+    if (!waiting && botDue(nk, state, bs, now, domLegal(eng, bs).length ? 'think' : 'move') && domBotAct(eng, bs, botLevel(nk, state.stake), domRand(nk), state.mind)) {
       state.timeouts[bs] = 0;
       state.deadline = now + DOM.TURN_MS;
       changed = true;

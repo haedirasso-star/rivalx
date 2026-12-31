@@ -2,8 +2,8 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#0E0F11">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="إدارة RivalX">
@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/admin-apple.png">
 <meta name="robots" content="noindex,nofollow">
 <title>RivalX — لوحة التحكم</title>
-<meta name="claude:search" content="لوحة تحكم منصة تحديات الألعاب RivalX: بنك العملة UT، المستخدمون، التحديات والنزاعات، المحتوى والصور، الأدوار وسجل العمليات. واجهة داكنة عربية مع وضع تجريبي ببيانات نموذجية.">
+<meta name="claude:search" content="لوحة تحكم منصة تحديات الألعاب RivalX: بنك العملة UT، المستخدمون، التحديات والنزاعات، المحتوى والصور، الأدوار وسجل العمليات. واجهة بيضاء عربية مع وضع تجريبي ببيانات نموذجية.">
 <link rel="icon" href="icons/admin-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Anton&display=swap" rel="stylesheet">
@@ -115,6 +115,7 @@
 </style>
 <link rel="stylesheet" href="watch.css">
 <link rel="stylesheet" href="admin.css">
+<link rel="stylesheet" href="theme.css">
 </head>
 <body>
 
@@ -166,6 +167,7 @@
 
 <script src="watch.js"></script>
 <script src="admin.js"></script>
+<script src="football.js"></script>
 <script>
 'use strict';
 // ───────────────────────── state & API ─────────────────────────
@@ -379,8 +381,8 @@ const gameName = (id) => (S.content?.games || []).find((g) => g.id === id)?.name
 const RENDER = {};
 
 RENDER.overview = async () => {
-  $('#main').innerHTML = '<div id="homeAsk"></div><h1 style="margin-bottom:14px">ينتظر قرارك</h1><div id="homeWait"></div><h2>آخر الإشعارات</h2><div id="homeNews"></div><div id="homeRest"></div>';
-  drawHome();
+  $('#main').innerHTML = `<div id="homeHero"></div><div id="homeAsk"></div><div id="homeWait"></div><h2>دخول سريع</h2><div class="quick" id="homeQuick"></div><div id="homeFix"></div><h2>آخر الإشعارات</h2><div id="homeNews"></div><div id="homeRest"></div>`;
+  drawHome(); drawQuick(); drawFixtures();
   const o = await call('admin_overview');
   const b = o.bank, c = o.challenges, box = $('#homeRest');
   if (!box) return;
@@ -429,7 +431,7 @@ RENDER.users = async () => {
     $('#uk').innerHTML = Object.entries(KINDS).map(([k, v]) => `<button class="btn ${!q && k === kind ? '' : 'ghost'}" data-uk="${k}">${v}${r.counts ? ` <b class="ltr">${fmt(r.counts[k])}</b>` : ''}</button>`).join('');
     $('#uk').querySelectorAll('[data-uk]').forEach((b) => (b.onclick = () => { kind = b.dataset.uk; $('#uq').value = ''; run(); }));
     $('#ures').innerHTML = !r.users.length ? '<div class="card empty">لا نتائج</div>' : `<div class="tbl"><table style="min-width:0"><thead><tr><th>المستخدم</th><th>الرصيد</th><th>التسجيل</th></tr></thead><tbody>
-      ${r.users.map((u) => `<tr class="click" data-id="${esc(u.userId)}"><td style="overflow-wrap:anywhere"><b><bdi>${esc(u.username)}</bdi></b>${u.email ? `<div class="muted" style="font-size:13px"><bdi>${esc(u.email)}</bdi></div>` : ''}${u.banned ? '<span class="badge bad">محظور</span>' : ''}${u.email && u.verified === false ? '<span class="badge gold">البريد غير مؤكد</span>' : ''}</td>
+      ${r.users.map((u) => `<tr class="click" data-id="${esc(u.userId)}"><td class="wide" style="overflow-wrap:anywhere"><div class="ucell">${avatar(u.username)}<div><b><bdi>${esc(u.username)}</bdi></b>${u.email ? `<div class="muted" style="font-size:13px"><bdi>${esc(u.email)}</bdi></div>` : ''}${u.banned ? '<span class="badge bad">محظور</span>' : ''}${u.email && u.verified === false ? '<span class="badge gold">البريد غير مؤكد</span>' : ''}</div></div></td>
         <td class="num" style="white-space:nowrap">${coin(u.coins)}</td><td class="mono ltr muted" style="font-size:13px">${when(u.createdAt)}</td></tr>`).join('')}
       </tbody></table></div>`;
     $('#ures').onclick = (e) => { const tr = e.target.closest('tr.click'); if (tr) userDrawer(tr.dataset.id); };
@@ -456,7 +458,7 @@ async function userDrawer(id) {
         <div class="muted" style="font-size:13px">الأدوار: ${u.roles.length ? u.roles.map((r) => ROLE_AR[r] || r).join('، ') : '—'}</div>
         <div class="muted" style="font-size:13px">رقم المحفظة: <span class="mono ltr">${esc(u.walletId || '—')}</span> ${u.frozen ? '<span class="badge bad">مجمّدة</span>' : ''}</div></div>
     </div>
-    ${canMoney ? `<div class="card row" style="margin-top:12px;align-items:center;gap:12px;${u.creator ? 'border-color:#f5c45188;background:#f5c45110' : ''}">
+    ${canMoney ? `<div class="card row" style="margin-top:12px;align-items:center;gap:12px;${u.creator ? 'border-color:var(--gold)88;background:#f5c45110' : ''}">
       <div style="flex:1"><b>${u.creator ? '★ حساب مشهور' : 'حساب لاعب'}</b><div class="muted" style="font-size:13px">المشهور يشتري الرصيد من داخل التطبيق ويوزّعه على اللاعبين بدون حدود التحويل.</div></div>
       <button class="btn ${u.creator ? 'ghost' : ''}" id="crbtn">${u.creator ? 'إلغاء صفة المشهور' : 'اجعله مشهوراً'}</button></div>` : ''}
     ${canMoney ? `<div class="card" id="ptbox" style="margin-top:12px"><span class="muted">شرط اللعب…</span></div>` : ''}
@@ -625,7 +627,7 @@ RENDER.matches = async (q) => {
       ${r.player.recent.length ? `<div class="tbl" style="margin-top:10px"><table><thead><tr><th>اللعبة</th><th>ضد</th><th>المبلغ</th><th>الحالة</th><th>متى</th></tr></thead><tbody>${r.player.recent.map((c) => `<tr><td>${esc(gameName(c.game))}</td><td class="ltr">${esc(c.vs || '—')}</td><td class="num">${coin(c.stake)}</td><td>${esc(c.status)}${c.winner === 'me' ? ' · فاز' : c.winner === 'other' ? ' · خسر' : ''}</td><td class="mono">${when(c.at)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>` : ''}
     <h2>${q ? 'النتائج' : 'كل المباريات'} (${r.total})</h2>
     ${!r.matches.length ? '<div class="card empty">لا مباريات الآن</div>' : `<div class="tbl"><table><thead><tr><th>اللعبة</th><th>اللاعبان</th><th>المبلغ</th><th>منذ</th><th>رقم المباراة</th><th></th></tr></thead><tbody>
-    ${r.matches.map((m) => `<tr><td>${esc(gameName(m.game))} ${m.live ? '<span class="badge ok">جارية</span>' : '<span class="badge">بانتظار</span>'}</td><td>${names(m)}</td><td class="num">${m.stake ? coin(m.stake) : '<span class="badge">مجانية</span>'}</td><td class="num">${ago(m.startedAt)}</td><td class="mono ltr" style="font-size:11px">${esc(m.matchId.split('.')[0])}</td><td><button class="btn sec" data-watch="${esc(m.matchId)}">مشاهدة</button></td></tr>`).join('')}</tbody></table></div>`}`;
+    ${r.matches.map((m) => `<tr><td class="wide"><div class="gcell">${gameArt(m.game)}${esc(gameName(m.game))} ${m.live ? '<span class="badge ok">جارية</span>' : '<span class="badge">بانتظار</span>'}</div></td><td>${names(m)}</td><td class="num">${m.stake ? coin(m.stake) : '<span class="badge">مجانية</span>'}</td><td class="num">${ago(m.startedAt)}</td><td class="mono ltr" style="font-size:11px">${esc(m.matchId.split('.')[0])}</td><td><button class="btn sec" data-watch="${esc(m.matchId)}">مشاهدة</button></td></tr>`).join('')}</tbody></table></div>`}`;
   $('#lgo').onclick = () => RENDER.matches($('#lq').value.trim());
   $('#lq').onkeydown = (e) => { if (e.key === 'Enter') RENDER.matches($('#lq').value.trim()); };
   if ($('#lclr')) $('#lclr').onclick = () => RENDER.matches('');
@@ -640,7 +642,7 @@ RENDER.bots = async (r) => {
   $('#main').innerHTML = `<h1>لاعبو المنصة</h1><p class="sub">يملؤون الفراغ حتى لا يغادر اللاعب إذا لم يجد خصماً. يلعبون بنفس الزار ونفس القوانين بلا غش، ومهارتهم فقط هي الفرق. في مباريات الدينار تظهر أسماؤهم بعلامة «لاعب المنصة» ويختارهم اللاعب بنفسه، وأموالهم من الميزانية ضمن حدودك.</p>
     <div class="grid g3">
       <div class="card"><div class="k">مباريات اليوم</div><div class="v">${fmt(r.today.games)}</div></div>
-      <div class="card"><div class="k">صافي اليوم</div><div class="v" style="color:${net >= 0 ? '#10b981' : '#ef4444'}">${net >= 0 ? '+' : ''}${fmt(net)}<small>${esc(S.cur)}</small></div></div>
+      <div class="card"><div class="k">صافي اليوم</div><div class="v" style="color:${net >= 0 ? 'var(--win)' : 'var(--bad)'}">${net >= 0 ? '+' : ''}${fmt(net)}<small>${esc(S.cur)}</small></div></div>
       <div class="card"><div class="k">ما يحملونه الآن</div><div class="v">${fmt(r.held)}<small>${esc(S.cur)}</small></div></div>
     </div>
     <h2>الإعدادات</h2>
@@ -784,9 +786,9 @@ RENDER.gift = async () => {
     try {
       who = await call('wallet_lookup', { walletId: v });
       $('#dwho').innerHTML = `<div class="row" style="gap:10px;align-items:center;padding:10px 12px;border:1px solid #10b98166;border-radius:12px;background:#10b98114">
-        <b class="ltr">${esc(who.username)}</b>${who.verified ? '<span class="badge" style="background:#4ca6ff22;color:#4ca6ff">موثّق ✓</span>' : '<span class="badge">غير موثّق</span>'}
+        <b class="ltr">${esc(who.username)}</b>${who.verified ? '<span class="badge" style="background:#E1EEFF;color:#0B4FA8">موثّق ✓</span>' : '<span class="badge">غير موثّق</span>'}
         <span class="mono ltr muted" style="margin-inline-start:auto">ID ${esc(who.walletId)}</span></div>`;
-    } catch (e) { $('#dwho').innerHTML = `<p class="muted" style="color:#ff6b4a">لا توجد محفظة بهذا الرقم</p>`; }
+    } catch (e) { $('#dwho').innerHTML = `<p class="muted" style="color:var(--bad)">لا توجد محفظة بهذا الرقم</p>`; }
   };
   $('#dt').oninput = look;
   $('#dgo').onclick = async () => {
@@ -853,13 +855,13 @@ RENDER.buy = async () => {
     $('#bm').innerHTML = info.methods.map((m) => `<div class="paym ${m.id === method ? 'on' : ''}" data-m="${esc(m.id)}">
       ${PAY_LOGO[m.id] ? `<img src="${PAY_LOGO[m.id]}" alt="">` : '<div style="width:54px;height:54px;border-radius:10px;background:var(--line)"></div>'}
       <div style="flex:1"><b>${esc(m.label)}</b><div class="muted">${m.kind === 'card' ? 'كارت شحن' : 'تحويل إلى رقم'}</div></div>
-      ${m.id === method ? '<b style="color:#10b981">✓</b>' : ''}</div>`).join('') || '<p class="muted">لا توجد طرق دفع مفعّلة حالياً.</p>';
+      ${m.id === method ? '<b style="color:var(--win)">✓</b>' : ''}</div>`).join('') || '<p class="muted">لا توجد طرق دفع مفعّلة حالياً.</p>';
     $('#bm').querySelectorAll('[data-m]').forEach((el) => (el.onclick = () => { method = el.dataset.m; drawMethods(); }));
     const m = info.methods.find((x) => x.id === method);
     if (!m) { $('#bdet').innerHTML = ''; return; }
     $('#bdet').innerHTML = m.kind === 'card'
-      ? `<div class="card" style="background:#f5c45110;border-color:#f5c45155;margin-bottom:14px">اكتب رقم كارت ${esc(m.label)} كما هو مطبوع (بدون مسافات)، ويُفضّل إرفاق صورة الكارت. ${esc(m.note || '')}</div>`
-      : `<div class="card" style="background:#10b98110;border-color:#10b98155;margin-bottom:14px">
+      ? `<div class="card" style="background:#f5c45110;border-color:var(--gold)55;margin-bottom:14px">اكتب رقم كارت ${esc(m.label)} كما هو مطبوع (بدون مسافات)، ويُفضّل إرفاق صورة الكارت. ${esc(m.note || '')}</div>`
+      : `<div class="card" style="background:#10b98110;border-color:var(--win)55;margin-bottom:14px">
           <div class="muted">حوّل المبلغ إلى</div>
           <div class="row" style="align-items:center;gap:10px;margin:6px 0"><b class="mono ltr" style="font-size:22px">${esc(m.number)}</b><button class="btn ghost" id="bcopy">نسخ</button></div>
           ${m.name ? `<div>باسم: <b>${esc(m.name)}</b></div>` : ''}${m.note ? `<div class="muted" style="margin-top:6px">${esc(m.note)}</div>` : ''}</div>`;
@@ -870,7 +872,7 @@ RENDER.buy = async () => {
   drawMethods();
   $('#bi').oninput = () => {
     const v = Math.floor(Number($('#bi').value) || 0);
-    $('#bcoins').innerHTML = v >= info.minIqd ? `ستحصل على <b style="color:#10b981">${fmt(Math.floor(v * info.rate / 1000))}</b> رصيد` : `الحد الأدنى ${fmt(info.minIqd)} دينار`;
+    $('#bcoins').innerHTML = v >= info.minIqd ? `ستحصل على <b style="color:var(--win)">${fmt(Math.floor(v * info.rate / 1000))}</b> رصيد` : `الحد الأدنى ${fmt(info.minIqd)} دينار`;
   };
   $('#bph').onchange = async () => {
     const f = $('#bph').files[0]; if (!f) return;
@@ -1014,12 +1016,12 @@ RENDER.profit = async () => {
     <div class="cards" style="margin-top:12px">
       <div class="card"><div class="k">الميزانية غير المباعة</div><div class="v">${fmt(r.budget)}<small>${esc(S.cur)}</small></div></div>
       <div class="card"><div class="k">عند اللاعبين</div><div class="v">${fmt(r.inPlayers)}<small>${esc(S.cur)}</small></div></div>
-      <div class="card"><div class="k">المعادلة</div><div class="v" style="color:${r.balanced ? '#10b981' : '#ef4444'}">${r.balanced ? 'متوازنة' : 'غير متوازنة'}</div></div>
+      <div class="card"><div class="k">المعادلة</div><div class="v" style="color:${r.balanced ? 'var(--win)' : 'var(--bad)'}">${r.balanced ? 'متوازنة' : 'غير متوازنة'}</div></div>
     </div>
     <h2 style="margin-top:24px">آخر 14 يوماً</h2>
     <div class="card">${r.days.length ? r.days.map((d) => `<div class="row" style="gap:10px;align-items:center;margin:6px 0">
         <span class="mono ltr" style="width:96px">${esc(d.day)}</span>
-        <div style="flex:1;background:#1f2430;border-radius:6px;height:12px"><div style="width:${(d.amount / max) * 100}%;background:#10b981;height:12px;border-radius:6px"></div></div>
+        <div style="flex:1;background:var(--surface2);border-radius:6px;height:12px"><div style="width:${(d.amount / max) * 100}%;background:var(--win);height:12px;border-radius:6px"></div></div>
         <b class="mono ltr" style="width:110px;text-align:end">${fmt(d.amount)}</b><span class="muted" style="width:80px">${d.matches} مباراة</span></div>`).join('') : '<p class="muted">لا عمولات بعد.</p>'}</div>
     <h2 style="margin-top:24px">سحب أرباح</h2>
     <div class="card" style="max-width:560px"><p class="muted">سجّل هنا ما أخذته من أرباحك نقداً. يُطرح من محفظة الأرباح ومن مجموع العملة، فتبقى الميزانية مطابقة للمال الحقيقي.</p>
@@ -1147,8 +1149,8 @@ RENDER.verify = async () => {
 };
 
 function receiptCard(x) {
-  return `<div class="card" style="border-color:#10b98166">
-    <div class="row" style="align-items:center"><b style="color:#10b981">✓ تمت العملية</b><span class="mono ltr" style="margin-inline-start:auto">${esc(x.tx)}</span></div>
+  return `<div class="card" style="border-color:var(--win)66">
+    <div class="row" style="align-items:center"><b style="color:var(--win)">✓ تمت العملية</b><span class="mono ltr" style="margin-inline-start:auto">${esc(x.tx)}</span></div>
     <div class="v" style="margin:8px 0">${fmt(x.amount)}</div>
     <table><tbody>
       <tr><td class="muted">من</td><td class="ltr">${esc(x.from?.username || '')} · ${esc(x.from?.walletId || '')}</td></tr>
@@ -1202,7 +1204,7 @@ RENDER.transfers = async () => {
     const list = r.items || [];
     if (!list.length) { $('#tres').innerHTML = '<div class="card"><p class="muted">لا توجد تحويلات.</p></div>'; return; }
     $('#tres').innerHTML = `<div class="card"><table><thead><tr><th>رقم العملية</th><th>النوع</th><th>من</th><th>إلى</th><th>المبلغ</th><th>الملاحظة</th><th>الوقت</th></tr></thead><tbody>
-      ${list.map((x) => `<tr><td class="mono ltr">${esc(x.tx)}</td><td>${x.kind === 'gift' ? '<span class="badge" style="background:#f5c45122;color:#f5c451">هدية مشهور</span>' : '<span class="badge">تحويل</span>'}</td>
+      ${list.map((x) => `<tr><td class="mono ltr">${esc(x.tx)}</td><td>${x.kind === 'gift' ? '<span class="badge" style="background:#f5c45122;color:var(--gold)">هدية مشهور</span>' : '<span class="badge">تحويل</span>'}</td>
         <td class="ltr">${esc(x.from.username)}<div class="muted mono">${esc(x.from.walletId)}</div></td>
         <td class="ltr">${esc(x.to.username)}<div class="muted mono">${esc(x.to.walletId)}</div></td>
         <td class="mono ltr"><b>${fmt(x.amount)}</b></td><td>${esc(x.note || '')}</td><td class="mono ltr muted">${when(x.at)}</td></tr>`).join('')}
@@ -1328,23 +1330,18 @@ const PICK_AR = { Home: 'فوز 1', Away: 'فوز 2', Draw: 'التعادل', Ye
 RENDER.bets = async () => {
   let st = '', type = '', list = [];
   const pick = (l) => `${MARKET_AR[l.market] || l.market}: ${PICK_AR[l.pick] || String(l.pick).replace('Over', 'أكثر').replace('Under', 'أقل')}`;
-  $('#main').innerHTML = `<h1>القسائم والتوقعات</h1><p class="sub">كل قسيمة وتوقع بنوعه وحالته، وكلها نقاط مجانية. البطاقة التي «قيد المراجعة» لا تُحسب حتى تقبلها، وإذا لم تقرر قبل بداية أول مباراة ترجع النقاط تلقائياً.</p>
+  $('#main').innerHTML = `<h1>القسائم والتوقعات</h1><p class="sub">نقاط مجانية. البطاقة لا تُحسب حتى تقبلها، وإذا بدأت المباراة قبل قرارك ترجع نقاطها.</p>
     <div id="bw"></div>
     <div class="row" style="gap:8px;margin-bottom:8px">${[['', 'كل الأنواع'], ...Object.entries(BET_TYPE)].map(([k, v]) => `<button class="btn ghost" data-ty="${k}">${v}</button>`).join('')}</div>
     <div class="row" style="gap:8px">${[['', 'كل الحالات'], ...['review', 'open', 'won', 'lost', 'back'].map((k) => [k, BET_ST[k][0]])].map(([k, v]) => `<button class="btn ghost" data-st="${k}">${v}</button>`).join('')}</div>
     <div id="bl" style="margin-top:12px"></div>`;
   // the price of now beside the one it was taken at, while it waits
   const moved = (was, now) => now === undefined ? '' : !now ? '<span class="badge bad">لا سعر لها الآن</span>' : now === was ? '<span class="badge">السعر ثابت</span>' : `<span class="badge ${now < was ? 'bad' : 'ok'}">${now < was ? 'نزل' : 'ارتفع'} السعر إلى <b class="ltr">${now}</b></span>`;
-  const card = (x) => `<div class="card" style="margin-bottom:10px">
-      <div class="row" style="justify-content:space-between"><div class="row" style="gap:8px"><b>${BET_TYPE[x.type]}</b><span class="badge ${BET_ST[x.status][1]}">${BET_ST[x.status][0]}</span></div><span class="muted ltr" style="font-size:13px">${esc(x.name)} · ${when(x.at / 1000)}</span></div>
-      ${x.legs ? x.legs.map((l) => `<div style="padding:8px 0;border-top:1px solid var(--line);margin-top:8px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="overflow-wrap:anywhere">${esc(l.h)} × ${esc(l.a)}${l.score ? ` <span class="ltr">(${esc(l.score)})</span>` : ''}</b><b class="ltr">${l.price}</b></div><div class="muted" style="font-size:13px">${esc(pick(l))} · ${when(l.ts)}${l.st ? ' · ' + BET_ST[l.st][0] : ''}</div>${x.status === 'review' ? `<div style="margin-top:4px">${moved(l.price, l.now)}</div>` : ''}</div>`).join('')
-        : `<div style="padding:8px 0;border-top:1px solid var(--line);margin-top:8px"><b style="overflow-wrap:anywhere">${x.type === 'race' ? `${esc(x.a)} · ${esc(x.h || '')}` : `${esc(x.h)} × ${esc(x.a)}`}${x.score ? ` <span class="ltr">(${esc(x.score)})</span>` : ''}</b><div class="muted" style="font-size:13px">${esc(pick(x))}${x.type === 'race' ? (x.yes ? ' · نعم' : ' · لا') + (x.takers.length ? ' · الخصم: ' + esc(x.takers.join('، ')) : '') : ''} · ${when(x.ts)}</div>${x.status === 'review' ? `<div style="margin-top:4px">${moved(x.price, x.now)}</div>` : ''}</div>`}
-      <div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:10px"><span>النقاط <b class="ltr">${fmt(x.points)}</b></span><span>السعر <b class="ltr">${x.price}</b></span>${x.pays ? `<span>المحتمل <b class="ltr">${fmt(x.pays)}</b></span>` : ''}</div>
-      ${x.why ? `<div class="muted" style="font-size:13px;margin-top:8px">${x.why === 'late' ? 'لم تُراجع قبل البداية' : 'مرفوضة: ' + (BET_WHY[x.note] || 'قرار الإدارة')}</div>` : ''}
-      ${x.status === 'review' ? `<div class="row" style="margin-top:12px"><button class="btn" style="flex:1;min-height:46px" data-ok="${x.id}">مقبول، بانتظار النتيجة</button><button class="btn sec" style="flex:1;min-height:46px" data-no="${x.id}">رفض</button></div><div data-whys="${x.id}" hidden style="margin-top:12px"><div class="muted" style="font-size:13px;margin-bottom:8px">اختر السبب، فترجع <b class="ltr">${fmt(x.points)}</b> نقطة إلى ${esc(x.name)} ويصله السبب:</div><div class="grid g2" style="grid-template-columns:1fr 1fr;gap:8px">${Object.entries(BET_WHY).map(([k, v]) => `<button class="btn ghost" style="min-height:46px" data-why="${k}" data-id="${x.id}">${v}</button>`).join('')}</div></div>` : ''}</div>`;
+  const card = (x) => betTicket(x, pick, moved);
   const load = async (more) => {
     $('#main').querySelectorAll('[data-ty]').forEach((b) => b.classList.toggle('ghost', b.dataset.ty !== type));
     $('#main').querySelectorAll('[data-st]').forEach((b) => b.classList.toggle('ghost', b.dataset.st !== st));
+    await crests();
     const r = await call('admin_bets', { status: st, type, before: more ? list[list.length - 1].at : 0 });
     list = more ? list.concat(r.items) : r.items;
     $('#bw').innerHTML = r.waiting ? `<div class="card accent" style="margin-bottom:14px"><b>${fmt(r.waiting)} بانتظار قرارك</b></div>` : '';
@@ -1387,11 +1384,12 @@ RENDER.update = async () => {
 
 // Results of matches and races, and who won: the same page the players see
 RENDER.results = async () => {
+  await crests();
   let r = await call('admin_results'), tab = 'football';
   const who = (w) => `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;padding-top:8px"><div style="min-width:0"><b style="overflow-wrap:anywhere">${esc(w.name)}</b><div class="muted mono ltr" style="font-size:12px">No. ${esc(w.no)}</div></div><b class="ltr" style="color:var(--win)">+${fmt(w.pays)}</b></div>`;
   const foot = (g) => `<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:8px"><span class="muted" style="font-size:13px">${g.slips ? `${fmt(g.slips)} بطاقة · فاز ${fmt(g.won)} · أُضيف لهم ${fmt(g.paid)} نقطة` : 'لا بطاقات عليه'}</span>${g.top.map(who).join('')}</div>`;
   const card = {
-    football: (g) => `<div class="card" style="margin-bottom:10px"><div class="muted ltr" style="font-size:12px">${when(g.ts)}</div><b style="font-size:17px;overflow-wrap:anywhere">${esc(g.h)} ${esc(g.score)} ${esc(g.a)}</b>${foot(g)}</div>`,
+    football: (g) => scoreCard(g, foot),
     races: (g) => `<div class="card" style="margin-bottom:10px"><div class="muted" style="font-size:12px">${esc(g.track)} · <span class="ltr">${when(g.ts)}</span></div><b style="font-size:17px">${esc(g.name)}</b>${g.arr.slice(0, 3).map((x, i) => `<div>${i + 1}. <span class="ltr">${x.n} · ${esc(x.h)}</span></div>`).join('')}${foot(g)}</div>`,
     winners: (w) => `<div class="card" style="margin-bottom:10px"><div class="muted" style="font-size:13px;white-space:pre-line">${esc(w.what)}</div>${who(w)}</div>`,
   };
@@ -1827,6 +1825,7 @@ const DEMO = (() => {
       { id: 'b3', u: 'u3', name: 'haedir', type: 'race', status: 'open', why: '', h: 'Dame Blanche', a: 'Prix de Paris', market: 'race_win', pick: '4', yes: true, points: 500, price: 2, pays: 0, ts: now / 1000 + 5400, at: now - 200000, takers: ['Noor'] },
       { id: 'b4', u: 'u2', name: 'Noor', type: 'single', status: 'back', why: 'late', h: 'فريق هـ', a: 'فريق و', market: 'btts', pick: 'Yes', points: 9000, price: 1.8, pays: 16200, ts: now / 1000 - 7200, at: now - 9000000 }]);
       return { items: l.filter((x) => (!b.status || x.status === b.status) && (!b.type || x.type === b.type)), more: false, waiting: l.filter((x) => x.status === 'review').length, review: 10000 }; },
+    feed_get: () => ({ d: { leagues: { 1: { ar: 'الدوري التجريبي' } }, matches: ['أ,ب', 'ج,د', 'هـ,و'].map((x, i) => { const [h, a] = x.split(','); return { id: String(i + 1), lg: 1, ts: now / 1000 + 7200 * (i + 1), st: 'NS', h: { ar: 'فريق ' + h }, a: { ar: 'فريق ' + a } }; }) } }),
     admin_update: (b) => { if (b.send) S.mockUp = b.send; if (b.stop) S.mockUp = null; return { now: S.mockUp || null }; },
     admin_results: () => { const t = now / 1000 - 9000, w = { name: 'Ali_Star', no: '98181559021', points: 300, pays: 664, price: 2.21, what: 'فريق أ 2 - 1 فريق ب' };
       return { days: 3, waiting: 3, late: 0, push: true, football: [{ id: '1', ts: t, h: 'فريق أ', a: 'فريق ب', score: '2 - 1', slips: 4, won: 1, paid: 664, top: [w] }], races: [{ id: 'r', ts: t, name: 'Prix de Paris', track: 'Vincennes', arr: [{ n: 4, h: 'Horse D', j: '' }, { n: 1, h: 'Horse A', j: '' }, { n: 7, h: 'Horse G', j: '' }], slips: 0, won: 0, paid: 0, top: [] }], winners: [w] }; },

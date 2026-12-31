@@ -58,7 +58,7 @@ function drawNav() {
 
 function openMenu() {
   const now = location.hash.slice(1);
-  openDrawer(`${groupsNow().map((g) => `<h2>${g.label}</h2><div class="menu">${g.views.map((v) => `<button data-v="${v}" class="${v === now ? 'on' : ''}">${icon(v === 'overview' ? 'home' : v === 'alerts' ? 'bell' : v)}${viewOf(v).label}${badge(v === 'alerts' ? N.unread : countOf(v))}</button>`).join('')}</div>`).join('')}
+  openDrawer(`${groupsNow().map((g) => `<h2>${g.label}</h2><div class="menu">${g.views.map((v) => `<button data-v="${v}" class="${v === now ? 'on' : ''}">${tileIcon(v)}${viewOf(v).label}${badge(v === 'alerts' ? N.unread : countOf(v))}</button>`).join('')}</div>`).join('')}
     <div class="row" style="margin-top:22px;justify-content:space-between"><span class="muted ltr" style="overflow-wrap:anywhere">${esc(S.me.email || S.me.username)}</span><button class="btn sec" id="mOut">خروج</button></div>`);
   $('#drawerBody').querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => go(b.dataset.v)));
   $('#mOut').onclick = () => { closeDrawer(); logout(); };
@@ -115,8 +115,9 @@ const openNews = (box) => box.querySelectorAll('[data-news]').forEach((b) => (b.
 
 function drawHome() {
   const box = $('#homeWait'); if (!box) return;
+  drawHero();
   const w = WAITS.filter((k) => N.counts[k]);
-  box.innerHTML = w.length ? `<div class="wait">${w.map((k) => `<button data-news="${NEWS[k].page}">${icon(NEWS[k].icon)}<span><b>${N.counts[k] > 1 ? NEWS[k].all : NEWS[k].one}</b><small>${NEWS[k].say}</small></span><span class="big">${fmt(N.counts[k])}</span></button>`).join('')}</div>` : N.state ? `<div class="calm">${icon('check')}<span>لا شيء ينتظرك الآن.</span></div>` : '<div class="calm">…</div>';
+  box.innerHTML = w.length ? `<div class="wait">${w.map((k) => `<button data-news="${NEWS[k].page}">${tileIcon(NEWS[k].page)}<span><b>${N.counts[k] > 1 ? NEWS[k].all : NEWS[k].one}</b><small>${NEWS[k].say}</small></span><span class="big">${fmt(N.counts[k])}</span></button>`).join('')}</div>` : N.state ? `<div class="calm">${icon('check')}<span>لا شيء ينتظرك الآن.</span></div>` : '<div class="calm">…</div>';
   openNews(box);
   const f = $('#homeNews'); f.innerHTML = N.state ? newsList(N.items.slice(0, 5), N.state.seen) : ''; openNews(f);
   drawAsk();

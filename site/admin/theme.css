@@ -1,0 +1,93 @@
+/* The white look: a football ground's green for what you press, orange only for what waits. */
+:root{
+  color-scheme:light;
+  --ink:#F3F6F4;--surface:#fff;--surface2:#EDF2EF;--line:#DDE5E0;--bone:#13201A;--muted:#57665E;
+  --flare:#D9410F;--win:#0B7A3E;--gold:#8A5A00;--bad:#C62828;--pitch:#0B7A3E;--pitch2:#096A36;--radius:16px;
+}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+a{color:var(--pitch)}
+.card,.money,.news,.calm,.wait button,.menu button,table{border-color:transparent;box-shadow:0 1px 2px #10251a14,0 4px 14px #10251a0d}
+.card{border-radius:16px}.card .card{box-shadow:none;border-color:var(--line)}
+.card.accent{border-color:#F3B9A3;background:#FFF6F2}
+.calm{background:var(--surface)}
+.btn{background:var(--pitch);color:#fff;border-radius:12px}.btn:hover{background:var(--pitch2)}
+.btn.sec{background:#E3F2E9;color:#07562B;border-color:transparent}.btn.ghost{background:var(--surface);color:#33443B;border-color:var(--line)}
+.btn.no{background:#FDECEA;color:#A61B1B}
+input,select,textarea{background:#fff;border-color:#C9D4CD;border-radius:12px}
+input:focus,select:focus,textarea:focus{border-color:var(--pitch);box-shadow:0 0 0 3px #0b7a3e26}
+input[type=checkbox]:not(.sw input){accent-color:var(--pitch)}
+.badge{border-radius:99px;border-color:transparent;background:var(--surface2);padding:3px 10px}
+.badge.ok{background:#E3F4EA;border-color:transparent}.badge.gold{background:#FFF2D6;border-color:transparent}.badge.bad{color:#B3261E;background:#FDECEA;border-color:transparent}
+.n,.navcount{color:#fff}
+h2{font-size:16px;letter-spacing:0}h2:before{width:4px;height:16px;border-radius:4px;background:var(--pitch)}
+aside{background:var(--surface)}aside nav button.on{background:#E3F2E9;color:#07562B;box-shadow:none;border-radius:12px}
+.drawer{background:#0c1a1299}.sw input[type=checkbox]{background:#BCC8C1}.sw input[type=checkbox]::after{background:#fff}.sw input[type=checkbox]:checked{background:var(--pitch)}
+.toast{background:#13201A;color:#fff;border-color:transparent;border-radius:14px}.toast.err{background:#A61B1B}
+.or:before,.or:after{background:var(--line)}.or{color:var(--muted)}
+.chip{border-radius:99px;background:#fff}.chip.on{border-color:var(--pitch);color:#07562B;background:#E3F2E9}
+.paym.on{border-color:var(--pitch);background:#E3F4EA}
+.preview .in{color:#F2EEE6}.preview ol{color:#d9d4ca}
+.preview .muted{color:#b9bec6}
+.ask{background:#FFF1D2;color:#3D2A00}.ask .btn{background:#3D2A00;color:#fff}
+.sub{line-height:1.65}
+
+/* a coloured picture for every page */
+.tic{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;flex:none;background:hsl(var(--h,150) 62% 92%);color:hsl(var(--h,150) 72% 27%)}
+.tic .ic{width:25px;height:25px;color:inherit!important}
+.wait{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}.wait button{border-radius:16px}
+.wait .big{font:700 22px/40px var(--sans);min-width:40px;text-align:center;border-radius:99px;background:var(--flare);color:#fff;padding:0 10px}
+.menu button{border-radius:16px;min-height:104px}.menu button.on{border-color:var(--pitch)}
+.quick{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+.quick button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;font-size:13px;font-weight:600;line-height:1.3;padding:8px 2px;border-radius:14px}
+.quick .tic{width:56px;height:56px;border-radius:18px;position:relative}.quick .tic .ic{width:28px;height:28px}
+.quick button:active,.menu button:active,.wait button:active{transform:scale(.97)}
+
+/* the ground */
+.pitch{position:relative;overflow:hidden;color:#fff;background:repeating-linear-gradient(90deg,#0B7A3E 0 44px,#0D8344 44px 88px)}
+.pitch>svg.lines{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#ffffff52;stroke-width:2}
+.pitch>*:not(svg.lines){position:relative}
+.hero{border-radius:22px;padding:20px 18px;min-height:156px;display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.hero div{flex:1;min-width:0}.hero h1{font-size:25px;line-height:1.35;margin:2px 0 6px}.hero p{margin:0}.hero .ball{width:92px;height:92px;flex:none;filter:drop-shadow(0 8px 7px #0005)}
+.fix{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 10px;scroll-snap-type:x proximity}.fix::-webkit-scrollbar{display:none}
+.fix article{flex:0 0 216px;scroll-snap-align:start;background:var(--surface);border-radius:16px;padding:12px;box-shadow:0 1px 2px #10251a14,0 4px 14px #10251a0d}
+.fix small{display:block;color:var(--muted);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:8px}
+.vs{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;text-align:center}
+.vs>div>b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:14px;line-height:1.35;margin-top:6px}
+.vs .mid{font:700 17px/1.3 var(--sans)}.vs .mid small{display:block;font-weight:500;font-size:12px;margin:0;color:inherit}
+.crest{width:42px;height:42px;display:block;margin:auto;object-fit:contain}
+.ticket{padding:0!important;overflow:hidden;margin-bottom:14px}
+.ticket .top{display:flex;align-items:center;gap:8px;padding:12px 14px;flex-wrap:wrap}.ticket .top .who{all:unset;margin-inline-start:auto;color:var(--muted);font-size:13px}
+.ticket .pitch{padding:16px 14px}.ticket .pitch .crest{width:54px;height:54px;background:#fff;border-radius:50%;padding:7px}.ticket .pitch .mid{font-size:22px}
+.leg{padding:12px 14px;border-top:1px solid var(--line)}
+.pickrow{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-top:10px;padding:9px 12px;border-radius:12px;background:var(--surface2)}
+.pickrow span{overflow-wrap:anywhere}.odd{font:700 16px/1 var(--sans);direction:ltr;background:#13201A;color:#fff;border-radius:9px;padding:7px 10px;flex:none}
+.sum{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border-top:2px dashed var(--line);text-align:center;padding:12px 6px}
+.sum small{display:block;color:var(--muted)}.sum b{font-size:18px;direction:ltr;display:block}
+.acts{padding:0 14px 14px}
+.gcell{display:flex;align-items:center;gap:10px;font-weight:600}.gcell img{width:44px;height:44px;border-radius:12px;object-fit:cover}
+.ava{width:42px;height:42px;border-radius:50%;display:inline-grid;place-items:center;flex:none;font-weight:700;font-size:18px;background:hsl(var(--h) 60% 90%);color:hsl(var(--h) 65% 28%)}
+.ucell{display:flex;align-items:center;gap:12px;text-align:start}
+.login{background:repeating-linear-gradient(90deg,#0B7A3E 0 60px,#0D8344 60px 120px)}
+
+@media (max-width:900px){
+  .topbar{background:#fff;border-color:var(--line)}.tabs{background:#fff;border-color:var(--line);box-shadow:0 -4px 16px #10251a0d}
+  .tabs button.on{color:#07562B}.tabs button.on .ic{color:#07562B}
+  .tabs button .ic{box-sizing:content-box;padding:4px 14px;border-radius:99px}.tabs button.on .ic{background:#DDF0E5}
+  .seg button{background:#fff}.seg button.on{background:var(--pitch);color:#fff;border-color:var(--pitch)}
+  .drawer .panel,.close{background:var(--ink)}.close::before{background:#B9C6BE}
+  .quick{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .sub.long{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  table.list tr{border-color:transparent;border-radius:16px;box-shadow:0 1px 2px #10251a14,0 4px 14px #10251a0d}
+  table.list td.wide::before{display:none}
+}
+/* opened from the home screen it is an app: the page never grows or shrinks under a finger */
+@media (display-mode:standalone){html{touch-action:pan-x pan-y;overscroll-behavior-y:none}}
+/* the table being watched stays in the dark, like the app's own */
+#watch{--ink:#0E0F11;--surface:#17191C;--surface2:#1F2226;--line:#2A2E33;--bone:#F2EEE6;--muted:#9BA1AA;--flare:#FF4A1C;--win:#3DDC84;--gold:#E8C468;color:var(--bone)}
+#watch .btn.ghost,#watch .btn.sec{background:#1F2226;color:#F2EEE6;border-color:#2A2E33}
+#watch input,#watch select{background:#0E0F11}#watch .badge{background:#1F2226}
+@media print{.tabs,.topbar{display:none}}
+@media (max-width:700px){table.list{box-shadow:none}}
+/* cards that hold a form stay one under the other on a phone */
+@media (max-width:700px){.cards:has(>.card input),.cards:has(>.card button),.grid:has(>.card input),.grid:has(>.card>button){grid-template-columns:minmax(0,1fr)!important}}
+#bl:has(>.ticket){display:grid;gap:14px;align-items:start;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr))}#bl>.ticket{margin:0}#bl>#bm{grid-column:1/-1}

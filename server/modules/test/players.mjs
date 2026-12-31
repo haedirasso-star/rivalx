@@ -30,4 +30,13 @@ await rpc(B, 'challenge_accept', { id: ch.id });
 assert.strictEqual((await rpc(B, 'profile_get')).coins, 20000 - 7350);
 ok('a private match by ID: only the invited player sees and accepts it, any amount');
 
+// an Arabic name: written with a space, kept once whatever letters people mix up, found again
+const word = 'أسد ' + [...tag.slice(-6)].map((c) => 'ابتجحدرزسشصطعفقكلمنهوي'[c.charCodeAt(0) % 22]).join('');
+assert.strictEqual((await rpc(B, 'profile_update', { username: word })).username, word.replace(' ', '_'));
+assert.strictEqual((await rpc(B, 'profile_get')).username, word.replace(' ', '_'));
+assert((await rpc(A, 'player_search', { q: word })).players.some((p) => p.username === word.replace(' ', '_')), 'found with a space');
+assert.match(JSON.stringify((await call(C, 'profile_update', { username: word.replace('أ', 'ا') })).body), /username taken/);
+assert.match(JSON.stringify((await call(C, 'profile_update', { username: 'الإدارة' })).body), /bad_username/);
+ok('an Arabic name: saved, found, and not taken twice with a different alef');
+
 passed('player search and private matches');

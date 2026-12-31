@@ -92,7 +92,7 @@ Future<bool> confirmChallenge(BuildContext context, Map<String, dynamic> c) asyn
   final look = GameLook.of(id);
   final g = app.game(id);
   final stake = (c['stake'] as num? ?? 0).toInt();
-  final creator = '${(c['creator'] as Map?)?['username'] ?? ''}';
+  final creator = shownName((c['creator'] as Map?)?['username']);
   final modes = g?.modes.where((m) => m.id == c['mode']) ?? const [];
   final ok = await showModalBottomSheet<bool>(
     context: context,
@@ -120,7 +120,7 @@ Future<bool> confirmChallenge(BuildContext context, Map<String, dynamic> c) asyn
             Row(children: [
               side(creator, ''),
               GameGlyph(id, size: 76),
-              side(app.username, app.avatar),
+              side(shownName(app.username), app.avatar),
             ]),
             const SizedBox(height: 14),
             Container(

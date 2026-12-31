@@ -163,7 +163,7 @@ function axBeforeEmail(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
 
   // Login with the username instead of the email.
   if (!data.create && id && id.indexOf("@") === -1) {
-    var rows = nk.sqlQuery('SELECT email FROM users WHERE username = $1 AND email IS NOT NULL', [id]);
+    var rows = nk.sqlQuery('SELECT email FROM users WHERE username = $1 AND email IS NOT NULL', [id.replace(/\s+/g, '_')]);
     if (rows.length === 0) throw rxError(ERR.UNAUTHENTICATED, 'wrong email/username or password');
     id = String(rows[0]['email']);
   }
@@ -203,8 +203,9 @@ function axBeforeEmail(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
   }
 
   if (data.create) {
-    var name = String(data.username || '');
-    if (!/^[A-Za-z0-9_\.]{3,20}$/.test(name)) throw rxError(ERR.INVALID, 'bad_username');
+    var name = acName(data.username);
+    acNameFree(nk, name, '');
+    data.username = name;
     if (!axStrongPassword(String(acc.password || ''))) throw rxError(ERR.INVALID, 'weak_password');
     if (axUserIdByEmail(nk, id)) throw rxError(ERR.ALREADY_EXISTS, 'email_taken');
     if (!axDev(ctx)) {

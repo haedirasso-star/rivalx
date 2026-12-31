@@ -15,7 +15,7 @@ for (const [pw, why] of [['short1!', 'too short'], ['alllowercase1!', 'no capita
 }
 ok('weak passwords are refused (short, no capital, no digit, no symbol)');
 
-let r = await emailAuth({ email, password: PASSWORD, username: 'a b', create: true, vars: { captcha: 'dev' } });
+let r = await emailAuth({ email, password: PASSWORD, username: 'a$b', create: true, vars: { captcha: 'dev' } });
 assert.match(r.body.message, /bad_username/);
 r = await emailAuth({ email: 'not-an-email', password: PASSWORD, username: name, create: true });
 assert.match(r.body.message, /valid email/);

@@ -76,14 +76,36 @@ function rpcProfileGet(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkr
   return JSON.stringify(out);
 }
 
+// A player's name: 3 to 20 letters, Arabic (and Kurdish) or English, digits, _ and . A space becomes _,
+// which the app shows as a space again. Marks that cannot be seen or only stretch a word are dropped,
+// so two names never look the same and differ.
+function acName(raw: any): string {
+  var name = String(raw || '')
+    .replace(/[\u0610-\u061A\u0640\u064B-\u065F\u0670\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+    .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x660); })
+    .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x6f0); })
+    .replace(/^\s+|\s+$/g, '')
+    .replace(/\s+/g, '_');
+  if (!/^[A-Za-z0-9_.\u0621-\u063A\u0641-\u064A\u067E\u0686\u0695\u0698\u06A4\u06A9\u06AF\u06B5\u06C6\u06CC\u06CE\u06D5]{3,20}$/.test(name)) throw rxError(ERR.INVALID, 'bad_username');
+  // nobody passes for the platform
+  var plain = name.toLowerCase().replace(/[_.]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  if (/rivalx|^admin|^support$|^الاداره|^اداره|^الدعم|^دعم|^لاعبالمنصه|^المنصه/.test(plain)) throw rxError(ERR.INVALID, 'bad_username');
+  return name;
+}
+// Taken also when only the letters people mix up differ: أحمد and احمد are one name.
+function acNameFree(nk: nkruntime.Nakama, name: string, but: string): void {
+  var same = "translate(lower(username), 'أإآىةکی', 'ااايهكي')";
+  if (nk.sqlQuery('SELECT 1 FROM users WHERE ' + same + ' = ' + same.replace('username', '$1') + ' AND id::text <> $2 LIMIT 1', [name, but]).length) throw rxError(ERR.ALREADY_EXISTS, 'username taken');
+}
+
 function rpcProfileUpdate(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
   var userId = rxRequireUser(ctx);
   if (rxIsGuest(nk, userId)) throw rxError(ERR.PERMISSION, 'verify your email first');
   var req = rxParse(payload);
   var out: { [k: string]: any } = {};
   if (req.username !== undefined) {
-    var name = String(req.username || '').replace(/^\s+|\s+$/g, '');
-    if (!/^[A-Za-z0-9_\.]{3,20}$/.test(name)) throw rxError(ERR.INVALID, 'bad_username');
+    var name = acName(req.username);
+    acNameFree(nk, name, userId);
     try {
       nk.accountUpdateId(userId, name, null, null, null, null, null, null);
     } catch (e) {

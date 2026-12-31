@@ -90,6 +90,9 @@ class _PasswordFieldState extends State<PasswordField> {
 }
 
 /// Same rule as the server: 8+ characters with lower case, upper case, a digit and a symbol.
+/// 3 to 20 letters, Arabic or English, with digits, a space, _ or . (the server decides).
+bool isPlayerName(String name) => RegExp(r'^[A-Za-z0-9_. \u0610-\u06FF]{3,24}$').hasMatch(name.trim());
+
 bool isStrongPassword(String p) =>
     p.length >= 8 &&
     p.length <= 64 &&

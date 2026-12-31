@@ -22,7 +22,7 @@ function plCard(nk: nkruntime.Nakama, userId: string): { [k: string]: any } | nu
 
 // One player from a typed name or ID.
 function plFind(nk: nkruntime.Nakama, q: string): { userId: string; username: string } | null {
-  var t = String(q || '').trim().replace(/^@/, '');
+  var t = String(q || '').trim().replace(/^@/, '').replace(/([^\d\s-])\s+/g, '$1_');
   if (!t) return null;
   if (/^[0-9\s-]{9,11}$/.test(t)) {
     var uid = wlUserOfId(nk, t);
@@ -63,6 +63,7 @@ function rpcPlayerSearch(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: n
     var byId = wlUserOfId(nk, digits);
     if (byId) add(byId);
   }
+  q = q.replace(/\s+/g, '_'); // a name shown with a space is kept with _
   var like = q.replace(/([%_\\])/g, '\\$1') + '%'; // a typed _ or % is a letter, not a wildcard
   var rows = nk.sqlQuery(
     "SELECT id FROM users WHERE id <> '00000000-0000-0000-0000-000000000000' AND disable_time = '1970-01-01 00:00:00+00' AND (lower(username) LIKE lower($1) OR lower(display_name) LIKE lower($1)) ORDER BY (lower(username) = lower($2)) DESC, edge_count DESC, username LIMIT 20",

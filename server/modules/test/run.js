@@ -652,6 +652,14 @@ test('amounts in messages are written without the browser-only number format', (
   assert(!/toLocaleString/.test(S.pushText.toString() + S.arText.toString()));
 });
 
+console.log('Names');
+test('Arabic and English names; nothing hidden, nobody passes for the platform', () => {
+  assert.strictEqual(S.acName('  حيدر   البصري '), 'حيدر_البصري');
+  assert.strictEqual(S.acName('حَيـــدَر٧٧'), 'حيدر77');
+  assert.strictEqual(S.acName('Ali_Star.9'), 'Ali_Star.9');
+  for (const bad of ['اب', 'a'.repeat(21), 'علي🔥', '<b>x</b>', "a'--", 'RivalX_1', 'الإدارة', 'الدعم الفني', 'لاعب المنصة', 'ad\u200Bmin', '']) assert.throws(() => S.acName(bad), bad);
+});
+
 console.log("The platform's players");
 test('they think harder only where no dinar is at stake', () => {
   const nk = { storageRead: () => [], localcacheGet: () => null, localcachePut: () => {} };

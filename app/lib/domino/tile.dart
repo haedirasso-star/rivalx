@@ -1,9 +1,51 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 import '../widgets/baked.dart';
+
+/// The set, modelled in 3D (tool/render_domino.py). v0..v6 and h0..h6 are tiles with one number on
+/// both halves, upright and lying down: any tile is the first half of one and the second of another.
+class DominoArt {
+  DominoArt._();
+  static const table = AssetImage('assets/domino/table.jpg');
+  static final Map<String, ui.Image> _kept = {};
+  static final ready = ValueNotifier(false);
+  static bool _asked = false;
+
+  static ui.Image? of(String name) => ready.value ? _kept[name] : null;
+
+  static Future<void> load() async {
+    if (_asked) return;
+    _asked = true;
+    try {
+      await Future.wait([
+        for (final name in ['back', for (var i = 0; i < 7; i++) ...['v$i', 'h$i']])
+          () async {
+            final got = Completer<ui.Image>();
+            final stream = AssetImage('assets/domino/$name.png').resolve(ImageConfiguration.empty);
+            late final ImageStreamListener l;
+            l = ImageStreamListener((i, _) {
+              if (!got.isCompleted) got.complete(i.image.clone());
+              i.dispose();
+              stream.removeListener(l);
+            }, onError: (Object e, StackTrace? t) {
+              if (!got.isCompleted) got.completeError(e, t);
+              stream.removeListener(l);
+            });
+            stream.addListener(l);
+            _kept[name] = await got.future;
+          }(),
+      ]);
+      ready.value = true;
+    } catch (_) {
+      _asked = false; // the drawn tiles stand in; asked again at the next table
+    }
+  }
+}
 
 /// Pip positions for a half of a vertical tile (x, y in 0..1). Horizontal tiles swap x/y.
 const _pips = <int, List<List<double>>>{
@@ -66,19 +108,23 @@ class DominoFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
+    return ValueListenableBuilder<bool>(
+      valueListenable: DominoArt.ready,
+      builder: (_, art, __) => RepaintBoundary(
       child: BakedPaint(
-        id: ('tile', faceDown ? -1 : v1, faceDown ? -1 : v2, vertical, glow, dim, shadow),
-        painter: _TilePainter(v1, v2, vertical, faceDown, glow, dim, shadow),
+        id: ('tile', art, faceDown ? -1 : v1, faceDown ? -1 : v2, vertical, glow, dim, shadow),
+        painter: _TilePainter(v1, v2, vertical, faceDown, glow, dim, shadow, art),
         padOf: (short) => short * 0.45,
         small: true,
+      ),
       ),
     );
   }
 }
 
 class _TilePainter extends CustomPainter {
-  _TilePainter(this.v1, this.v2, this.vertical, this.faceDown, this.glow, this.dim, this.shadow);
+  _TilePainter(this.v1, this.v2, this.vertical, this.faceDown, this.glow, this.dim, this.shadow, this.art);
+  final bool art;
   final int v1, v2;
   final bool vertical, faceDown, glow, dim, shadow;
 
@@ -92,35 +138,58 @@ class _TilePainter extends CustomPainter {
       canvas.drawRRect(
         body.inflate(short * 0.06),
         Paint()
-          ..color = RxDark.flare.withAlpha(170)
+          ..color = RxDark.gold.withAlpha(150)
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, short * 0.12),
       );
     }
     if (shadow) {
       canvas.drawRRect(
-        body.shift(Offset(short * 0.03, short * 0.07)),
+        body.shift(Offset(short * 0.07, short * 0.13)),
         Paint()
           ..color = const Color(0x8C000000)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, short * 0.08),
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, short * 0.09),
       );
+      // its thickness: a band of ebony under the ivory
+      canvas.drawRRect(body.shift(Offset(short * 0.022, short * 0.055)), Paint()..color = const Color(0xFF1B0F09));
     }
 
-    if (faceDown) {
+    final pic = art && _picture(canvas, size);
+    if (pic) {
+      // drawn
+    } else if (faceDown) {
       _back(canvas, size, body, short);
     } else {
       _front(canvas, size, body, short);
     }
 
-    if (dim) canvas.drawRRect(body, Paint()..color = const Color(0x800E0F11));
+    if (dim) canvas.drawRRect(body, Paint()..color = const Color(0x660A1410));
     if (glow) {
       canvas.drawRRect(
         body.deflate(0.5),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = math.max(1.5, short * 0.05)
-          ..color = RxDark.flare,
+          ..color = RxDark.gold,
       );
     }
+  }
+
+  bool _picture(Canvas canvas, Size size) {
+    final p = Paint()..filterQuality = FilterQuality.medium;
+    if (faceDown) {
+      final b = DominoArt.of('back');
+      if (b == null || !vertical) return false;
+      canvas.drawImageRect(b, Rect.fromLTWH(0, 0, b.width.toDouble(), b.height.toDouble()), Offset.zero & size, p);
+      return true;
+    }
+    final k = vertical ? 'v' : 'h';
+    final a = DominoArt.of('$k${v1.clamp(0, 6)}'), b = DominoArt.of('$k${v2.clamp(0, 6)}');
+    if (a == null || b == null) return false;
+    // the whole of the second, then the first half of the first over it: no seam in the middle
+    canvas.drawImageRect(b, Rect.fromLTWH(0, 0, b.width.toDouble(), b.height.toDouble()), Offset.zero & size, p);
+    final half = vertical ? const Size(1, 0.5) : const Size(0.5, 1);
+    canvas.drawImageRect(a, Rect.fromLTWH(0, 0, a.width * half.width, a.height * half.height), Rect.fromLTWH(0, 0, size.width * half.width, size.height * half.height), p);
+    return true;
   }
 
   void _front(Canvas canvas, Size size, RRect body, double short) {
@@ -266,5 +335,5 @@ class _TilePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TilePainter o) =>
-      o.v1 != v1 || o.v2 != v2 || o.vertical != vertical || o.faceDown != faceDown || o.glow != glow || o.dim != dim || o.shadow != shadow;
+      o.v1 != v1 || o.v2 != v2 || o.vertical != vertical || o.faceDown != faceDown || o.glow != glow || o.dim != dim || o.shadow != shadow || o.art != art;
 }

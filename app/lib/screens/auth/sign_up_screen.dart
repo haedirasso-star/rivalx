@@ -36,7 +36,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   String? _problem() {
     final s = context.s;
-    if (!RegExp(r'^[A-Za-z0-9_\.]{3,20}$').hasMatch(_username.text.trim())) return s.t('e_bad_username');
+    if (!isPlayerName(_username.text)) return s.t('e_bad_username');
     if (!RegExp(r'^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$').hasMatch(_email.text.trim())) return s.t('e_bad_email');
     if (_phone.text.trim().isNotEmpty && !RegExp(r'^\+?[0-9]{8,15}$').hasMatch(_phone.text.trim().replaceAll(RegExp(r'[\s-]'), ''))) {
       return s.t('e_bad_phone');

@@ -106,6 +106,8 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     }
   }
 
+  int _stake = 0, _prize = 0;
+
   /// A server view in the table's own terms (me = seat 0).
   int _flip(int s) => s < 0 ? s : (_seat == 0 ? s : 1 - s);
 
@@ -114,9 +116,11 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
     _need = (v['need'] as num?)?.toInt() ?? 1;
     final names = (v['names'] as List?) ?? const ['', ''];
     final avatars = (v['avatars'] as List?) ?? const ['', ''];
-    _rivalName = '${names.length > 1 ? names[1 - _seat] : ''}';
+    _rivalName = shownName(names.length > 1 ? names[1 - _seat] : '');
     _spectator = v['spectator'] == true;
-    _seatName = '${names.length > 1 ? names[_seat] : ''}';
+    _stake = (v['stake'] as num?)?.toInt() ?? 0;
+    _prize = (v['prize'] as num?)?.toInt() ?? 0;
+    _seatName = shownName(names.length > 1 ? names[_seat] : '');
     _seatAvatar = '${avatars.length > 1 ? avatars[_seat] : ''}';
     // dinar games: the platform's players are marked as such
     final bots = (v['bots'] as List?) ?? const [];
@@ -366,6 +370,7 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
                 ),
               ),
             ]);
+            final plate = _online && _started ? Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 4), child: StakePlate(stake: _stake, prize: _prize, wide: true)) : const SizedBox.shrink();
             final bot = _Player(name: _online ? _rivalName : widget.botName, avatar: _online ? _rivalAvatar : 'robot', discs: _shown.where((o) => o == 1).length, active: _e.phase == 'roll' && _e.turn == 1 || _shaker == 1);
             final me = _Player(name: _myName, avatar: _myAvatar, discs: _shown.where((o) => o == 0).length, active: (_spectator ? _e.phase == 'roll' && _e.turn == 0 : myTurn) || _shaker == 0, me: !_spectator);
             final table = LayoutBuilder(builder: (context, box) {
@@ -383,13 +388,14 @@ class _DiscsScreenState extends State<DiscsScreen> with TickerProviderStateMixin
               // sideways: the players and buttons on the side, the table in the middle
               final side = (outer.maxWidth * 0.3).clamp(240.0, 320.0);
               return Row(children: [
-                SizedBox(width: side, child: Column(children: [top, bot, const Spacer(), me, Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 12), child: throwButton)])),
+                SizedBox(width: side, child: Column(children: [top, plate, bot, const Spacer(), me, Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 12), child: throwButton)])),
                 Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: table)),
                 SizedBox(width: side * 0.35),
               ]);
             }
             return Column(children: [
               Padding(padding: const EdgeInsets.fromLTRB(8, 2, 12, 0), child: top),
+              plate,
               bot,
               Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), child: table)),
               me,
@@ -477,7 +483,7 @@ class _Player extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(15, weight: FontWeight.w800))),
+            Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(17, weight: FontWeight.w800))),
             Text(active ? (me ? s.t('ds_your_turn') : s.t('dom_thinking')) : '${s.t('ds_holds')} $discs/3',
                 style: RxTextDark.body(12, color: active ? RxDark.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
           ]),

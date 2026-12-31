@@ -19,6 +19,7 @@ import 'package:rivalx/discs/discs_screen.dart';
 import 'package:rivalx/discs/table_view.dart';
 import 'package:rivalx/domino/controller.dart';
 import 'package:rivalx/domino/table_screen.dart';
+import 'package:rivalx/domino/tile.dart' show DominoArt;
 import 'package:rivalx/widgets/app_update.dart';
 import 'package:rivalx/widgets/arena_news.dart';
 import 'package:rivalx/widgets/live_video.dart';
@@ -101,6 +102,35 @@ final _horses = [
   for (final (i, h) in ['Alpha du Nord', 'Belle Étoile', 'Cador', 'Dame Blanche', 'Éclair', 'Fanfaron', 'Galant', 'Hirondelle'].indexed)
     {'n': i + 1, 'h': h, 'j': 'Jockey ${i + 1}', 'f': ['1a1a2a1a3a', '7aDa0a4a6a', '2a1a5a3a4a', '3a4a1a6a0a', '9a0a8aDa7a', '', '5a2a7a3a1a', 'Da0a9a0a8a'][i], 'out': i == 5, 'win': i == 5 ? 0 : [2.6, 9.0, 4.2, 5.5, 14.0, 0, 7.5, 21.0][i], 'top2': i == 5 ? 0 : [1.55, 3.6, 2.05, 2.5, 5.3, 0, 3.15, 7.6][i], 'top3': i == 5 ? 0 : [1.4, 3.0, 1.8, 2.13, 4.25, 0, 2.63, 6.0][i], 'place': i == 5 ? 0 : [1.4, 3.0, 1.8, 2.13, 4.25, 0, 2.63, 6.0][i]},
 ];
+
+/// Tables as they look in a dinar match between two people.
+class _DinarTawla extends LocalTawla {
+  _DinarTawla() : super(level: 1, target: 1, myName: '', myAvatar: '');
+  @override
+  List<String> get names => const ['حيدر البصري', 'محمود الموصلي'];
+  @override
+  List<String> get avatars => const ['', ''];
+  @override
+  bool get online => true;
+  @override
+  int get stake => 25000;
+  @override
+  int get prize => 47500;
+}
+
+class _DinarDomino extends LocalDomino {
+  _DinarDomino() : super(level: 1, target: 101, myName: '', myAvatar: '');
+  @override
+  List<String> get names => const ['حيدر البصري', 'محمود الموصلي'];
+  @override
+  List<String> get avatars => const ['', ''];
+  @override
+  bool get online => true;
+  @override
+  int get stake => 2000;
+  @override
+  int get prize => 3800;
+}
 
 /// A 51 table set by the test, that remembers what the player sent.
 class _Staged extends CardsController {
@@ -1064,6 +1094,54 @@ void main() {
     }
     await t.pumpWidget(const SizedBox());
     await run(t, 4500);
+  });
+
+  testWidgets('dinar tables: both names and what is played for', (t) async {
+    t.view.physicalSize = const Size(2532, 1170);
+    t.view.devicePixelRatio = 3;
+    await t.runAsync(TawlaArt.load);
+    await t.runAsync(DominoArt.load);
+    final a = _DinarTawla();
+    await t.pumpWidget(host(TawlaTableScreen(controller: a)));
+    await run(t, 400);
+    await t.runAsync(() => Future.delayed(const Duration(milliseconds: 1500)));
+    await run(t, 300);
+    await shoot(t, 'dinar_tawla');
+    await t.pumpWidget(const SizedBox());
+    await run(t, 2500);
+    a.dispose();
+    final d = _DinarDomino();
+    await t.pumpWidget(host(DominoTableScreen(controller: d)));
+    await run(t, 400);
+    await t.runAsync(() => Future.delayed(const Duration(milliseconds: 1500)));
+    for (var n = 0; n < 40 && d.result == null && d.view.phase == 'play' && d.view.armL.length + d.view.armR.length < 6; n++) {
+      final v = d.view;
+      if (v.myTurn && v.legal.isNotEmpty) {
+        d.play(v.legal.first);
+      } else if (v.myTurn && v.canDraw) {
+        d.draw();
+      }
+      await run(t, 1700);
+    }
+    await run(t, 2600);
+    await shoot(t, 'dinar_domino');
+    // a small old phone
+    t.view.physicalSize = const Size(1136, 640);
+    t.view.devicePixelRatio = 2;
+    await run(t, 600);
+    await shoot(t, 'dinar_domino_small');
+    await t.pumpWidget(const SizedBox());
+    await run(t, 2500);
+    d.dispose();
+    final b = _DinarTawla();
+    await t.pumpWidget(host(TawlaTableScreen(controller: b)));
+    await run(t, 400);
+    await t.runAsync(() => Future.delayed(const Duration(milliseconds: 1200)));
+    await run(t, 300);
+    await shoot(t, 'dinar_tawla_small');
+    await t.pumpWidget(const SizedBox());
+    await run(t, 2500);
+    b.dispose();
   });
 
   testWidgets('domino: sideways table and hand', (t) async {

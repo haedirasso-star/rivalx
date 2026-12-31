@@ -29,7 +29,7 @@ function trRequireTreasurer(ctx: nkruntime.Context, nk: nkruntime.Nakama): strin
 }
 
 function trFindUser(nk: nkruntime.Nakama, query: string): nkruntime.User {
-  var q = String(query || '').replace(/^\s+|\s+$/g, '');
+  var q = String(query || '').replace(/^\s+|\s+$/g, '').replace(/([^\d\s-])\s+/g, '$1_');
   if (!q) throw rxError(ERR.INVALID, 'username or user id required');
   var users: nkruntime.User[] = [];
   if (/^[0-9 ]{9,11}$/.test(q)) {

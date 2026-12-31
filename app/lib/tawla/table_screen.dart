@@ -354,15 +354,13 @@ class _Side extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Column(children: [
-        if (!me)
-          Row(children: [
-            _RoundIcon(icon: Icons.arrow_back_rounded, onTap: onBack),
-            const Spacer(),
-            _Pill(text: c.online ? '${s.t('prize')} ${c.prize}' : s.t('dom_practice'), color: c.online ? RxDark.gold : RxDark.win),
-          ]),
         if (!me) ...[
-          const SizedBox(height: 6),
-          Align(alignment: AlignmentDirectional.centerStart, child: GameAudioBar(link: c.link)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [_RoundIcon(icon: Icons.arrow_back_rounded, onTap: onBack), const SizedBox(width: 8), GameAudioBar(link: c.link)]),
+          ),
+          const SizedBox(height: 8),
+          if (c.online) SizedBox(width: double.infinity, child: StakePlate(stake: c.stake, prize: c.prize)) else _Pill(text: s.t('dom_practice'), color: RxDark.win),
         ]
         else
           const SizedBox(height: 8),
@@ -374,7 +372,7 @@ class _Side extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: const Color(0x55FFFFFF)),
           ),
-          child: Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(13, weight: FontWeight.w800))),
+          child: Directionality(textDirection: TextDirection.ltr, child: FittedBox(fit: BoxFit.scaleDown, child: Text(name, maxLines: 1, style: RxTextDark.body(16, weight: FontWeight.w800)))),
         ),
         const SizedBox(height: 6),
         SizedBox(

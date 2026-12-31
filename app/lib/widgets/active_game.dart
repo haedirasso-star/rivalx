@@ -72,7 +72,7 @@ class _ActiveGameStripState extends State<ActiveGameStrip> with WidgetsBindingOb
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(gameLabel(ctx, '${m['game']}'), style: RxText.body(17, weight: FontWeight.w800)),
-                if ('${m['rival'] ?? ''}'.isNotEmpty) Text('${s.t('req_vs')} ${m['rival']}', style: RxText.body(14, color: RxColors.muted)),
+                if ('${m['rival'] ?? ''}'.isNotEmpty) Text('${s.t('req_vs')} ${shownName(m['rival'])}', style: RxText.body(14, color: RxColors.muted)),
                 if ((m['stake'] as num? ?? 0) > 0) CoinAmount((m['prize'] as num? ?? 0).toInt(), size: 16, color: RxColors.gold),
               ]),
             ),

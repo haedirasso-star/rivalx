@@ -107,6 +107,32 @@ class DominoView {
   bool get myTurn => !spectator && phase == 'play' && turn == seat;
   int get other => 1 - seat;
 
+  /// The same table after a tile of mine the server has not confirmed yet: null when it is not mine
+  /// to play, or when it is my last one (the end of a round is the server's to say).
+  DominoView? after(Move m) {
+    if (!myTurn || hand.length < 2 || !legal.any((x) => x.tile == m.tile && x.side == m.side)) return null;
+    final t = hand.firstWhere((x) => x == m.tile);
+    var start = first, left = armL, right = armR, open = ends;
+    if (m.side == 'C') {
+      start = t;
+      open = [t.a, t.b];
+    } else {
+      final end = m.side == 'L' ? ends[0] : ends[1], outer = t.a == end ? t.b : t.a;
+      if (m.side == 'L') {
+        left = [...armL, Placed(end, outer)];
+        open = [outer, ends[1]];
+      } else {
+        right = [...armR, Placed(end, outer)];
+        open = [ends[0], outer];
+      }
+    }
+    return DominoView(
+      seat: seat, hand: [for (final x in hand) if (x != t) x], otherCount: otherCount, otherHand: otherHand, boneyard: boneyard, first: start, armL: left, armR: right, ends: open, turn: other,
+      scores: scores, target: target, round: round, phase: phase, roundWinner: roundWinner, roundPoints: roundPoints, blocked: blocked, winner: winner, wins: wins, need: need, gameNo: gameNo,
+      gameEnded: gameEnded, last: LastAction(seat, 'play', t, m.side), legal: const [], canDraw: false, canPass: false, moveNo: moveNo + 1, watchers: watchers,
+    );
+  }
+
   static DominoView fromJson(Map<String, dynamic> j) {
     List<Placed> arm(dynamic l) => [for (final p in (l as List? ?? const [])) Placed(((p as List)[0] as num).toInt(), (p[1] as num).toInt())];
     List<Tile> tiles(dynamic l) => [for (final t in (l as List? ?? const [])) Tile.fromJson(t)];

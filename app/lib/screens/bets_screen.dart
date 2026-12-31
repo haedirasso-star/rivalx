@@ -235,7 +235,7 @@ class _BetRow extends StatelessWidget {
     final result = '${bet['result']}';
     final stake = (bet['stake'] as num? ?? 0).toInt();
     final net = (bet['net'] as num? ?? 0).toInt();
-    final rival = '${bet['rival'] ?? ''}';
+    final rival = shownName(bet['rival']);
     final at = DateTime.fromMillisecondsSinceEpoch((bet['at'] as num? ?? 0).toInt()).toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
     final when = '${at.year}/${two(at.month)}/${two(at.day)}  ${two(at.hour)}:${two(at.minute)}';

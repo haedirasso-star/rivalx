@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../core/app_state.dart';
 import '../core/match_link.dart';
 import '../core/nakama.dart';
+import '../widgets/common.dart' show shownName;
 import '../domino/controller.dart' show Emote, DominoResult;
 import 'engine.dart';
 
@@ -27,6 +28,7 @@ abstract class CardsController extends ChangeNotifier {
   List<String> get names;
   List<String> get avatars;
   bool get online;
+  int get stake => 0;
   int get prize;
   DateTime? get deadline;
   Duration get turnTotal;
@@ -210,6 +212,7 @@ class OnlineCards extends CardsController {
   CardView? _view;
   List<String> _names = ['', ''];
   List<String> _avatars = ['', ''];
+  int _stake = 0;
   int _prize = 0;
   DateTime? _deadline;
   Duration _turnTotal = const Duration(seconds: 45);
@@ -236,13 +239,14 @@ class OnlineCards extends CardsController {
     final j = d.data;
     switch (d.opCode) {
       case 41:
-        _names = [for (final n in (j['names'] as List? ?? const ['', ''])) '$n'];
+        _names = [for (final n in (j['names'] as List? ?? const ['', ''])) shownName(n)];
         // dinar games: the platform's players are marked as such
         final bots = (j['bots'] as List?) ?? const [];
         for (var i = 0; i < _names.length && i < bots.length; i++) {
           if (bots[i] == true && !_names[i].startsWith('🤖')) _names[i] = '🤖 ${_names[i]}';
         }
         _avatars = [for (final n in (j['avatars'] as List? ?? const ['', ''])) '$n'];
+        _stake = (j['stake'] as num?)?.toInt() ?? 0;
         _prize = (j['prize'] as num?)?.toInt() ?? 0;
         _connected = [for (final c in (j['connected'] as List? ?? const [true, true])) c == true];
         _turnTotal = Duration(milliseconds: (j['turnMs'] as num?)?.toInt() ?? 45000);
@@ -285,6 +289,8 @@ class OnlineCards extends CardsController {
   List<String> get avatars => _avatars;
   @override
   bool get online => true;
+  @override
+  int get stake => _stake;
   @override
   int get prize => _prize;
   @override

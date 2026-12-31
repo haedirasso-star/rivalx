@@ -46,6 +46,7 @@ flutter:
     - assets/home/
     - assets/jockeys/
     - assets/tawla/
+    - assets/domino/
   fonts:
     - family: Anton
       fonts:

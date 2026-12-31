@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../core/i18n.dart';
 import '../core/match_link.dart';
 import '../core/theme.dart';
+import 'common.dart' show fmtIqd;
 import 'look.dart';
 
 /// The ring around the picture of the player in turn. It counts down by itself and repaints
@@ -69,6 +70,51 @@ class _RingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RingPainter o) => o.color != color || o.stroke != stroke;
+}
+
+/// What the game is played for, on every table in the same words: the prize large, and under it what
+/// each player put in. [wide]: on one line, where there is no height to spare.
+class StakePlate extends StatelessWidget {
+  const StakePlate({super.key, required this.stake, required this.prize, this.wide = false});
+  final int stake, prize;
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    const ink = Color(0xFF2B1A00);
+    final free = stake <= 0 && prize <= 0;
+    final big = free ? Text(s.t('stake_free'), style: RxTextDark.body(16, color: ink, weight: FontWeight.w900)) : Text('${fmtIqd(prize)} ${s.t('iqd_short')}', style: RxTextDark.body(wide ? 19 : 20, color: ink, weight: FontWeight.w900));
+    final small = [
+      if (!free) Text(s.t('prize'), style: RxTextDark.body(12.5, color: ink, weight: FontWeight.w800)),
+    ];
+    final entry = stake > 0 ? Text('${s.t('entry')} ${fmtIqd(stake)} ${s.t('each_player')}', style: RxTextDark.body(12.5, color: ink, weight: FontWeight.w700)) : null;
+    return Semantics(
+      label: free ? s.t('stake_free') : '${s.t('prize')} ${fmtIqd(prize)}، ${s.t('entry')} ${fmtIqd(stake)}',
+      excludeSemantics: true,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: wide ? 14 : 8, vertical: wide ? 5 : 6),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFE9A8), Color(0xFFF2C04C), Color(0xFFD59A26)]),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFFFF3CC), width: 1),
+          boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 8, offset: Offset(0, 3))],
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: wide
+              ? Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.emoji_events_rounded, size: 21, color: ink),
+                  const SizedBox(width: 6),
+                  for (final x in small) ...[x, const SizedBox(width: 6)],
+                  big,
+                  if (entry != null) ...[Container(width: 1.5, height: 18, margin: const EdgeInsets.symmetric(horizontal: 10), color: const Color(0x552B1A00)), entry],
+                ])
+              : Column(mainAxisSize: MainAxisSize.min, children: [...small, big, if (entry != null) entry]),
+        ),
+      ),
+    );
+  }
 }
 
 String _mmss(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';

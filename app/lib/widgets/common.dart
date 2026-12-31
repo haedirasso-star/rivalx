@@ -59,6 +59,12 @@ class _RxButtonState extends State<RxButton> {
   }
 }
 
+/// A player's name as people read it: Arabic names are kept with _ where they have a space.
+String shownName(Object? name) {
+  final n = '${name ?? ''}';
+  return RegExp(r'[\u0600-\u06FF]').hasMatch(n) ? n.replaceAll('_', ' ').trim() : n;
+}
+
 /// Thousands with commas: 25000 -> 25,000.
 String fmtIqd(int n) {
   final t = n.abs().toString();

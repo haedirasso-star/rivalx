@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../core/app_state.dart';
 import '../core/match_link.dart';
 import '../core/nakama.dart';
+import '../widgets/common.dart' show shownName;
 import 'engine.dart';
 
 /// How a match ended, from this player's side.
@@ -238,6 +239,19 @@ class OnlineDomino extends DominoController {
   @override
   late final MatchLink link = MatchLink(app: app, matchId: matchId, onData: _onData, onGone: _onGone);
   DominoView? _view;
+
+  // my tile lies down the moment I play it; the server's table is the one that counts
+  DominoView? _told;
+  int _ahead = -1;
+  DateTime _aheadAt = DateTime(2000);
+
+  void _take(DominoView v) {
+    _told = v;
+    if (v.moveNo < _ahead && v.round == _view?.round && DateTime.now().difference(_aheadAt).inMilliseconds < 4000) return;
+    _ahead = -1;
+    _view = v;
+  }
+
   List<String> _names = ['', ''];
   List<String> _avatars = ['', ''];
   int _stake = 0;
@@ -269,7 +283,7 @@ class OnlineDomino extends DominoController {
     switch (d.opCode) {
       case 21:
         final j = d.data;
-        _names = [for (final n in (j['names'] as List? ?? const ['', ''])) '$n'];
+        _names = [for (final n in (j['names'] as List? ?? const ['', ''])) shownName(n)];
         // dinar games: the platform's players are marked as such
         final bots = (j['bots'] as List?) ?? const [];
         for (var i = 0; i < _names.length && i < bots.length; i++) {
@@ -282,7 +296,7 @@ class OnlineDomino extends DominoController {
         _connected = [for (final c in (j['connected'] as List? ?? const [true, true])) c == true];
         _turnTotal = Duration(milliseconds: (j['turnMs'] as num?)?.toInt() ?? 20000);
         _deadline = DateTime.now().add(Duration(milliseconds: (j['deadlineIn'] as num?)?.toInt() ?? 0));
-        if (_started && j.containsKey('hand')) _view = DominoView.fromJson(j);
+        if (_started && j.containsKey('hand')) _take(DominoView.fromJson(j));
         _error = null;
         _notify();
         break;
@@ -302,6 +316,10 @@ class OnlineDomino extends DominoController {
         break;
       case 25:
         _error = (d.data['code'] ?? 'error') as String;
+        if (_ahead >= 0 && _told != null) {
+          _ahead = -1;
+          _view = _told; // refused: the tile goes back to the hand
+        }
         _notify();
         break;
       case 26:
@@ -349,7 +367,17 @@ class OnlineDomino extends DominoController {
   void sendEmote(String id) => link.send(26, {'id': id});
 
   @override
-  void play(Move m) => link.send(22, m.toJson());
+  void play(Move m) {
+    if (!link.online) return; // nothing is laid down on a cut line
+    link.send(22, m.toJson());
+    final next = _view?.after(m);
+    if (next == null) return;
+    _view = next;
+    _ahead = next.moveNo;
+    _aheadAt = DateTime.now();
+    _notify();
+  }
+
   @override
   void draw() => link.send(23, const {});
   @override

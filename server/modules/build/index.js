@@ -4918,6 +4918,30 @@ function rpcProfileGet(ctx, logger, nk, payload) {
     }
     return JSON.stringify(out);
 }
+// A player's name: 3 to 20 letters, Arabic (and Kurdish) or English, digits, _ and . A space becomes _,
+// which the app shows as a space again. Marks that cannot be seen or only stretch a word are dropped,
+// so two names never look the same and differ.
+function acName(raw) {
+    var name = String(raw || '')
+        .replace(/[\u0610-\u061A\u0640\u064B-\u065F\u0670\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+        .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x660); })
+        .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x6f0); })
+        .replace(/^\s+|\s+$/g, '')
+        .replace(/\s+/g, '_');
+    if (!/^[A-Za-z0-9_.\u0621-\u063A\u0641-\u064A\u067E\u0686\u0695\u0698\u06A4\u06A9\u06AF\u06B5\u06C6\u06CC\u06CE\u06D5]{3,20}$/.test(name))
+        throw rxError(ERR.INVALID, 'bad_username');
+    // nobody passes for the platform
+    var plain = name.toLowerCase().replace(/[_.]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+    if (/rivalx|^admin|^support$|^الاداره|^اداره|^الدعم|^دعم|^لاعبالمنصه|^المنصه/.test(plain))
+        throw rxError(ERR.INVALID, 'bad_username');
+    return name;
+}
+// Taken also when only the letters people mix up differ: أحمد and احمد are one name.
+function acNameFree(nk, name, but) {
+    var same = "translate(lower(username), 'أإآىةکی', 'ااايهكي')";
+    if (nk.sqlQuery('SELECT 1 FROM users WHERE ' + same + ' = ' + same.replace('username', '$1') + ' AND id::text <> $2 LIMIT 1', [name, but]).length)
+        throw rxError(ERR.ALREADY_EXISTS, 'username taken');
+}
 function rpcProfileUpdate(ctx, logger, nk, payload) {
     var userId = rxRequireUser(ctx);
     if (rxIsGuest(nk, userId))
@@ -4925,9 +4949,8 @@ function rpcProfileUpdate(ctx, logger, nk, payload) {
     var req = rxParse(payload);
     var out = {};
     if (req.username !== undefined) {
-        var name = String(req.username || '').replace(/^\s+|\s+$/g, '');
-        if (!/^[A-Za-z0-9_\.]{3,20}$/.test(name))
-            throw rxError(ERR.INVALID, 'bad_username');
+        var name = acName(req.username);
+        acNameFree(nk, name, userId);
         try {
             nk.accountUpdateId(userId, name, null, null, null, null, null, null);
         }
@@ -5174,7 +5197,7 @@ function axBeforeEmail(ctx, logger, nk, data) {
     var id = String(acc.email || '').replace(/^\s+|\s+$/g, '');
     // Login with the username instead of the email.
     if (!data.create && id && id.indexOf("@") === -1) {
-        var rows = nk.sqlQuery('SELECT email FROM users WHERE username = $1 AND email IS NOT NULL', [id]);
+        var rows = nk.sqlQuery('SELECT email FROM users WHERE username = $1 AND email IS NOT NULL', [id.replace(/\s+/g, '_')]);
         if (rows.length === 0)
             throw rxError(ERR.UNAUTHENTICATED, 'wrong email/username or password');
         id = String(rows[0]['email']);
@@ -5217,9 +5240,9 @@ function axBeforeEmail(ctx, logger, nk, data) {
         logger.info('password reset for %s', rid);
     }
     if (data.create) {
-        var name = String(data.username || '');
-        if (!/^[A-Za-z0-9_\.]{3,20}$/.test(name))
-            throw rxError(ERR.INVALID, 'bad_username');
+        var name = acName(data.username);
+        acNameFree(nk, name, '');
+        data.username = name;
         if (!axStrongPassword(String(acc.password || '')))
             throw rxError(ERR.INVALID, 'weak_password');
         if (axUserIdByEmail(nk, id))
@@ -5985,7 +6008,7 @@ function trRequireTreasurer(ctx, nk) {
     return userId;
 }
 function trFindUser(nk, query) {
-    var q = String(query || '').replace(/^\s+|\s+$/g, '');
+    var q = String(query || '').replace(/^\s+|\s+$/g, '').replace(/([^\d\s-])\s+/g, '$1_');
     if (!q)
         throw rxError(ERR.INVALID, 'username or user id required');
     var users = [];
@@ -12482,7 +12505,7 @@ function plCard(nk, userId) {
 }
 // One player from a typed name or ID.
 function plFind(nk, q) {
-    var t = String(q || '').trim().replace(/^@/, '');
+    var t = String(q || '').trim().replace(/^@/, '').replace(/([^\d\s-])\s+/g, '$1_');
     if (!t)
         return null;
     if (/^[0-9\s-]{9,11}$/.test(t)) {
@@ -12530,6 +12553,7 @@ function rpcPlayerSearch(ctx, logger, nk, payload) {
         if (byId)
             add(byId);
     }
+    q = q.replace(/\s+/g, '_'); // a name shown with a space is kept with _
     var like = q.replace(/([%_\\])/g, '\\$1') + '%'; // a typed _ or % is a letter, not a wildcard
     var rows = nk.sqlQuery("SELECT id FROM users WHERE id <> '00000000-0000-0000-0000-000000000000' AND disable_time = '1970-01-01 00:00:00+00' AND (lower(username) LIKE lower($1) OR lower(display_name) LIKE lower($1)) ORDER BY (lower(username) = lower($2)) DESC, edge_count DESC, username LIMIT 20", [like, q]);
     for (var i = 0; i < rows.length; i++)

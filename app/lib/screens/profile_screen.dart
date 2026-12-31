@@ -32,7 +32,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<String?> _ask(String title, String initial, TextInputType keyboard) {
+  Future<String?> _ask(String title, String initial, TextInputType keyboard, {String? note}) {
     final s = context.s;
     final ctrl = TextEditingController(text: initial);
     return showDialog<String>(
@@ -41,8 +41,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
         backgroundColor: RxColors.surface,
         title: Text(title, style: RxText.display(18)),
         content: Directionality(
-          textDirection: TextDirection.ltr,
-          child: TextField(controller: ctrl, autofocus: true, keyboardType: keyboard, style: RxText.mono(16)),
+          textDirection: note == null ? TextDirection.ltr : Directionality.of(context),
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: keyboard,
+            maxLength: note == null ? null : 20,
+            style: note == null ? RxText.mono(16) : RxText.body(19, weight: FontWeight.w700),
+            decoration: note == null ? null : InputDecoration(helperText: note, helperMaxLines: 3),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: Text(s.t('cancel'), style: RxText.body(14))),
@@ -145,7 +152,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Directionality(
                       textDirection: TextDirection.ltr,
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Flexible(child: Text(app.username, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(26))),
+                        Flexible(child: Text(shownName(app.username), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxText.display(26))),
                         if (app.isCreator) const Padding(padding: EdgeInsets.only(left: 6), child: VerifiedMark(size: 20)),
                       ]),
                     ),
@@ -198,9 +205,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Column(children: [
               row(s.t('avatar'), '', Icons.face_retouching_natural, _pickAvatar, tint: RxColors.gold),
               const Divider(),
-              row(s.t('username'), app.username, Icons.alternate_email_rounded, () async {
-                final v = await _ask(s.t('edit_name'), app.username, TextInputType.text);
-                if (v != null && v.isNotEmpty && v != app.username) _update({'username': v});
+              row(s.t('username'), shownName(app.username), Icons.alternate_email_rounded, () async {
+                final v = await _ask(s.t('edit_name'), shownName(app.username), TextInputType.name, note: s.t('e_bad_username'));
+                if (v != null && v.isNotEmpty && v != shownName(app.username)) _update({'username': v});
               }),
               const Divider(),
               row(s.t('phone_optional'), phone, Icons.phone_iphone_rounded, () async {

@@ -36,7 +36,7 @@ class LiveMatchCard extends StatelessWidget {
     final s = context.s;
     final app = AppScope.of(context);
     final game = app.game('${match['game']}');
-    final names = [for (final n in (match['names'] as List? ?? const ['', ''])) '$n'];
+    final names = [for (final n in (match['names'] as List? ?? const ['', ''])) shownName(n)];
     final avatars = [for (final n in (match['avatars'] as List? ?? const ['', ''])) '$n'];
     return GestureDetector(
       onTap: () => openInAppMatch(context, '${match['game']}', '${match['matchId']}'),
@@ -116,7 +116,7 @@ class TopPlayers extends StatelessWidget {
             if (place == 1) const Text('👑', style: TextStyle(fontSize: 22)),
             Avatar(name: '${p['username']}', avatar: '${p['avatar'] ?? ''}', size: place == 1 ? 60 : 50, ring: c),
             const SizedBox(height: 4),
-            Directionality(textDirection: TextDirection.ltr, child: Text('${p['username']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(13, weight: FontWeight.w800))),
+            Directionality(textDirection: TextDirection.ltr, child: Text(shownName(p['username']), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(13, weight: FontWeight.w800))),
             Text('${p['wins']} ${s.t('wins_word')}', style: RxTextDark.body(11, color: RxDark.muted)),
             const SizedBox(height: 6),
           ],
@@ -152,7 +152,7 @@ class TopPlayers extends StatelessWidget {
             SizedBox(width: 26, child: Text('${i + 1}', style: RxTextDark.score(15, color: RxDark.muted))),
             Avatar(name: '${players[i]['username']}', avatar: '${players[i]['avatar'] ?? ''}', size: 32),
             const SizedBox(width: 10),
-            Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text('${players[i]['username']}', style: RxTextDark.body(14, weight: FontWeight.w700)))),
+            Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text(shownName(players[i]['username']), style: RxTextDark.body(14, weight: FontWeight.w700)))),
             Text('${players[i]['wins']} ${s.t('wins_word')}', style: RxTextDark.body(12, color: RxDark.muted)),
           ]),
         ],

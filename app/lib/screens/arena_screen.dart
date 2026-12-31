@@ -282,7 +282,7 @@ class ChallengeTile extends StatelessWidget {
     final c = challenge;
     final id = c['game'] as String;
     final look = GameLook.of(id);
-    final creator = '${(c['creator'] as Map)['username']}';
+    final creator = shownName((c['creator'] as Map)['username']);
     final game = AppScope.of(context).game(id);
     final modes = game?.modes.where((m) => m.id == c['mode']) ?? const [];
     final stake = (c['stake'] as num? ?? 0).toInt();

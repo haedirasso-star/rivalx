@@ -481,7 +481,7 @@ class _CardsTableScreenState extends State<CardsTableScreen> {
               final title = Text(v == null ? s.t('game_cards51') : (v.isKonkan ? s.t('cd_konkan_name') : s.t('cd_51_name')), maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.display(box.maxWidth > box.maxHeight ? 17 : 20));
               final pills = <Widget>[
                 if (v != null) _Pill(text: v.need > 1 ? '${s.t('tw_game')} ${v.gameNo} · ${v.wins[0]}-${v.wins[1]}' : '${s.t('cd_round')} ${v.roundNo}', color: RxDark.bone),
-                _Pill(text: c.online ? '${s.t('prize')} ${c.prize}' : s.t('dom_practice'), color: c.online ? RxDark.flare : RxDark.win),
+                if (c.online) StakePlate(stake: c.stake, prize: c.prize, wide: true) else _Pill(text: s.t('dom_practice'), color: RxDark.win),
               ];
               final table = v == null
                   ? Center(child: Text(s.t('dom_waiting'), style: RxTextDark.body(15, weight: FontWeight.w700)))
@@ -1232,7 +1232,7 @@ class _Strip extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(15, weight: FontWeight.w800))),
+            Directionality(textDirection: TextDirection.ltr, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(17, weight: FontWeight.w800))),
             Text(status, style: RxTextDark.body(12, color: active ? RxDark.gold : const Color(0xB3F4F1EA), weight: FontWeight.w700)),
           ]),
         ),

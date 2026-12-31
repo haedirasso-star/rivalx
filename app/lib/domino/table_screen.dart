@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../widgets/baked.dart';
 import '../widgets/game_audio.dart';
 import '../widgets/table_kit.dart';
 import '../core/i18n.dart';
@@ -49,6 +48,7 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
   @override
   void initState() {
     super.initState();
+    DominoArt.load();
     c.addListener(_onChange);
     _emoteSub = c.emotes.listen(_onEmote);
     _clock = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
@@ -245,7 +245,7 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
         }
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF07231A),
+        backgroundColor: const Color(0xFF0C4A36),
         body: Stack(children: [
           const Positioned.fill(child: _Felt()),
           SafeArea(
@@ -335,71 +335,24 @@ class _DominoTableScreenState extends State<DominoTableScreen> {
   }
 }
 
-/// Deep green felt with a soft spotlight, fine fibres, a wooden rail and the RivalX mark.
+/// The table seen from above: green felt with a star woven into it, in a walnut rim inlaid with pearl.
 class _Felt extends StatelessWidget {
   const _Felt();
   @override
-  Widget build(BuildContext context) => const RepaintBoundary(child: BakedPaint(id: 'domino_felt', painter: _FeltPainter(), sharp: 2));
-}
-
-class _FeltPainter extends CustomPainter {
-  const _FeltPainter();
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(0, -0.1),
-          radius: 1.05,
-          colors: [Color(0xFF1A6B4C), Color(0xFF0F4A34), Color(0xFF06261A)],
-          stops: [0, .55, 1],
-        ).createShader(rect),
-    );
-    // fibres
-    final rnd = math.Random(7);
-    final fibre = Paint()..strokeWidth = 0.6;
-    for (var i = 0; i < 2600; i++) {
-      final x = rnd.nextDouble() * size.width;
-      final y = rnd.nextDouble() * size.height;
-      final a = rnd.nextDouble() * math.pi;
-      final l = 1.5 + rnd.nextDouble() * 2.5;
-      fibre.color = (rnd.nextBool() ? Colors.white : Colors.black).withAlpha(rnd.nextInt(14) + 4);
-      canvas.drawLine(Offset(x, y), Offset(x + math.cos(a) * l, y + math.sin(a) * l), fibre);
-    }
-    // stitched inner border
-    final inner = RRect.fromRectAndRadius(rect.deflate(14), const Radius.circular(22));
-    final dash = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = const Color(0x33E8D9A8);
-    final path = Path()..addRRect(inner);
-    for (final m in path.computeMetrics()) {
-      for (var d = 0.0; d < m.length; d += 10) {
-        canvas.drawPath(m.extractPath(d, d + 5), dash);
-      }
-    }
-    // watermark
-    final tp = TextPainter(
-      text: TextSpan(text: 'RIVALX', style: TextStyle(fontFamily: 'Anton', fontSize: size.width * 0.16, letterSpacing: 6, color: const Color(0x10FFFFFF))),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, Offset((size.width - tp.width) / 2, size.height * 0.48 - tp.height / 2));
-    // vignette
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = const RadialGradient(
-          radius: 0.95,
-          colors: [Color(0x00000000), Color(0x8C000000)],
-          stops: [0.6, 1],
-        ).createShader(rect),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_FeltPainter old) => false;
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: LayoutBuilder(builder: (context, box) {
+          final w = box.maxWidth, h = box.maxHeight, long = w / h;
+          final px = (w * MediaQuery.devicePixelRatioOf(context)).round().clamp(800, 2340);
+          return Image(
+            image: ResizeImage(DominoArt.table, width: long > 1.2 ? px : 1600),
+            // on any phone the whole rim shows; a tablet or an upright screen shows the middle
+            fit: long > 1.7 && long < 2.6 ? BoxFit.fill : BoxFit.cover,
+            filterQuality: FilterQuality.low,
+            gaplessPlayback: true,
+            errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF0C4A36)),
+          );
+        }),
+      );
 }
 
 class _TopBar extends StatelessWidget {
@@ -425,9 +378,10 @@ class _TopBar extends StatelessWidget {
             padding: const EdgeInsetsDirectional.only(start: 10),
             child: Wrap(spacing: 6, runSpacing: 4, children: [
               if (v != null) _Pill(text: v.need > 1 ? '${s.t('dom_game')} ${v.gameNo} · ${v.wins[v.seat]}-${v.wins[v.other]}' : (v.target <= 1 ? s.t('dom_one_round') : '${s.t('dom_to')} ${v.target}'), color: RxDark.bone),
-              c.online ? _Pill(text: '${s.t('prize')} ${c.prize}', color: RxDark.flare) : _Pill(text: s.t('dom_practice'), color: RxDark.win),
+              if (!c.online) _Pill(text: s.t('dom_practice'), color: RxDark.win),
             ]),
           ),
+          if (c.online) Padding(padding: const EdgeInsetsDirectional.only(start: 10, top: 6), child: StakePlate(stake: c.stake, prize: c.prize, wide: true)),
         ]),
       );
     }
@@ -448,7 +402,7 @@ class _TopBar extends StatelessWidget {
           ),
         if (c.online) ...[
           const SizedBox(width: 6),
-          _Pill(text: '${s.t('prize')} ${c.prize}', color: RxDark.flare),
+          Flexible(child: StakePlate(stake: c.stake, prize: c.prize, wide: true)),
         ] else ...[
           const SizedBox(width: 6),
           _Pill(text: s.t('dom_practice'), color: RxDark.win),
@@ -495,15 +449,22 @@ class _PlayerStrip extends StatelessWidget {
     final avatar = seat < c.avatars.length ? c.avatars[seat] : '';
     final count = seat == v.seat ? v.hand.length : v.otherCount;
 
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 16, vertical: 6),
+    // a dark glass plate, so a name reads on the felt; it lights up in turn
+    return Container(
+      margin: EdgeInsets.symmetric(horizontal: compact ? 8 : 12, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0x8C06140E),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: active ? RxDark.gold : const Color(0x40F2D48A), width: active ? 1.8 : 1),
+      ),
       child: Row(children: [
         SizedBox(
           width: 52,
           height: 52,
           child: Stack(alignment: Alignment.center, children: [
             if (active)
-              TurnRing(deadline: d, total: c.turnTotal, size: 52, color: RxDark.flare, frozen: c.link?.rivalAway ?? false),
+              TurnRing(deadline: d, total: c.turnTotal, size: 52, color: RxDark.gold, frozen: c.link?.rivalAway ?? false),
             Avatar(name: name, avatar: avatar, size: 42, ring: active ? Colors.transparent : const Color(0x55FFFFFF)),
           ]),
         ),
@@ -512,7 +473,7 @@ class _PlayerStrip extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Directionality(
               textDirection: TextDirection.ltr,
-              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(15, weight: FontWeight.w700)),
+              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RxTextDark.body(18, weight: FontWeight.w800)),
             ),
             const SizedBox(height: 2),
             AnimatedSwitcher(
@@ -520,7 +481,7 @@ class _PlayerStrip extends StatelessWidget {
               child: Text(
                 active ? (seat == v.seat && !v.spectator ? s.t('dom_your_turn') : s.t('dom_thinking')) : '$count ${s.t('dom_tiles')}',
                 key: ValueKey('$active$count'),
-                style: RxTextDark.body(12, color: active ? RxDark.flare : const Color(0xB3F2EEE6), weight: FontWeight.w600),
+                style: RxTextDark.body(13.5, color: active ? RxDark.gold : const Color(0xD9F2EEE6), weight: FontWeight.w700),
               ),
             ),
           ]),
@@ -636,7 +597,7 @@ class _Board extends StatelessWidget {
         for (final t in lay.tiles)
           AnimatedPositioned(
             key: ValueKey('${view.round}-${t.key}'),
-            duration: const Duration(milliseconds: 380),
+            duration: const Duration(milliseconds: 240),
             curve: Curves.easeOutCubic,
             left: toScreen(t.rect).left + gap,
             top: toScreen(t.rect).top + gap,
@@ -713,7 +674,7 @@ class _Arrive extends StatelessWidget {
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 420),
+      duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
       child: child,
       builder: (_, t, ch) {
@@ -753,10 +714,10 @@ class _DropTargetState extends State<_DropTarget> with SingleTickerProviderState
         animation: _a,
         builder: (_, __) => Container(
           decoration: BoxDecoration(
-            color: RxDark.flare.withAlpha(widget.hot ? 150 : (40 + 50 * _a.value).round()),
+            color: RxDark.gold.withAlpha(widget.hot ? 150 : (40 + 50 * _a.value).round()),
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: RxDark.flare, width: 2),
-            boxShadow: [BoxShadow(color: RxDark.flare.withAlpha((90 * _a.value).round()), blurRadius: 16)],
+            border: Border.all(color: RxDark.gold, width: 2),
+            boxShadow: [BoxShadow(color: RxDark.gold.withAlpha((90 * _a.value).round()), blurRadius: 16)],
           ),
           child: const Center(child: Icon(Icons.add_rounded, color: RxDark.bone, size: 22)),
         ),
@@ -863,10 +824,7 @@ class _Hand extends StatelessWidget {
     final s = context.s;
     final playable = view.myTurn ? view.legal.map((m) => m.tile).toSet() : <Tile>{};
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0x99000000)]),
-      ),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (view.myTurn && view.canDraw)
           Padding(
@@ -884,7 +842,7 @@ class _Hand extends StatelessWidget {
           height: 96,
           child: LayoutBuilder(builder: (context, box) {
             final n = view.hand.length;
-            final tileW = math.min(44.0, (box.maxWidth - 8) / math.max(n, 7) - 6);
+            final tileW = math.min(46.0, (box.maxWidth - 8) / math.max(n, 7) - 6);
             return SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(mainAxisSize: MainAxisSize.min, children: [

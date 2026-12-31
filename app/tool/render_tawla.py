@@ -366,5 +366,6 @@ def pieces():
         camera(s, 0, 0, 2 / 0.90, 320, 1, True, OUT + '/' + name + '.png')
 
 
-if WHAT in ('all', 'pieces'): pieces()
-if WHAT in ('all', 'board'): board()
+if __name__ == '__main__':
+    if WHAT in ('all', 'pieces'): pieces()
+    if WHAT in ('all', 'board'): board()

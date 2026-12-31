@@ -85,7 +85,7 @@ class PickedPlayer {
   final Map<String, dynamic> raw;
   String get userId => '${raw['userId']}';
   String get username => '${raw['username'] ?? ''}';
-  String get name => '${raw['displayName'] ?? raw['username'] ?? ''}';
+  String get name => shownName(raw['displayName'] ?? raw['username']);
   String get walletId => '${raw['walletId'] ?? ''}';
   String get avatar => '${raw['avatar'] ?? ''}';
   bool get online => raw['online'] == true;

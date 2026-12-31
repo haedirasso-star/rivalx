@@ -157,7 +157,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
       Panel(
         padding: const EdgeInsets.symmetric(vertical: RxSpace.xl, horizontal: RxSpace.l),
         child: Row(children: [
-          Expanded(child: _Side(name: creator['username'] as String, highlight: c['winnerId'] == creator['userId'])),
+          Expanded(child: _Side(name: shownName(creator['username']), highlight: c['winnerId'] == creator['userId'])),
           Column(children: [
             Text(s.t('vs'), style: RxText.score(26, color: RxColors.flare)),
             const SizedBox(height: 6),
@@ -165,7 +165,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
           ]),
           Expanded(
             child: _Side(
-              name: opponent == null ? '?' : opponent['username'] as String,
+              name: opponent == null ? '?' : shownName(opponent['username']),
               highlight: opponent != null && c['winnerId'] == opponent['userId'],
             ),
           ),
@@ -266,7 +266,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
             Text(s.t('winner'), style: RxText.label()),
             const SizedBox(height: 6),
             Text(
-              c['winnerId'] == creator['userId'] ? creator['username'] as String : (opponent?['username'] ?? '') as String,
+              c['winnerId'] == creator['userId'] ? shownName(creator['username']) : shownName(opponent?['username']),
               style: RxText.display(22),
             ),
             const SizedBox(height: 4),

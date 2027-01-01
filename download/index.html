@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RivalX</title><meta name="robots" content="noindex">
+<script>
+// The site moved from haedirasso-star.github.io/rivalx/ to totv.online.
+(function(){
+  var p=location.pathname.replace(/^\/rivalx(?=\/|$)/,'')||'/',icon=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+  // the dashboard used to be the front page: its icon on a phone still opens that
+  if(p==='/index.html'||(p==='/'&&icon))p=icon||location.hash?'/admin/index.html':'/';
+  location.replace('https://totv.online'+p+location.search+location.hash);
+})();
+</script>
+<style>body{font:600 18px/1.7 system-ui;margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;background:#fff;color:#141414}a{color:#d63a10}</style>
+</head><body><p>انتقل RivalX إلى <a href="https://totv.online/">totv.online</a></p></body></html>

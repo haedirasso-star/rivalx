@@ -1,0 +1,24 @@
+{
+  "id": "/admin/index.html",
+  "name": "إدارة RivalX",
+  "short_name": "إدارة RivalX",
+  "description": "لوحة إدارة RivalX: الطلبات والبطاقات والتحديات، مع إشعارات على الهاتف",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "index.html",
+  "scope": "index.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "icons/admin-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/admin-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/admin-mask-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/admin-mask-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "طلبات الإيداع", "url": "index.html#sales" },
+    { "name": "طلبات السحب", "url": "index.html#withdraw" },
+    { "name": "البطاقات", "url": "index.html#bets" }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "code": 10055,
+  "name": "0.2.55",
+  "at": "2026-12-31T11:53:59Z",
+  "files": {
+    "arm64": {
+      "file": "RivalX-arm64.apk",
+      "size": 22703523
+    },
+    "all": {
+      "file": "RivalX.apk",
+      "size": 50846784
+    }
+  }
+}

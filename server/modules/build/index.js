@@ -6426,6 +6426,55 @@ function rpcBankMint(ctx, logger, nk, payload) {
     logger.info('mint %d by %s (%s)', amount, by, note);
     return JSON.stringify({ duplicate: false, bank: bank });
 }
+// Takes coins nobody holds out of the currency: the budget and the supply go down together. Players'
+// money is never touched here; to take that, treasury_take names one player and tells him why.
+function rpcBankBurn(ctx, logger, nk, payload) {
+    var by = rxRequireRole(ctx, nk, 'owner');
+    var req = rxParse(payload);
+    var amount = Number(req.amount);
+    if (!(amount > 0) || amount !== Math.floor(amount))
+        throw rxError(ERR.INVALID, 'amount must be a whole number');
+    var note = String(req.note || '').replace(/[\u0000-\u001f<>]/g, '').substr(0, 200);
+    if (note.replace(/\s/g, '').length < 3)
+        throw rxError(ERR.INVALID, 'a note explaining the reason is required');
+    if (bankStatus(nk).reserve < amount)
+        throw rxError(ERR.FAILED_PRECONDITION, 'the budget does not have that many coins');
+    var requestId = String(req.requestId || '');
+    var prev = adClaim(nk, requestId, by);
+    if (prev)
+        return JSON.stringify({ duplicate: true, bank: prev });
+    try {
+        bankMove(nk, [], { reason: 'burn', by: by, note: note, requestId: requestId }, { supply: -amount, reserve: -amount, burnedTotal: amount });
+    }
+    catch (e) {
+        adFree(nk, requestId);
+        throw e;
+    }
+    var bank = bankStatus(nk);
+    adAudit(nk, ctx, 'burn', { amount: -amount, note: note, requestId: requestId, balanceAfter: bank.reserve });
+    adDone(nk, requestId, by, bank);
+    logger.info('burn %d by %s (%s)', amount, by, note);
+    return JSON.stringify({ duplicate: false, bank: bank });
+}
+// Who holds the coins that are out: everybody with a balance, the largest first.
+function rpcBankHolders(ctx, logger, nk, payload) {
+    rxRequireRole(ctx, nk, 'treasurer');
+    var bots = botList(nk), isBot = {};
+    for (var b = 0; b < bots.length; b++)
+        isBot[bots[b].id] = true;
+    var coins = "COALESCE((wallet::jsonb->>'" + RX.CURRENCY + "')::bigint,0)";
+    var rows = nk.sqlQuery('SELECT id, username, custom_id, ' + coins + ' AS coins FROM users WHERE id <> $1 AND ' + coins + ' > 0 ORDER BY coins DESC, id', [RX.SYSTEM_USER]);
+    var sums = { player: 0, bot: 0, staff: 0 };
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+        var id = String(rows[i]['id']), n = Number(rows[i]['coins']) || 0;
+        var kind = isBot[id] ? 'bot' : String(rows[i]['custom_id'] || '').indexOf('staff:') === 0 ? 'staff' : 'player';
+        sums[kind] += n;
+        if (out.length < 100)
+            out.push({ userId: id, username: rows[i]['username'], coins: n, kind: kind });
+    }
+    return JSON.stringify({ sums: sums, count: rows.length, holders: out });
+}
 function rpcBankStatus(ctx, logger, nk, payload) {
     adStaff(ctx, nk);
     return JSON.stringify(bankStatus(nk));
@@ -14349,6 +14398,8 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_me', rpcAdminMe);
     initializer.registerRpc('admin_overview', rpcAdminOverview);
     initializer.registerRpc('bank_mint', rpcBankMint);
+    initializer.registerRpc('bank_burn', rpcBankBurn);
+    initializer.registerRpc('bank_holders', rpcBankHolders);
     initializer.registerRpc('bank_status', rpcBankStatus);
     initializer.registerRpc('admin_user_search', rpcAdminUserSearch);
     initializer.registerRpc('admin_user_get', rpcAdminUserGet);

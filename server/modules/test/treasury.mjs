@@ -100,6 +100,20 @@ const taken = (await ok(T, 'treasury_audit')).entries.filter((e) => e.userId ===
 assert.deepStrictEqual(taken.map((e) => e.amount).sort((a, b) => a - b), [-1050, -200]);
 pass('taking from a player: to the bank or out of the currency, once, never below zero, with a reason he is told; the bank stays balanced');
 
+// the owner can take back out what was minted too much; only from the budget
+await fails(X, 'bank_burn', { amount: 10, note: 'hack', requestId: 'burn0-' + tag }, /owner/);
+await fails(T, 'bank_burn', { amount: b2.reserve + 1, note: 'too much', requestId: 'burn1-' + tag }, /does not have/);
+await fails(T, 'bank_burn', { amount: -5, note: 'negative', requestId: 'burn2-' + tag }, /whole number/);
+const u1 = await ok(T, 'bank_burn', { amount: 300, note: 'minted too much', requestId: 'burn3-' + tag });
+const u2 = await ok(T, 'bank_burn', { amount: 300, note: 'minted too much', requestId: 'burn3-' + tag });
+const b3 = await ok(T, 'bank_status');
+assert(!u1.duplicate && u2.duplicate);
+assert.deepStrictEqual([b3.reserve - b2.reserve, b3.supply - b2.supply, b3.circulating - b2.circulating, b3.balanced], [-300, -300, 0, true], 'only the budget shrinks');
+await fails(X, 'bank_holders', {}, /treasurer/);
+const who = await ok(T, 'bank_holders');
+assert.strictEqual(who.sums.player + who.sums.bot + who.sums.staff, b3.circulating, 'the holders add up to what is out');
+pass('the owner takes surplus coins out of the budget, once; the list of holders adds up to what the players hold');
+
 const w = await fetch(`${BASE}/v2/storage`, {
   method: 'PUT',
   headers: { Authorization: 'Bearer ' + X.token },

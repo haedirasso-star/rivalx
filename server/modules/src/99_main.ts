@@ -119,6 +119,8 @@ function InitModule(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkrunt
   initializer.registerRpc('admin_me', rpcAdminMe);
   initializer.registerRpc('admin_overview', rpcAdminOverview);
   initializer.registerRpc('bank_mint', rpcBankMint);
+  initializer.registerRpc('bank_burn', rpcBankBurn);
+  initializer.registerRpc('bank_holders', rpcBankHolders);
   initializer.registerRpc('bank_status', rpcBankStatus);
   initializer.registerRpc('admin_user_search', rpcAdminUserSearch);
   initializer.registerRpc('admin_user_get', rpcAdminUserGet);

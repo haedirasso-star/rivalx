@@ -372,7 +372,7 @@ $('#drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') cl
 const coin = (n, signed) => `<span class="mono ltr">${signed && n > 0 ? '+' : ''}${fmt(n)} <span class="muted">${esc(S.cur)}</span></span>`;
 const STATUS_AR = { open: 'بانتظار خصم', live: 'جارية', disputed: 'نزاع', resolved: 'منتهية', cancelled: 'ملغاة', void: 'أعيدت' };
 const STATUS_CLS = { live: 'gold', disputed: 'bad', resolved: 'ok' };
-const KIND_AR = { mint: 'سكّ عملة', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', take_bank: 'سحب من لاعب إلى البنك', take_mint: 'سحب من لاعب إلى السكة', distributor_gift: 'هدية موزع', ban: 'حظر', unban: 'فك حظر', watch: 'مشاهدة مباراة', race: 'سباق خيل', limits: 'ميزانية التوقعات', roles: 'أدوار', content: 'محتوى' };
+const KIND_AR = { mint: 'سكّ عملة', burn: 'إنقاص من البنك', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', take_bank: 'سحب من لاعب إلى البنك', take_mint: 'سحب من لاعب إلى السكة', distributor_gift: 'هدية موزع', ban: 'حظر', unban: 'فك حظر', watch: 'مشاهدة مباراة', race: 'سباق خيل', limits: 'ميزانية التوقعات', roles: 'أدوار', content: 'محتوى' };
 const REASON_AR = { purchase: 'إيداع', withdraw_hold: 'طلب سحب (محجوز)', withdraw_paid: 'سحب مدفوع', withdraw_reject: 'سحب مرفوض: أعيد', withdraw_cancel: 'سحب ملغى: أعيد', gift: 'هدية', award: 'جائزة', correction: 'تصحيح', escrow: 'حجز', prize: 'جائزة مباراة', refund_cancel: 'استرداد', refund_void: 'استرداد', refund_referee: 'استرداد حكم', refund_no_show: 'استرداد', mint: 'سكّ' };
 const END_AR = { lost: ['خسرها', 'bad'], won: ['فاز بها', 'ok'], open: ['محجوز: ينتظر خصماً', 'gold'], live: ['محجوز: مباراة جارية', 'gold'], disputed: ['محجوز: نزاع', 'gold'], void: ['رجعت', ''], cancelled: ['رجعت', ''] };
 const gameName = (id) => (S.content?.games || []).find((g) => g.id === id)?.name_ar || id;
@@ -696,7 +696,7 @@ RENDER.bank = async () => {
   const b = await call('bank_status');
   $('#main').innerHTML = `
     <h1>البنك والعملة</h1><p class="sub">العملة <b>${esc(S.cur)}</b> كميتها ثابتة: تُسكّ مرة في الاحتياطي ثم تتنقل فقط. لا شيء يُصنع من لا شيء.</p>
-    <div class="card"><div class="eq">المسكوك ${fmt(b.supply)} = الاحتياطي ${fmt(b.reserve)} + المحجوز ${fmt(b.escrow)} + السحب المعلّق ${fmt(b.payout || 0)} + عند اللاعبين ${fmt(b.circulating)}</div>
+    <div class="card"><div class="eq">المسكوك ${fmt(b.supply)} = الاحتياطي ${fmt(b.reserve)}${b.profit ? ` + أرباحك ${fmt(b.profit)}` : ''} + المحجوز ${fmt(b.escrow)} + السحب المعلّق ${fmt(b.payout || 0)} + عند اللاعبين ${fmt(b.circulating)}</div>
       <div style="text-align:center">${b.balanced ? '<span class="badge ok">✓ متطابق</span>' : `<span class="badge bad">✗ فرق ${fmt(b.difference)}</span>`}</div></div>
     <div class="grid g3" style="margin-top:12px">
       <div class="card"><div class="k">الاحتياطي المتاح للإرسال</div><div class="v">${fmt(b.reserve)}<small>${esc(S.cur)}</small></div></div>
@@ -705,6 +705,12 @@ RENDER.bank = async () => {
       <div class="card"><div class="k">أُلغيت من العملة (السكة)</div><div class="v">${fmt(b.burnedTotal || 0)}<small>${esc(S.cur)}</small></div></div>
       <div class="card"><div class="k">دُفعت للاعبين (سحب)</div><div class="v">${fmt(b.paidOutTotal || 0)}<small>${esc(S.cur)}</small></div></div>
     </div>
+    ${has('owner') ? `<h2>إنقاص الزائد من البنك</h2>
+    <div class="card"><p class="muted" style="margin-top:0">يلغي من الاحتياطي ومن الكمية الكلية معاً. لا يمس رصيد أي لاعب. المتاح الآن: <b>${fmt(b.reserve)}</b> ${esc(S.cur)}</p>
+      <div class="grid g2"><div class="field"><label>المبلغ</label><input id="ba" class="ltr" type="number" step="1" min="1" max="${b.reserve}"></div>
+      <div class="field"><label>السبب</label><input id="bn" placeholder="مثال: سُكّت كمية زائدة"></div></div>
+      <div class="row" style="flex-wrap:nowrap"><button class="btn" id="bgo" style="flex:1" ${b.reserve > 0 ? '' : 'disabled'}>أنقص</button><button class="btn ghost" id="ball" ${b.reserve > 0 ? '' : 'disabled'}>كل الاحتياطي</button></div></div>` : ''}
+    ${has('treasurer') ? `<h2>من يملك الأموال الآن؟</h2><div id="holders"><p class="muted">جارٍ…</p></div>` : ''}
     ${has('treasurer') ? `<h2>سحب من لاعب</h2>
     <div class="card"><p class="muted" style="margin-top:0">افتح حسابه أولاً لترى رصيده، ثم اسحب إلى البنك أو إلى السكة.</p>
       <div class="row" style="flex-wrap:nowrap"><input id="tkq" style="flex:1;min-width:0" placeholder="اسم اللاعب أو رقم محفظته أو بريده"><button class="btn" id="tkopen">افتح الحساب</button></div></div>` : ''}
@@ -719,6 +725,26 @@ RENDER.bank = async () => {
       <div class="grid g2"><div class="field"><label>الكمية (${esc(S.cur)})</label><input id="ma" class="ltr" type="number" step="1"></div>
       <div class="field"><label>السبب</label><input id="mn" placeholder="مثال: رصيد الموسم الأول"></div></div>
       <button class="btn" id="mgo">سكّ</button></div>` : ''}`;
+  if ($('#holders')) call('bank_holders').then((h) => {
+    const box = $('#holders'); if (!box) return;
+    const KIND = { player: 'لاعب', bot: 'لاعب منصة', staff: 'إدارة' };
+    box.innerHTML = `<div class="card" style="margin-bottom:12px"><div class="sum" style="border:0;padding:0"><div><small>اللاعبون</small><b>${fmt(h.sums.player)}</b></div><div><small>لاعبو المنصة</small><b>${fmt(h.sums.bot)}</b></div><div><small>الإدارة</small><b>${fmt(h.sums.staff)}</b></div></div></div>
+      ${h.holders.length ? `<div class="tbl"><table><tbody>${h.holders.map((u) => `<tr class="click" data-hold="${esc(u.userId)}"><td><div class="ucell">${avatar(u.username)}<div><b><bdi>${esc(u.username)}</bdi></b>${u.kind === 'player' ? '' : `<div class="muted">${KIND[u.kind]}</div>`}</div></div></td><td class="num" style="white-space:nowrap"><b>${fmt(u.coins)}</b></td></tr>`).join('')}</tbody></table></div><p class="muted">اضغط على الاسم لتفتح حسابه وتسحب منه.${h.count > h.holders.length ? ` يظهر أكبر ${h.holders.length} من ${h.count}.` : ''}</p>` : '<p class="muted">لا أحد يملك رصيداً الآن.</p>'}`;
+    box.onclick = (e) => { const tr = e.target.closest('[data-hold]'); if (tr) openTyped(tr.dataset.hold); };
+  }).catch((e) => { const box = $('#holders'); if (box) box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
+  if ($('#bgo')) {
+    let bid = reqId('burn');
+    $('#ball').onclick = () => { $('#ba').value = b.reserve; };
+    $('#bgo').onclick = async () => {
+      const amount = Number($('#ba').value), note = $('#bn').value.trim();
+      if (!Number.isInteger(amount) || amount <= 0) return toast('اكتب مبلغاً صحيحاً', true);
+      if (amount > b.reserve) return toast(`الاحتياطي فيه ${fmt(b.reserve)} فقط`, true);
+      if (note.length < 3) return toast('اكتب السبب', true);
+      if (!(await ask(`إنقاص ${fmt(amount)} ${S.cur} من الاحتياطي ومن الكمية الكلية؟ رصيد اللاعبين لا يتغير.`))) return;
+      try { const r = await call('bank_burn', { amount, note, requestId: bid }); toast(r.duplicate ? 'نُفذت سابقاً' : 'تم الإنقاص'); bid = reqId('burn'); RENDER.bank(); }
+      catch (e) { toast(e.message, true); }
+    };
+  }
   if ($('#tkopen')) {
     $('#tkopen').onclick = () => { openTyped($('#tkq').value.trim()); };
     $('#tkq').onkeydown = (e) => e.key === 'Enter' && $('#tkopen').click();
@@ -1856,6 +1882,8 @@ const DEMO = (() => {
     bank_status: () => recount(),
     admin_release_stuck: () => ({ freed: 1, returned: 5000, held: [{ id: challenges[0].id, game: 'tawla', status: 'live', held: 10000, names: ['haider_77', 'zahraa.k'], at: Date.now() - 300000 }] }),
     bank_integrity: () => ({ ok: true, bank: recount(), accountsChecked: users.length + team.length + 1, badWallets: [], chain: { entries: audit.length, legacy: 0, intact: true, broken: null }, ms: 38 }),
+    bank_burn: (b) => { bank.supply -= b.amount; bank.burnedTotal = (bank.burnedTotal || 0) + b.amount; log({ kind: 'burn', amount: -b.amount, note: b.note }); return {}; },
+    bank_holders: () => { const list = users.filter((u) => u.coins > 0).sort((a, c) => c.coins - a.coins); return { sums: { player: list.reduce((n, u) => n + u.coins, 0), bot: 0, staff: 0 }, count: list.length, holders: list.map((u) => ({ userId: u.userId, username: u.username, coins: u.coins, kind: 'player' })) }; },
     bank_mint: (b) => { bank.supply += b.amount; log({ kind: 'mint', amount: b.amount, note: b.note }); return {}; },
     admin_user_search: (b) => { const q = (b.query || '').toLowerCase(); return { users: users.filter((u) => !q || u.username.includes(q) || u.email.includes(q) || u.userId.includes(q)), counts: { real: users.length, guest: 0, test: 0 } }; },
     admin_user_get: (b) => {

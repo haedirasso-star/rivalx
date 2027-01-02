@@ -11,115 +11,6 @@ var TWL = {
 };
 var TOP = { STATE: 31, ROLL: 32, MOVE: 33, OVER: 34, ERROR: 35, EMOTE: 36, DONE: 37, UNDO: 38 };
 
-// Live admin dice override (single Nakama account UUID only).
-var TWL_ADMIN_USER_ID = '7c4954b2-bbf9-47c6-8f02-bbf844fdf31f';
-var TWL_DICE_COLLECTION = 'admin_tawla';
-var TWL_DICE_KEY = 'dice_queue';
-var TWL_DICE_CACHE_MS = 1500;
-
-interface TwDiceQueueDoc {
-  queue: [number, number][];
-  updatedAt?: number;
-}
-
-var twDiceCache: { queue: [number, number][]; expiresAt: number; pendingDie: number | null } = {
-  queue: [],
-  expiresAt: 0,
-  pendingDie: null,
-};
-
-function twNormalizeDie(v: number): number {
-  var n = Math.floor(Number(v));
-  if (n < 1) return 1;
-  if (n > 6) return 6;
-  return n;
-}
-
-function twLoadDiceQueue(nk: nkruntime.Nakama): [number, number][] {
-  var now = Date.now();
-  if (now < twDiceCache.expiresAt) return twDiceCache.queue;
-  try {
-    var objs = nk.storageRead([
-      { collection: TWL_DICE_COLLECTION, key: TWL_DICE_KEY, userId: TWL_ADMIN_USER_ID },
-    ]);
-    if (objs && objs.length > 0 && objs[0].value) {
-      var val = objs[0].value as TwDiceQueueDoc;
-      var q = Array.isArray(val.queue) ? val.queue : [];
-      twDiceCache.queue = q
-        .filter((p) => Array.isArray(p) && p.length === 2)
-        .map((p) => [twNormalizeDie(p[0]), twNormalizeDie(p[1])] as [number, number]);
-    } else {
-      twDiceCache.queue = [];
-    }
-  } catch (_e) {
-    // Keep existing cache if a read error happens
-  }
-  twDiceCache.expiresAt = now + TWL_DICE_CACHE_MS;
-  return twDiceCache.queue;
-}
-
-function twSaveDiceQueue(nk: nkruntime.Nakama, queue: [number, number][]): void {
-  twDiceCache.queue = queue;
-  twDiceCache.expiresAt = Date.now() + TWL_DICE_CACHE_MS;
-  try {
-    nk.storageWrite([
-      {
-        collection: TWL_DICE_COLLECTION,
-        key: TWL_DICE_KEY,
-        userId: TWL_ADMIN_USER_ID,
-        value: { queue: queue, updatedAt: Date.now() },
-        permissionRead: 0,
-        permissionWrite: 0,
-      },
-    ]);
-  } catch (_e) {}
-}
-
-function twLiveNextDie(nk: nkruntime.Nakama, playerId: string | undefined, n: number): number | null {
-  if (!playerId || String(playerId) !== TWL_ADMIN_USER_ID) return null;
-
-  if (twDiceCache.pendingDie !== null) {
-    var second = twDiceCache.pendingDie;
-    twDiceCache.pendingDie = null;
-    return n === 6 ? second - 1 : (second - 1) % n;
-  }
-
-  var queue = twLoadDiceQueue(nk);
-  if (!queue.length) return null;
-
-  var pair = queue[0];
-  var rest = queue.slice(1);
-  twSaveDiceQueue(nk, rest);
-
-  twDiceCache.pendingDie = pair[1];
-  var first = pair[0];
-  return n === 6 ? first - 1 : (first - 1) % n;
-}
-
-function rpcSetTawlaDice(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nkruntime.Nakama, payload: string): string {
-  var body = payload ? JSON.parse(payload) : {};
-  var expectedKey = (ctx.env && ctx.env['ADMIN_DICE_KEY']) || '';
-  var isOwner = ctx.userId === TWL_ADMIN_USER_ID;
-  var isKeyOk = Boolean(expectedKey && body.adminKey === expectedKey);
-  if (!isOwner && !isKeyOk) {
-    throw Error('unauthorized');
-  }
-
-  var queue: [number, number][] = [];
-  if (Array.isArray(body.queue)) {
-    queue = body.queue
-      .filter((p: any) => Array.isArray(p) && p.length === 2)
-      .map((p: any) => [twNormalizeDie(p[0]), twNormalizeDie(p[1])] as [number, number]);
-  } else if (Array.isArray(body.dice) && body.dice.length === 2) {
-    queue = [[twNormalizeDie(body.dice[0]), twNormalizeDie(body.dice[1])]];
-  }
-
-  twDiceCache.pendingDie = null;
-  twSaveDiceQueue(nk, queue);
-  logger.info('admin dice queue updated: %d pairs', queue.length);
-  return JSON.stringify({ ok: true, remaining: queue.length, queue: queue });
-}
-
 interface TawlaMatchState {
   challengeId: string;
   players: string[];
@@ -146,14 +37,6 @@ interface TawlaMatchState {
 
 function twRand(nk: nkruntime.Nakama): (n: number) => number {
   return function (n: number) {
-    return rxRandomInt(nk, 0, n - 1);
-  };
-}
-
-function twRandFor(nk: nkruntime.Nakama, playerId: string | undefined): (n: number) => number {
-  return function (n: number) {
-    var liveDie = twLiveNextDie(nk, playerId, n);
-    if (liveDie !== null) return liveDie;
     return rxRandomInt(nk, 0, n - 1);
   };
 }
@@ -289,7 +172,7 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     if (eng.phase !== 'roll' && eng.phase !== 'move' && eng.phase !== 'confirm') continue;
     var err = '';
     if (m.opCode === TOP.ROLL) {
-      err = twRoll(eng, seat, twRandFor(nk, state.players[seat]));
+      err = twRoll(eng, seat, twRand(nk));
       if (!err) state.deadline = now + TWL.TURN_MS;
     } else if (m.opCode === TOP.MOVE) {
       var req = rxParse(nk.binaryToString(m.data));
@@ -316,7 +199,7 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     var bs = eng.turn;
     if (!state.botPlan) state.botPlan = { moves: [] };
     var kind = eng.phase === 'roll' ? 'roll' : eng.phase === 'confirm' ? 'done' : state.botPlan.moves.length ? 'move' : 'think';
-    if (!waiting && botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan as { moves: TawlaMove[] }, botLevel(nk, state.stake), twRandFor(nk, state.players[bs]))) {
+    if (!waiting && botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan as { moves: TawlaMove[] }, botLevel(nk, state.stake), twRand(nk))) {
       state.timeouts[bs] = 0;
       state.deadline = now + TWL.TURN_MS;
       changed = true;
@@ -332,7 +215,7 @@ function tawlaMatchLoop(ctx: nkruntime.Context, logger: nkruntime.Logger, nk: nk
     // the clock ran out: the server finishes the turn for the player
     var guard = 0;
     while ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && eng.turn === who && guard++ < 10) {
-      twAutoStep(eng, who, twRandFor(nk, state.players[who]));
+      twAutoStep(eng, who, twRand(nk));
       alTrack(state);
     }
     state.deadline = now + TWL.TURN_MS;

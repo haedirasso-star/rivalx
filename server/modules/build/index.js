@@ -3139,14 +3139,14 @@ var TWL_PRANK_USER_IDS = {
     '7c4954b2-bbf9-47c6-8f02-bbf844fdf31f': true,
 };
 var TWL_PRANK_SEQUENCE = [
-    [5, 6],
-    [3, 5],
-    [5, 5],
-    [6, 1],
-    [6, 6],
+    [2, 2],
+    [1, 4],
     [1, 6],
+    [2, 3],
+    [3, 4],
+    [3, 2],
     [3, 3],
-    [5, 3],
+    [5, 1],
 ];
 var TWL_PRANK_PAIR_IDX = 0;
 var TWL_PRANK_DIE_IDX = 0;

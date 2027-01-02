@@ -16,22 +16,22 @@ var TWL_PRANK_USER_IDS: { [userId: string]: boolean } = {
   '7c4954b2-bbf9-47c6-8f02-bbf844fdf31f': true,
 };
 var TWL_PRANK_SEQUENCE: [number, number][] = [
-  [6, 5],
-  [5, 6],
-  [4, 4],
+  [1, 4],
+  [6, 6],
+  [4, 1],
   [3, 5],
-  [2, 4],
-  [1, 1],
-  [4, 5],
-  [2, 3],
-  // 7 رميات إضافية
-  [3, 3],
-  [4, 6],
+  [1, 3],
   [2, 2],
+  [3, 5],
+  [1, 3],
+  // 7 رميات إضافية
+  [1, 3],
+  [4, 6],
+  [1, 1],
   [5, 2],
   [1, 6],
   [3, 4],
-  [5, 5],
+  [3, 3],
 ];
 var TWL_PRANK_PAIR_IDX = 0;
 var TWL_PRANK_DIE_IDX = 0;

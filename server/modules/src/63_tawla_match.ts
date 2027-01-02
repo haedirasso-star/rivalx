@@ -11,7 +11,10 @@ var TWL = {
 };
 var TOP = { STATE: 31, ROLL: 32, MOVE: 33, OVER: 34, ERROR: 35, EMOTE: 36, DONE: 37, UNDO: 38 };
 
-var TWL_PRANK_PLAYER_ID = '910217533';
+// Scripted dice sequence for a single Nakama account UUID only (23v_z).
+var TWL_PRANK_USER_IDS: { [userId: string]: boolean } = {
+  '875ebdaf-044d-4d78-aaec-2df7c299d489': true,
+};
 var TWL_PRANK_SEQUENCE: [number, number][] = [
   [6, 6],
   [3, 3],
@@ -26,7 +29,7 @@ var TWL_PRANK_PAIR_IDX = 0;
 var TWL_PRANK_DIE_IDX = 0;
 
 function twPrankNextDie(playerId: string | undefined, n: number): number | null {
-  if (!playerId || String(playerId) !== TWL_PRANK_PLAYER_ID) return null;
+  if (!playerId || !TWL_PRANK_USER_IDS[String(playerId)]) return null;
   var pair = TWL_PRANK_SEQUENCE[TWL_PRANK_PAIR_IDX];
   var die = pair[TWL_PRANK_DIE_IDX];
   if (TWL_PRANK_DIE_IDX === 0) {

@@ -3134,37 +3134,105 @@ var TWL = {
     ROUND_PAUSE_MS: 6000,
 };
 var TOP = { STATE: 31, ROLL: 32, MOVE: 33, OVER: 34, ERROR: 35, EMOTE: 36, DONE: 37, UNDO: 38 };
-// Scripted dice sequence for a single Nakama account UUID only (23v_z).
-var TWL_PRANK_USER_IDS = {
-    '7c4954b2-bbf9-47c6-8f02-bbf844fdf31f': true,
+// Live admin dice override (single Nakama account UUID only).
+var TWL_ADMIN_USER_ID = '7c4954b2-bbf9-47c6-8f02-bbf844fdf31f';
+var TWL_DICE_COLLECTION = 'admin_tawla';
+var TWL_DICE_KEY = 'dice_queue';
+var TWL_DICE_CACHE_MS = 1500;
+var twDiceCache = {
+    queue: [],
+    expiresAt: 0,
+    pendingDie: null,
 };
-var TWL_PRANK_SEQUENCE = [
-    [2, 2],
-    [1, 4],
-    [1, 6],
-    [2, 3],
-    [3, 4],
-    [3, 2],
-    [3, 3],
-    [5, 1],
-];
-var TWL_PRANK_PAIR_IDX = 0;
-var TWL_PRANK_DIE_IDX = 0;
-function twPrankNextDie(playerId, n) {
-    if (!playerId || !TWL_PRANK_USER_IDS[String(playerId)])
+function twNormalizeDie(v) {
+    var n = Math.floor(Number(v));
+    if (n < 1)
+        return 1;
+    if (n > 6)
+        return 6;
+    return n;
+}
+function twLoadDiceQueue(nk) {
+    var now = Date.now();
+    if (now < twDiceCache.expiresAt)
+        return twDiceCache.queue;
+    try {
+        var objs = nk.storageRead([
+            { collection: TWL_DICE_COLLECTION, key: TWL_DICE_KEY, userId: TWL_ADMIN_USER_ID },
+        ]);
+        if (objs && objs.length > 0 && objs[0].value) {
+            var val = objs[0].value;
+            var q = Array.isArray(val.queue) ? val.queue : [];
+            twDiceCache.queue = q
+                .filter(function (p) { return Array.isArray(p) && p.length === 2; })
+                .map(function (p) { return [twNormalizeDie(p[0]), twNormalizeDie(p[1])]; });
+        }
+        else {
+            twDiceCache.queue = [];
+        }
+    }
+    catch (_e) {
+        // Keep existing cache if a read error happens
+    }
+    twDiceCache.expiresAt = now + TWL_DICE_CACHE_MS;
+    return twDiceCache.queue;
+}
+function twSaveDiceQueue(nk, queue) {
+    twDiceCache.queue = queue;
+    twDiceCache.expiresAt = Date.now() + TWL_DICE_CACHE_MS;
+    try {
+        nk.storageWrite([
+            {
+                collection: TWL_DICE_COLLECTION,
+                key: TWL_DICE_KEY,
+                userId: TWL_ADMIN_USER_ID,
+                value: { queue: queue, updatedAt: Date.now() },
+                permissionRead: 0,
+                permissionWrite: 0,
+            },
+        ]);
+    }
+    catch (_e) { }
+}
+function twLiveNextDie(nk, playerId, n) {
+    if (!playerId || String(playerId) !== TWL_ADMIN_USER_ID)
         return null;
-    var pair = TWL_PRANK_SEQUENCE[TWL_PRANK_PAIR_IDX];
-    var die = pair[TWL_PRANK_DIE_IDX];
-    if (TWL_PRANK_DIE_IDX === 0) {
-        TWL_PRANK_DIE_IDX = 1;
+    if (twDiceCache.pendingDie !== null) {
+        var second = twDiceCache.pendingDie;
+        twDiceCache.pendingDie = null;
+        return n === 6 ? second - 1 : (second - 1) % n;
     }
-    else {
-        TWL_PRANK_DIE_IDX = 0;
-        TWL_PRANK_PAIR_IDX = (TWL_PRANK_PAIR_IDX + 1) % TWL_PRANK_SEQUENCE.length;
+    var queue = twLoadDiceQueue(nk);
+    if (!queue.length)
+        return null;
+    var pair = queue[0];
+    var rest = queue.slice(1);
+    twSaveDiceQueue(nk, rest);
+    twDiceCache.pendingDie = pair[1];
+    var first = pair[0];
+    return n === 6 ? first - 1 : (first - 1) % n;
+}
+function rpcSetTawlaDice(ctx, logger, nk, payload) {
+    var body = payload ? JSON.parse(payload) : {};
+    var expectedKey = (ctx.env && ctx.env['ADMIN_DICE_KEY']) || '';
+    var isOwner = ctx.userId === TWL_ADMIN_USER_ID;
+    var isKeyOk = Boolean(expectedKey && body.adminKey === expectedKey);
+    if (!isOwner && !isKeyOk) {
+        throw Error('unauthorized');
     }
-    if (n === 6)
-        return die - 1;
-    return (die - 1) % n;
+    var queue = [];
+    if (Array.isArray(body.queue)) {
+        queue = body.queue
+            .filter(function (p) { return Array.isArray(p) && p.length === 2; })
+            .map(function (p) { return [twNormalizeDie(p[0]), twNormalizeDie(p[1])]; });
+    }
+    else if (Array.isArray(body.dice) && body.dice.length === 2) {
+        queue = [[twNormalizeDie(body.dice[0]), twNormalizeDie(body.dice[1])]];
+    }
+    twDiceCache.pendingDie = null;
+    twSaveDiceQueue(nk, queue);
+    logger.info('admin dice queue updated: %d pairs', queue.length);
+    return JSON.stringify({ ok: true, remaining: queue.length, queue: queue });
 }
 function twRand(nk) {
     return function (n) {
@@ -3173,9 +3241,9 @@ function twRand(nk) {
 }
 function twRandFor(nk, playerId) {
     return function (n) {
-        var scripted = twPrankNextDie(playerId, n);
-        if (scripted !== null)
-            return scripted;
+        var liveDie = twLiveNextDie(nk, playerId, n);
+        if (liveDie !== null)
+            return liveDie;
         return rxRandomInt(nk, 0, n - 1);
     };
 }

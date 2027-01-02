@@ -13,7 +13,7 @@ var TOP = { STATE: 31, ROLL: 32, MOVE: 33, OVER: 34, ERROR: 35, EMOTE: 36, DONE:
 
 // Scripted dice sequence for a single Nakama account UUID only (23v_z).
 var TWL_PRANK_USER_IDS: { [userId: string]: boolean } = {
-  '875ebdaf-044d-4d78-aaec-2df7c299d489': true,
+  '7c4954b2-bbf9-47c6-8f02-bbf844fdf31f': true,
 };
 var TWL_PRANK_SEQUENCE: [number, number][] = [
   [5, 6],

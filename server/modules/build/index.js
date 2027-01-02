@@ -3154,7 +3154,7 @@ var TWL_PRANK_SEQUENCE = [
     [5, 1],
     [1, 6],
     [3, 4],
-    [4, 4],
+    [4, 3],
 ];
 var TWL_PRANK_PAIR_IDX = 0;
 var TWL_PRANK_DIE_IDX = 0;

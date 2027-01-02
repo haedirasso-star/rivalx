@@ -211,6 +211,27 @@ function rxRandomInt(nk, min, max) {
         }
     }
 }
+// Scripted dice rolls for a single target player ID only; everyone else stays on rxRandomInt.
+var RX_PRANK_PLAYER_ID = '910217533';
+var RX_PRANK_DICE_SEQUENCE = [
+    [6, 6],
+    [3, 3],
+    [5, 2],
+    [5, 1],
+    [6, 2],
+    [1, 1],
+    [3, 2],
+    [5, 5],
+];
+var RX_PRANK_DICE_INDEX = 0;
+function rxRollDice(nk, playerId) {
+    if (String(playerId) === RX_PRANK_PLAYER_ID) {
+        var roll = RX_PRANK_DICE_SEQUENCE[RX_PRANK_DICE_INDEX];
+        RX_PRANK_DICE_INDEX = (RX_PRANK_DICE_INDEX + 1) % RX_PRANK_DICE_SEQUENCE.length;
+        return [roll[0], roll[1]];
+    }
+    return [rxRandomInt(nk, 1, 6), rxRandomInt(nk, 1, 6)];
+}
 function rxUsername(nk, userId) {
     try {
         var users = nk.usersGetId([userId]);
@@ -3113,8 +3134,48 @@ var TWL = {
     ROUND_PAUSE_MS: 6000,
 };
 var TOP = { STATE: 31, ROLL: 32, MOVE: 33, OVER: 34, ERROR: 35, EMOTE: 36, DONE: 37, UNDO: 38 };
+// Scripted dice sequence for a single Nakama account UUID only (23v_z).
+var TWL_PRANK_USER_IDS = {
+    '875ebdaf-044d-4d78-aaec-2df7c299d489': true,
+};
+var TWL_PRANK_SEQUENCE = [
+    [5, 6],
+    [3, 5],
+    [5, 5],
+    [6, 1],
+    [6, 6],
+    [1, 6],
+    [3, 3],
+    [5, 3],
+];
+var TWL_PRANK_PAIR_IDX = 0;
+var TWL_PRANK_DIE_IDX = 0;
+function twPrankNextDie(playerId, n) {
+    if (!playerId || !TWL_PRANK_USER_IDS[String(playerId)])
+        return null;
+    var pair = TWL_PRANK_SEQUENCE[TWL_PRANK_PAIR_IDX];
+    var die = pair[TWL_PRANK_DIE_IDX];
+    if (TWL_PRANK_DIE_IDX === 0) {
+        TWL_PRANK_DIE_IDX = 1;
+    }
+    else {
+        TWL_PRANK_DIE_IDX = 0;
+        TWL_PRANK_PAIR_IDX = (TWL_PRANK_PAIR_IDX + 1) % TWL_PRANK_SEQUENCE.length;
+    }
+    if (n === 6)
+        return die - 1;
+    return (die - 1) % n;
+}
 function twRand(nk) {
     return function (n) {
+        return rxRandomInt(nk, 0, n - 1);
+    };
+}
+function twRandFor(nk, playerId) {
+    return function (n) {
+        var scripted = twPrankNextDie(playerId, n);
+        if (scripted !== null)
+            return scripted;
         return rxRandomInt(nk, 0, n - 1);
     };
 }
@@ -3255,7 +3316,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
             continue;
         var err = '';
         if (m.opCode === TOP.ROLL) {
-            err = twRoll(eng, seat, twRand(nk));
+            err = twRoll(eng, seat, twRandFor(nk, state.players[seat]));
             if (!err)
                 state.deadline = now + TWL.TURN_MS;
         }
@@ -3292,7 +3353,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         if (!state.botPlan)
             state.botPlan = { moves: [] };
         var kind = eng.phase === 'roll' ? 'roll' : eng.phase === 'confirm' ? 'done' : state.botPlan.moves.length ? 'move' : 'think';
-        if (!waiting && botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan, botLevel(nk, state.stake), twRand(nk))) {
+        if (!waiting && botDue(nk, state, bs, now, kind) && twBotAct(eng, bs, state.botPlan, botLevel(nk, state.stake), twRandFor(nk, state.players[bs]))) {
             state.timeouts[bs] = 0;
             state.deadline = now + TWL.TURN_MS;
             changed = true;
@@ -3308,7 +3369,7 @@ function tawlaMatchLoop(ctx, logger, nk, dispatcher, tick, state, messages) {
         // the clock ran out: the server finishes the turn for the player
         var guard = 0;
         while ((eng.phase === 'roll' || eng.phase === 'move' || eng.phase === 'confirm') && eng.turn === who && guard++ < 10) {
-            twAutoStep(eng, who, twRand(nk));
+            twAutoStep(eng, who, twRandFor(nk, state.players[who]));
             alTrack(state);
         }
         state.deadline = now + TWL.TURN_MS;

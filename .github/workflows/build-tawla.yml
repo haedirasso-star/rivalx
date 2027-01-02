@@ -1,0 +1,39 @@
+name: Build Tawla Bundle
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "server/modules/src/**"
+      - "server/modules/package.json"
+      - "server/modules/tsconfig.json"
+
+permissions:
+  contents: write
+
+jobs:
+  build-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build modules
+        working-directory: server/modules
+        run: |
+          npm ci || npm install
+          npm run build
+      - name: Commit updated build/index.js if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server/modules/build/index.js
+          if git diff --cached --quiet; then
+            echo "No changes in build/index.js"
+          else
+            git commit -m "chore(tawla): auto-rebuild build/index.js [skip ci]"
+            git push origin main
+          fi

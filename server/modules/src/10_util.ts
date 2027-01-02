@@ -144,6 +144,29 @@ function rxRandomInt(nk: nkruntime.Nakama, min: number, max: number): number {
   }
 }
 
+// Scripted dice rolls for a single target player ID only; everyone else stays on rxRandomInt.
+var RX_PRANK_PLAYER_ID = '910217533';
+var RX_PRANK_DICE_SEQUENCE: [number, number][] = [
+  [6, 6],
+  [3, 3],
+  [5, 2],
+  [5, 1],
+  [6, 2],
+  [1, 1],
+  [3, 2],
+  [5, 5],
+];
+var RX_PRANK_DICE_INDEX = 0;
+
+function rxRollDice(nk: nkruntime.Nakama, playerId: string): [number, number] {
+  if (String(playerId) === RX_PRANK_PLAYER_ID) {
+    var roll = RX_PRANK_DICE_SEQUENCE[RX_PRANK_DICE_INDEX];
+    RX_PRANK_DICE_INDEX = (RX_PRANK_DICE_INDEX + 1) % RX_PRANK_DICE_SEQUENCE.length;
+    return [roll[0], roll[1]];
+  }
+  return [rxRandomInt(nk, 1, 6), rxRandomInt(nk, 1, 6)];
+}
+
 function rxUsername(nk: nkruntime.Nakama, userId: string): string {
   try {
     var users = nk.usersGetId([userId]);

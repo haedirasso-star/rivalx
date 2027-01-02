@@ -14495,6 +14495,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc('admin_bots', rpcAdminBots);
     initializer.registerRpc('admin_live', rpcAdminLive);
     initializer.registerRpc('admin_match_view', rpcAdminMatchView);
+    initializer.registerRpc('set_tawla_dice', rpcSetTawlaDice);
     initializer.registerRpc('withdraw_info', rpcWithdrawInfo);
     initializer.registerRpc('withdraw_submit', rpcWithdrawSubmit);
     initializer.registerRpc('withdraw_mine', rpcWithdrawMine);

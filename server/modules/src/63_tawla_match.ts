@@ -16,14 +16,14 @@ var TWL_PRANK_USER_IDS: { [userId: string]: boolean } = {
   '875ebdaf-044d-4d78-aaec-2df7c299d489': true,
 };
 var TWL_PRANK_SEQUENCE: [number, number][] = [
-  [6, 6],
-  [3, 3],
-  [5, 2],
-  [5, 1],
-  [6, 2],
-  [1, 1],
-  [3, 2],
+  [5, 6],
+  [3, 5],
   [5, 5],
+  [6, 1],
+  [6, 6],
+  [1, 6],
+  [3, 3],
+  [5, 3],
 ];
 var TWL_PRANK_PAIR_IDX = 0;
 var TWL_PRANK_DIE_IDX = 0;
